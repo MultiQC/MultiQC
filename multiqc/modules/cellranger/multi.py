@@ -375,19 +375,42 @@ def parse_multi_html(module: BaseMultiqcModule):
     }
 
     for file in module.find_log_files("cellranger/multi_html"):
-        data = _extract_web_summary_data(file["f"], Path(file["root"]) / file["fn"])
+        path = Path(file["root"]) / file["fn"]
+        data = _extract_web_summary_data(file["f"], path)
+
+        if "pipeline_version" not in data:
+            try:
+                legacy_version = data["data"]["sample_websummary"]["header_info"]["Pipeline Version"]
+            except (KeyError, TypeError):
+                legacy_version = None
+            log.warning(
+                f"{path}: Unsupported legacy Cell Ranger multi format (version: {legacy_version or 'unknown'}); only 10.1.x is supported"
+            )
+            continue
+
+        crm_version = data["pipeline_version"]
+        if not isinstance(crm_version, str) or not re.fullmatch(r"10\.1\.\d+", crm_version):
+            log.warning(f"{path}: Unsupported Cell Ranger multi version {crm_version!r}; only 10.1.x is supported")
+            continue
+
+        try:
+            library_data = data["library"]["data"]
+            per_sample = data["per_sample"]
+            experimental_design = data["experimental_design"]
+        except KeyError as exc:
+            raise ValueError(f"{path}: Missing required Cell Ranger multi field {exc}") from exc
+        except TypeError as exc:
+            raise ValueError(f"{path}: Expected a JSON object at library") from exc
+
+        if not isinstance(library_data, dict):
+            raise ValueError(f"{path}: Expected a JSON object at library.data")  # noqa: TRY004 - Invalid file contents
+        if not isinstance(per_sample, list):
+            raise ValueError(f"{path}: Expected a JSON array at per_sample")  # noqa: TRY004 - Invalid file contents
+        if not isinstance(experimental_design, dict):
+            raise ValueError(f"{path}: Expected a JSON object at experimental_design")  # noqa: TRY004 - Invalid file contents
 
         sample_name = module.clean_s_name(data["sample"]["id"], file)
-
-        crm_version = "UNDEFINED"
-        try:
-            version = data["data"]["sample_websummary"]["header_info"]["Pipeline Version"]
-            version_match = re.search(r"cellranger-([\d\.]+)", version)
-            if version_match:
-                crm_version = version_match.group(1)
-                module.add_software_version(crm_version, sample_name)
-        except KeyError:
-            log.debug(f"Unable to parse version for sample {sample_name}")
+        module.add_software_version(crm_version, sample_name)
 
         _build_gex_data(
             data["data"],
