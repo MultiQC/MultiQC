@@ -3,6 +3,8 @@
 import json
 import logging
 import re
+from pathlib import Path
+from typing import Any
 
 from multiqc import BaseMultiqcModule
 from multiqc.modules.cellranger.utils import (
@@ -15,6 +17,27 @@ from multiqc.plots import linegraph, table
 
 # Initialise the logger
 log = logging.getLogger(__name__)
+
+
+def _extract_web_summary_data(html: str, path: Path) -> dict[str, Any]:
+    assignments = list(re.finditer(r"^[ \t]*const[ \t]+data[ \t]*=\s*", html, re.MULTILINE))
+    if not assignments:
+        raise ValueError(f"{path}: Missing const data assignment")
+    if len(assignments) > 1:
+        raise ValueError(f"{path}: Ambiguous web summary: multiple const data assignments")
+
+    # The JSON can span multiple lines and is followed by the rest of the HTML.
+    try:
+        data, end = json.JSONDecoder().raw_decode(html, assignments[0].end())
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: Invalid or truncated JSON in const data: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: Expected a JSON object in const data")  # noqa: TRY004 - Invalid file contents
+    if not re.match(r"\s*;?\s*</script\s*>", html[end:], re.IGNORECASE):
+        raise ValueError(f"{path}: Expected a closing </script> after const data JSON")
+
+    return data
 
 
 def parse_multi_html(module: BaseMultiqcModule):
@@ -351,14 +374,8 @@ def parse_multi_html(module: BaseMultiqcModule):
         },
     }
 
-    for file in module.find_log_files("cellranger/multi_html", filehandles=True):
-        data = {}
-        for line in file["f"]:
-            line = line.strip()
-            if line.startswith("const data"):
-                line = line.replace("const data = ", "")
-                data = json.loads(line)
-                break
+    for file in module.find_log_files("cellranger/multi_html"):
+        data = _extract_web_summary_data(file["f"], Path(file["root"]) / file["fn"])
 
         sample_name = module.clean_s_name(data["sample"]["id"], file)
 
