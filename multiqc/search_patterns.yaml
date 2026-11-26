@@ -251,10 +251,6 @@ checkatlas/dimred:
   fn: "*.tsv"
   contents_re: '^Dimred_Sample\tobsm'
   num_lines: 1
-cellranger/multi_html:
-  - fn: "*.html"
-    num_lines: 20
-    contents_re: '.*"subcommand": ?"multi".*'
 cellranger/count_html:
   - fn: "*.html"
     contents: '"command":"Cell Ranger","subcommand":"count"'
@@ -262,6 +258,21 @@ cellranger/count_html:
   - fn: "*.html"
     contents: '"command": "Cell Ranger", "subcommand": "count"'
     num_lines: 20
+cellranger/multi_html:
+  - fn: "*.html"
+    num_lines: 20
+    contents_re: '^\s*const\s+data\s*=\s*\{\s*"page_title"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*"pipeline_version"\s*:\s*"\d+\.\d+\.\d+"\s*,\s*"library"\s*:\s*\{\s*"data"\s*:'
+    # Check the whole file for explicit command markers that rule out multi reports.
+    exclude_contents:
+      - '"command":"Cell Ranger","subcommand":"count"'
+      - '"command": "Cell Ranger", "subcommand": "count"'
+      - '"command":"Cell Ranger","subcommand":"vdj"'
+      - '"command": "Cell Ranger", "subcommand": "vdj"'
+      - '"command":"Space Ranger","subcommand":"count"'
+      - '"command": "Space Ranger", "subcommand": "count"'
+  - fn: "*.html"
+    num_lines: 20
+    contents_re: '.*"subcommand": ?"multi".*'
 cellranger/vdj_html:
   - fn: "*.html"
     contents: '"command":"Cell Ranger","subcommand":"vdj"'
