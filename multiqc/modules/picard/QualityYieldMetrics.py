@@ -3,7 +3,9 @@
 import logging
 
 from multiqc import config
+from multiqc.base_module import SampleGroupingConfig
 from multiqc.modules.picard import util
+from multiqc.types import ColumnKey
 
 # Initialise the logger
 log = logging.getLogger(__name__)
@@ -86,8 +88,32 @@ def parse_reports(module):
             "modify": lambda x: x * config.read_count_multiplier,
             "scale": "Blues",
             "shared_key": "read_count",
-        }
+        },
+        "PCT_Q30_BASES": {
+            "title": "% Q30 bases",
+            "description": "Percentage of all bases with a Phred quality score of 30 or higher",
+            "suffix": "%",
+            "scale": "RdYlGn",
+            "format": "{:,.2f}",
+            "min": 0,
+            "max": 100,
+            "hidden": True,
+        },
     }
-    module.general_stats_addcols(data_by_sample, headers, namespace="QualityYieldMetrics")
+    stats_by_sample = {
+        sample: {
+            **metrics,
+            "PCT_Q30_BASES": 100 * metrics["Q30_BASES"] / metrics["TOTAL_BASES"] if metrics["TOTAL_BASES"] else None,
+        }
+        for sample, metrics in data_by_sample.items()
+    }
+    module.general_stats_addcols(
+        stats_by_sample,
+        headers,
+        namespace="QualityYieldMetrics",
+        group_samples_config=SampleGroupingConfig(
+            cols_to_weighted_average=[(ColumnKey("PCT_Q30_BASES"), ColumnKey("TOTAL_BASES"))]
+        ),
+    )
 
     return data_by_sample.keys()
