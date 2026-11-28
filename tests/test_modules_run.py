@@ -160,6 +160,38 @@ def test_bowtie1_suppressed_alignments(tmp_path, reported, aligned, suppressed, 
     assert next(iter(module.bowtie_data.values()))["reads_aligned"] == aligned
 
 
+@pytest.mark.parametrize(
+    "majority_pct,forward_pct,reverse_pct",
+    [
+        ("0.8963", "0.0753", "0.9247"),  # ngsderive < 4 writes fractions
+        ("89.63%", "7.53%", "92.47%"),  # ngsderive >= 4 writes percentages
+    ],
+)
+def test_ngsderive_percentages(tmp_path, majority_pct, forward_pct, reverse_pct):
+    """Both ngsderive percentage formats must be reported as the same percentages."""
+    (tmp_path / "sample.readlen.txt").write_text(
+        "File\tEvidence\tMajorityPctDetected\tConsensusReadLength\n"
+        f"sample.bam\t101=896300;100=103700\t{majority_pct}\t101\n"
+    )
+    (tmp_path / "sample.strandedness.txt").write_text(
+        "File\tTotalReads\tForwardPct\tReversePct\tPredicted\n"
+        f"sample.bam\t283583\t{forward_pct}\t{reverse_pct}\tStranded-Reverse\n"
+    )
+    config.strict = True
+    report.analysis_files = [tmp_path]
+    report.search_files(["ngsderive"])
+
+    config.avail_modules["ngsderive"].load()()
+
+    values = {}
+    for rows_by_sample in report.general_stats_data.values():
+        for row in rows_by_sample["sample"]:
+            values.update(row.data)
+    assert values["majoritypctdetected"] == 89.63
+    assert values["forward"] == 7.53
+    assert values["reverse"] == 92.47
+
+
 @pytest.mark.parametrize("module_id,entry_point", modules)
 def test_ignore_samples(module_id, entry_point, data_dir):
     """
