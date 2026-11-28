@@ -5,7 +5,6 @@
 #### Have a look at Kallisto for a simpler example.     ####
 ############################################################
 import dataclasses
-import json
 import logging
 import math
 import os
@@ -21,7 +20,8 @@ from multiqc.plots import bargraph, heatmap, linegraph, table
 from multiqc.plots.linegraph import LinePlotConfig, Series
 from multiqc.plots.table_object import ColumnKey, InputRow, SampleName
 from multiqc.types import Anchor, LoadedFileDict, SectionAlert
-from multiqc.utils.material_icons import get_material_icon
+
+from .sequence_content import CSS, JS, restore_sequence_content, sequence_content_html
 
 log = logging.getLogger(__name__)
 
@@ -286,14 +286,8 @@ class MultiqcModule(BaseMultiqcModule):
         log.info(f"Found {len(self.fastqc_data)} reports")
 
         # Add to self.css and self.js to be included in template
-        self.css = {
-            "assets/css/multiqc_fastqc.css": os.path.join(
-                os.path.dirname(__file__), "assets", "css", "multiqc_fastqc.css"
-            )
-        }
-        self.js = {
-            "assets/js/multiqc_fastqc.js": os.path.join(os.path.dirname(__file__), "assets", "js", "multiqc_fastqc.js")
-        }
+        self.css = CSS.copy()
+        self.js = JS.copy()
 
         # Colours to be used for plotting lines
         self.status_colours = {"pass": "#5cb85c", "warn": "#f0ad4e", "fail": "#d9534f", "default": "#999"}
@@ -743,6 +737,10 @@ class MultiqcModule(BaseMultiqcModule):
             statuses=status_dict if section_statuses else None,
         )
 
+    def merge(self, m: BaseMultiqcModule):
+        super().merge(m)
+        restore_sequence_content(self, m)
+
     def sequence_content_plot(self):
         """Create the epic HTML for the FastQC sequence content heatmap"""
 
@@ -770,29 +768,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         # Generate unique plot ID, needed in mqc_export_selectplots
         anchor = report.save_htmlid(f"{self.anchor}_per_base_sequence_content_plot")
-        dump = json.dumps([self.anchor, data_by_sample])
-        html = f"""<div id="fastqc_per_base_sequence_content_plot_div">
-            <div class="alert alert-info">
-               ${get_material_icon("mdi:hand-pointing-up", 16)}
-               Click a sample row to see a line plot for that dataset.
-            </div>
-            <h5><span class="s_name text-primary">Rollover for sample name</span></h5>
-            <div class="fastqc_seq_heatmap_key">
-                Position: <span id="fastqc_seq_heatmap_key_pos">-</span>
-                <div><span id="fastqc_seq_heatmap_key_t"> %T: <span>-</span></span></div>
-                <div><span id="fastqc_seq_heatmap_key_c"> %C: <span>-</span></span></div>
-                <div><span id="fastqc_seq_heatmap_key_a"> %A: <span>-</span></span></div>
-                <div><span id="fastqc_seq_heatmap_key_g"> %G: <span>-</span></span></div>
-            </div>
-            <div id="fastqc_seq_heatmap_div" class="fastqc-overlay-plot">
-                <div id="{anchor}" class="fastqc_per_base_sequence_content_plot hc-plot has-custom-export">
-                    <canvas id="fastqc_seq_heatmap" height="100%" width="800px" style="width:100%;"></canvas>
-                </div>
-            </div>
-            <div class="clearfix"></div>
-        </div>
-        <script type="application/json" class="fastqc_seq_content">{dump}</script>
-        """
+        html = sequence_content_html(str(self.anchor), anchor, data_by_sample)
 
         self.add_section(
             name="Per Base Sequence Content",
