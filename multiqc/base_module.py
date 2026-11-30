@@ -1007,8 +1007,18 @@ class BaseMultiqcModule:
 
         if fn_clean_exts is None:
             fn_clean_exts = config.fn_clean_exts
+            if config.ignore_fn_clean_exts:
+                ignored_exts = set(config.ignore_fn_clean_exts)
+                fn_clean_exts = [
+                    rule
+                    for rule in fn_clean_exts
+                    if (rule if isinstance(rule, str) else rule.get("pattern")) not in ignored_exts
+                ]
         if fn_clean_trim is None:
             fn_clean_trim = config.fn_clean_trim
+            if config.ignore_fn_clean_trim:
+                ignored_trim = set(config.ignore_fn_clean_trim)
+                fn_clean_trim = [rule for rule in fn_clean_trim if rule not in ignored_trim]
         if prepend_dirs is None:
             prepend_dirs = config.prepend_dirs
 

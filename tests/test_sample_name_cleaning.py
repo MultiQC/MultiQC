@@ -21,6 +21,16 @@ def reset_config():
     config.fn_clean_trim[:] = original_fn_clean_trim
 
 
+def test_ignore_selected_name_cleaning_rules(base_module, monkeypatch):
+    monkeypatch.setattr(config, "fn_clean_exts", [".gz", {"type": "truncate", "pattern": ".fastq"}])
+    monkeypatch.setattr(config, "fn_clean_trim", ["prefix_", "_R1"])
+    monkeypatch.setattr(config, "ignore_fn_clean_exts", [".fastq"], raising=False)
+    monkeypatch.setattr(config, "ignore_fn_clean_trim", ["prefix_"], raising=False)
+
+    assert base_module._clean_s_name("prefix_sample.fastq.gz") == "prefix_sample.fastq"
+    assert base_module._clean_s_name("prefix_sample_R1.gz") == "prefix_sample"
+
+
 def test_no_trim(base_module):
     config.fn_clean_exts[:] = []
     config.fn_clean_trim[:] = []

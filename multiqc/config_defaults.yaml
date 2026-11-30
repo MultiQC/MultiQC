@@ -237,6 +237,8 @@ use_filename_as_sample_name: false
 
 # Used for cleaning sample names. Should be strings.
 # NB: These are removed in order!
+ignore_fn_clean_exts: []
+ignore_fn_clean_trim: []
 fn_clean_exts:
   - ".gz"
   - ".fastq"

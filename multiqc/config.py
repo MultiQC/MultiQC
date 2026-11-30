@@ -218,6 +218,8 @@ fn_clean_sample_names: bool
 use_filename_as_sample_name: bool | list[str]
 fn_clean_exts: list[CleanPatternT]
 fn_clean_trim: list[str]
+ignore_fn_clean_exts: list[str] | None
+ignore_fn_clean_trim: list[str] | None
 fn_ignore_files: list[str]
 top_modules: list[str | dict[str, dict[str, str]]]
 module_order: list[str | dict[str, dict[str, str | list[str]]]]

@@ -760,6 +760,33 @@ extra_fn_clean_trim:
   - _processed
 ```
 
+#### `ignore_fn_clean_exts`
+
+**Type**: <code>List[str]</code>
+
+Exclude cleaning rules whose literal pattern matches one of these strings.
+
+**Example**:
+
+```yaml
+ignore_fn_clean_exts:
+  - .fastq
+```
+
+#### `ignore_fn_clean_trim`
+
+**Type**: <code>List[str]</code>
+
+Exclude these strings from the sample name trim list.
+
+**Example**:
+
+```yaml
+ignore_fn_clean_trim:
+  - _R1
+  - _R2
+```
+
 #### `fn_clean_exts`
 
 **Type**: <code>List[Union[str, <a href="#cleanpattern">CleanPattern</a>]]</code>

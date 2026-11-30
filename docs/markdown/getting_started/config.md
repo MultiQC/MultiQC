@@ -62,6 +62,14 @@ extra_fn_clean_exts:
   - "_processedFile"
 ```
 
+Use `ignore_fn_clean_exts` to exclude specific patterns from the configured list.
+Each string is matched exactly against a string rule or the `pattern` field of a structured rule.
+
+```yaml
+ignore_fn_clean_exts:
+  - ".fastq"
+```
+
 ### Trimming extensions
 
 To remove a substring only if it is at the start or end of a sample name, rather than trimming it and everything after it, use `fn_clean_trim`.
@@ -88,6 +96,13 @@ Again, to add to the MultiQC defaults instead of overwriting them, use `extra_fn
 extra_fn_clean_trim:
   - "#"
   - ".myext"
+```
+
+Use `ignore_fn_clean_trim` to exclude specific trim strings from the configured list.
+
+```yaml
+ignore_fn_clean_trim:
+  - "_R1"
 ```
 
 ### Other search types
