@@ -11,31 +11,28 @@ log = logging.getLogger(__name__)
 
 class MultiqcModule(BaseMultiqcModule):
     """
-    The module reads the report that `haplogrep3 classify` writes:
+    This module reads reports output by `haplogrep3 classify`:
 
     ```bash
     haplogrep3 classify --tree phylotree-rcrs@17.2 --in sample.vcf.gz --out sample.txt
     ```
 
-    The module finds the report by its header line, so the report can have any file name.
-    One report can contain more than one sample.
+    The module finds the report by header line, so the report can have any file name.
+    One report may contain more than one sample.
 
-    The sample names come from the `SampleID` column of the report, not from the file name.
-    Haplogrep 3 takes them from the sample names of a VCF file, from the first word of each
+    Sample names come from the `SampleID` column of the report, not from the file name.
+    Haplogrep 3 takes sample names from a VCF file, from the first word of each
     header line of a FASTA file, or from the first column of an HSD file.
-    The module uses these names as they are, as the Haplocheck module does.
 
-    With `--hits N`, the report contains the best `N` haplogroups for each sample.
-    The module shows only the best haplogroup (`Rank` 1).
+    With `--hits N`, a report contains the best `N` haplogroups for each sample.
+    This module shows only the best haplogroup (`Rank` 1).
 
     With `--extend-report`, the report contains the polymorphisms of each sample.
-    The module then adds two columns to the table: the number of expected polymorphisms
-    that the sample does not contain, and the number of polymorphisms that the haplogroup
-    does not explain.
+    When this module processes such a report it appends two columns to the table:
 
-    The report does not contain the name of the tree or the version of Haplogrep 3.
+    - number of expected polymorphisms that the sample does not contain
+    - number of polymorphisms that the haplogroup does not explain
 
-    Haplogrep 3 version 3.2.2 is tested.
     """
 
     def __init__(self):
@@ -162,8 +159,7 @@ class MultiqcModule(BaseMultiqcModule):
             agree well with the haplogroup. Possible causes are low coverage, contamination or
             a sample that contains only a part of the mitochondrial genome.
 
-            The _Not found_ and _Remaining_ columns are only available for a report that
-            Haplogrep 3 wrote with `--extend-report`.
+            The _Not found_ and _Remaining_ columns are only available for a report generated with `--extend-report`.
             """,
             plot=table.plot(
                 self.haplogrep3_data,
