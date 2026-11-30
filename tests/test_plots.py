@@ -1613,9 +1613,6 @@ def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
 
 
 def test_export_processes_start_method():
-    if platform.system() == "Linux":
-        expected = multiprocessing.get_context("fork").Process
-    else:
-        expected = multiprocessing.Process
+    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
     assert ExportProcess.__bases__ == (expected,)
     assert BatchExportProcess.__bases__ == (expected,)
