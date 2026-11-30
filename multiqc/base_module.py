@@ -51,6 +51,12 @@ from multiqc.types import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _ignored_name_cleaning_rules(value: object) -> set[str]:
+    return {rule for rule in value if isinstance(rule, str)} if isinstance(value, list) else set()
+
+
 SectionAlertInput = str | Mapping[str, Any] | SectionAlert
 
 
@@ -1007,8 +1013,8 @@ class BaseMultiqcModule:
 
         if fn_clean_exts is None:
             fn_clean_exts = config.fn_clean_exts
-            if config.ignore_fn_clean_exts:
-                ignored_exts = set(config.ignore_fn_clean_exts)
+            ignored_exts = _ignored_name_cleaning_rules(config.ignore_fn_clean_exts)
+            if ignored_exts:
                 fn_clean_exts = [
                     rule
                     for rule in fn_clean_exts
@@ -1016,8 +1022,8 @@ class BaseMultiqcModule:
                 ]
         if fn_clean_trim is None:
             fn_clean_trim = config.fn_clean_trim
-            if config.ignore_fn_clean_trim:
-                ignored_trim = set(config.ignore_fn_clean_trim)
+            ignored_trim = _ignored_name_cleaning_rules(config.ignore_fn_clean_trim)
+            if ignored_trim:
                 fn_clean_trim = [rule for rule in fn_clean_trim if rule not in ignored_trim]
         if prepend_dirs is None:
             prepend_dirs = config.prepend_dirs

@@ -29,6 +29,20 @@ def test_ignore_selected_name_cleaning_rules(base_module, monkeypatch):
 
     assert base_module._clean_s_name("prefix_sample.fastq.gz") == "prefix_sample.fastq"
     assert base_module._clean_s_name("prefix_sample_R1.gz") == "prefix_sample"
+    assert (
+        base_module._clean_s_name("prefix_sample.fastq", fn_clean_exts=[".fastq"], fn_clean_trim=["prefix_"])
+        == "sample"
+    )
+
+
+@pytest.mark.parametrize("invalid", [".fastq", {"pattern": ".fastq"}, [{"pattern": ".fastq"}]])
+def test_invalid_ignore_lists_keep_default_cleaning(base_module, monkeypatch, invalid):
+    monkeypatch.setattr(config, "fn_clean_exts", [".fastq"])
+    monkeypatch.setattr(config, "fn_clean_trim", ["prefix_"])
+    monkeypatch.setattr(config, "ignore_fn_clean_exts", invalid)
+    monkeypatch.setattr(config, "ignore_fn_clean_trim", invalid)
+
+    assert base_module._clean_s_name("prefix_sample.fastq") == "sample"
 
 
 def test_no_trim(base_module):

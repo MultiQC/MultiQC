@@ -1752,6 +1752,44 @@
       "section": "Sample Names",
       "title": "Extra Fn Clean Trim"
     },
+    "ignore_fn_clean_exts": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Exclude cleaning rules whose literal pattern matches one of these strings.",
+      "examples": [[".fastq"]],
+      "group": "Name cleaning",
+      "section": "Sample Names",
+      "title": "Ignore Fn Clean Exts"
+    },
+    "ignore_fn_clean_trim": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Exclude these strings from the sample name trim list.",
+      "examples": [["_R1", "_R2"]],
+      "group": "Name cleaning",
+      "section": "Sample Names",
+      "title": "Ignore Fn Clean Trim"
+    },
     "fn_clean_exts": {
       "anyOf": [
         {
