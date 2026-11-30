@@ -185,8 +185,9 @@ def test_ngsderive_percentages(tmp_path, majority_pct, forward_pct, reverse_pct)
 
     values = {}
     for rows_by_sample in report.general_stats_data.values():
-        for row in rows_by_sample["sample"]:
-            values.update(row.data)
+        for rows in rows_by_sample.values():
+            for row in rows:
+                values.update({str(key): value for key, value in row.data.items()})
     assert values["majoritypctdetected"] == 89.63
     assert values["forward"] == 7.53
     assert values["reverse"] == 92.47
