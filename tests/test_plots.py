@@ -1,3 +1,4 @@
+import multiprocessing
 import platform
 import tempfile
 from unittest.mock import patch
@@ -1611,7 +1612,10 @@ def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
         is_running_under_rosetta.cache_clear()
 
 
-@pytest.mark.skipif(platform.system() != "Linux", reason="fork is only pinned on Linux")
-def test_export_processes_use_fork_on_linux():
-    assert ExportProcess._start_method == "fork"
-    assert BatchExportProcess._start_method == "fork"
+def test_export_processes_start_method():
+    if platform.system() == "Linux":
+        expected = multiprocessing.get_context("fork").Process
+    else:
+        expected = multiprocessing.Process
+    assert ExportProcess.__bases__ == (expected,)
+    assert BatchExportProcess.__bases__ == (expected,)

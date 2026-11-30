@@ -1481,7 +1481,10 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
 if TYPE_CHECKING:
     _ExportProcessBase = multiprocessing.Process
 else:
-    _ExportProcessBase = multiprocessing.get_context("fork" if platform.system() == "Linux" else None).Process
+    # get_context(None) would lock in the global start method at import time
+    _ExportProcessBase = (
+        multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    )
 
 
 class ExportProcess(_ExportProcessBase):
