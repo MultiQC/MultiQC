@@ -187,6 +187,19 @@ pconfig = {
 }
 ```
 
+The first dataset is shown by default. To show a different one when the report
+loads, set `"active": True` in its `data_labels` entry. This keeps the button
+order consistent across related plots while letting each choose its default:
+
+```python
+pconfig = {
+    "data_labels": [
+        {"name": "Percentages", "ylab": "Percentage"},
+        {"name": "Counts", "ylab": "Count", "active": True},
+    ]
+}
+```
+
 If supplying multiple datasets, you can also supply a list of category
 objects. Make sure that they are in the same order as the data.
 
@@ -617,8 +630,8 @@ single_header = {
     "namespace": "",  # Name for grouping. Prepends desc and is in Config Columns modal
     "title": "[ dict key ]",  # Short title, table column title
     "description": "[ dict key ]",  # Longer description, goes in mouse hover text
-    "max": None,  # Minimum value in range, for bar / colour coding
-    "min": None,  # Maximum value in range, for bar / colour coding
+    "max": None,  # Maximum value in range, for bar / colour coding
+    "min": None,  # Minimum value in range, for bar / colour coding
     "ceiling": None,  # Maximum value for automatic bar limit
     "floor": None,  # Minimum value for automatic bar limit
     "minrange": None,  # Minimum range for automatic bar
@@ -743,6 +756,9 @@ headers = {
 
 Colour scales are taken from [ColorBrewer2](http://colorbrewer2.org/).
 Colour scales can be reversed by adding the suffix `-rev` to the name. For example, `RdYlGn-rev`.
+
+With `min=0` and `max=100`, a value of 0 has no visible bar, 50 fills half the cell,
+and 100 fills the whole cell. Reversing the colour scale keeps these bar widths.
 
 The following scales are available:
 

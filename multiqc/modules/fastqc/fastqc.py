@@ -5,15 +5,15 @@
 #### Have a look at Kallisto for a simpler example.     ####
 ############################################################
 import dataclasses
-import json
 import logging
 import math
 import os
 import re
 import zipfile
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound, SampleGroupingConfig
@@ -21,7 +21,8 @@ from multiqc.plots import bargraph, heatmap, linegraph, table
 from multiqc.plots.linegraph import LinePlotConfig, Series
 from multiqc.plots.table_object import ColumnKey, InputRow, SampleName
 from multiqc.types import Anchor, LoadedFileDict, SectionAlert
-from multiqc.utils.material_icons import get_material_icon
+
+from .sequence_content import CSS, JS, restore_sequence_content, sequence_content_html
 
 log = logging.getLogger(__name__)
 
@@ -207,7 +208,7 @@ class MultiqcModule(BaseMultiqcModule):
         self._tools_found: set[str] = set()
 
         # Find and parse unzipped FastQC reports
-        f: LoadedFileDict[str]
+        f: LoadedFileDict[Any]
         for f in self.find_log_files("fastqc/data"):
             s_name = SampleName(
                 self.clean_s_name(
@@ -281,19 +282,13 @@ class MultiqcModule(BaseMultiqcModule):
             ]
             self.info = "Quality control tools for high throughput sequencing data."
             self.intro = self._get_intro()
-        self._tools_found = None
+        self._tools_found = set()
 
         log.info(f"Found {len(self.fastqc_data)} reports")
 
         # Add to self.css and self.js to be included in template
-        self.css = {
-            "assets/css/multiqc_fastqc.css": os.path.join(
-                os.path.dirname(__file__), "assets", "css", "multiqc_fastqc.css"
-            )
-        }
-        self.js = {
-            "assets/js/multiqc_fastqc.js": os.path.join(os.path.dirname(__file__), "assets", "js", "multiqc_fastqc.js")
-        }
+        self.css = CSS.copy()
+        self.js = JS.copy()
 
         # Colours to be used for plotting lines
         self.status_colours = {"pass": "#5cb85c", "warn": "#f0ad4e", "fail": "#d9534f", "default": "#999"}
@@ -336,7 +331,7 @@ class MultiqcModule(BaseMultiqcModule):
         self,
         file_contents: str,
         s_name: SampleName,
-        f: LoadedFileDict[str],
+        f: LoadedFileDict[Any],
     ) -> SampleName:
         """Takes contents from a fastq_data.txt file and parses out required
         statistics and data. Returns a dict with keys 'stats' and 'data'.
@@ -391,10 +386,9 @@ class MultiqcModule(BaseMultiqcModule):
                     for i, v in enumerate(s):
                         v.replace("NaN", "0")
                         try:
-                            v = float(v)
+                            row[s_headers[i]] = float(v)
                         except ValueError:
-                            pass
-                        row[s_headers[i]] = v
+                            row[s_headers[i]] = v
                     self.fastqc_data[s_name][section].append(row)
                     # Special case - need to remember order of duplication keys
                     if section == "sequence_duplication_levels":
@@ -462,7 +456,9 @@ class MultiqcModule(BaseMultiqcModule):
             # Add count of fail statuses
             num_statuses = 0
             num_fails = 0
-            for s in sample_data["statuses"].values():
+            for section, s in sample_data["statuses"].items():
+                if section == "basic_statistics":
+                    continue
                 num_statuses += 1
                 if s == "fail":
                     num_fails += 1
@@ -483,7 +479,9 @@ class MultiqcModule(BaseMultiqcModule):
             _num_statuses = 0
             _num_fails = 0
             for _, _, original_sn in group_s_names:
-                for st in self.fastqc_data[original_sn]["statuses"].values():
+                for section, st in self.fastqc_data[original_sn]["statuses"].items():
+                    if section == "basic_statistics":
+                        continue
                     _num_statuses += 1
                     if st == "fail":
                         _num_fails += 1
@@ -533,7 +531,7 @@ class MultiqcModule(BaseMultiqcModule):
                 },
                 ColumnKey("percent_fails"): {
                     "title": "Failed",
-                    "description": "Percentage of modules failed in FastQC report (includes those not plotted here)",
+                    "description": "Percentage of modules failed in FastQC report (includes those not plotted here, excluding Basic Statistics)",
                     "max": 100,
                     "min": 0,
                     "suffix": "%",
@@ -692,10 +690,12 @@ class MultiqcModule(BaseMultiqcModule):
         """Create the HTML for the per sequence quality score plot"""
 
         data_by_sample: dict[str, dict[int, float]] = {}
+        data_norm_by_sample: dict[str, dict[int, float]] = {}
         for s_name, sd in self.fastqc_data.items():
             if sd.get("per_sequence_quality_scores") is None:
                 continue
             data_by_sample[s_name] = {d["quality"]: d["count"] for d in sd["per_sequence_quality_scores"]}
+            data_norm_by_sample[s_name] = _normalize_to_percent(data_by_sample[s_name])
         if len(data_by_sample) == 0:
             log.debug("per_seq_quality not found in FastQC reports")
             return
@@ -715,6 +715,10 @@ class MultiqcModule(BaseMultiqcModule):
             "xmin": 0,
             "x_decimals": False,
             "tt_label": "<b>Phred {point.x}</b>: {point.y} reads",
+            "data_labels": [
+                {"name": "Percentages", "ylab": "Percentage", "tt_suffix": "%"},
+                {"name": "Counts", "ylab": "Count", "tt_suffix": "", "active": True},
+            ],
             "showlegend": False,
             "colors": self.get_status_cols("per_sequence_quality_scores"),
             "x_bands": [
@@ -735,9 +739,13 @@ class MultiqcModule(BaseMultiqcModule):
             subset of sequences will have universally poor quality, however these should
             represent only a small percentage of the total sequences._
             """,
-            plot=linegraph.plot(data_by_sample, pconfig),
+            plot=linegraph.plot([data_norm_by_sample, data_by_sample], pconfig),
             statuses=status_dict if section_statuses else None,
         )
+
+    def merge(self, m: BaseMultiqcModule):
+        super().merge(m)
+        restore_sequence_content(self, m)
 
     def sequence_content_plot(self):
         """Create the epic HTML for the FastQC sequence content heatmap"""
@@ -766,29 +774,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         # Generate unique plot ID, needed in mqc_export_selectplots
         anchor = report.save_htmlid(f"{self.anchor}_per_base_sequence_content_plot")
-        dump = json.dumps([self.anchor, data_by_sample])
-        html = f"""<div id="fastqc_per_base_sequence_content_plot_div">
-            <div class="alert alert-info">
-               ${get_material_icon("mdi:hand-pointing-up", 16)}
-               Click a sample row to see a line plot for that dataset.
-            </div>
-            <h5><span class="s_name text-primary">Rollover for sample name</span></h5>
-            <div class="fastqc_seq_heatmap_key">
-                Position: <span id="fastqc_seq_heatmap_key_pos">-</span>
-                <div><span id="fastqc_seq_heatmap_key_t"> %T: <span>-</span></span></div>
-                <div><span id="fastqc_seq_heatmap_key_c"> %C: <span>-</span></span></div>
-                <div><span id="fastqc_seq_heatmap_key_a"> %A: <span>-</span></span></div>
-                <div><span id="fastqc_seq_heatmap_key_g"> %G: <span>-</span></span></div>
-            </div>
-            <div id="fastqc_seq_heatmap_div" class="fastqc-overlay-plot">
-                <div id="{anchor}" class="fastqc_per_base_sequence_content_plot hc-plot has-custom-export">
-                    <canvas id="fastqc_seq_heatmap" height="100%" width="800px" style="width:100%;"></canvas>
-                </div>
-            </div>
-            <div class="clearfix"></div>
-        </div>
-        <script type="application/json" class="fastqc_seq_content">{dump}</script>
-        """
+        html = sequence_content_html(str(self.anchor), anchor, data_by_sample)
 
         self.add_section(
             name="Per Base Sequence Content",
@@ -836,13 +822,7 @@ class MultiqcModule(BaseMultiqcModule):
                 continue
 
             data_by_sample[s_name] = {d["gc_content"]: d["count"] for d in sd["per_sequence_gc_content"]}
-            data_norm_by_sample[s_name] = {}
-            total = sum(list(data_by_sample[s_name].values()))
-            for gc, count in data_by_sample[s_name].items():
-                if total == 0:
-                    data_norm_by_sample[s_name][gc] = 0
-                else:
-                    data_norm_by_sample[s_name][gc] = (count / total) * 100
+            data_norm_by_sample[s_name] = _normalize_to_percent(data_by_sample[s_name])
         if len(data_by_sample) == 0:
             log.debug("per_sequence_gc_content not found in FastQC reports")
             return
@@ -888,8 +868,8 @@ class MultiqcModule(BaseMultiqcModule):
                 if not os.path.isfile(tgc_path):
                     tgc_path = tgc
                 try:
-                    with open(tgc_path, "r", encoding="utf-8") as f:
-                        theoretical_gc_raw = f.read()
+                    with open(tgc_path, "r", encoding="utf-8") as fh:
+                        theoretical_gc_raw = fh.read()
                 except OSError:
                     log.warning(f"Couldn't open FastQC Theoretical GC Content file {tgc_path}")
                     theoretical_gc_raw = None
@@ -1019,7 +999,8 @@ class MultiqcModule(BaseMultiqcModule):
     def seq_length_dist_plot(self, section_statuses: dict[SampleName, str]):
         """Create the HTML for the Sequence Length Distribution plot"""
 
-        cnt_by_range_by_sample: dict[str, dict[int, int]] = {}
+        cnt_by_range_by_sample: dict[str, dict[int, float]] = {}
+        cnt_norm_by_range_by_sample: dict[str, dict[int, float]] = {}
         all_ranges_across_samples: set[int] = set()
         only_single_length: bool = True
         for s_name, sd in self.fastqc_data.items():
@@ -1029,6 +1010,7 @@ class MultiqcModule(BaseMultiqcModule):
                 int(_range_bp_to_num(d["length"], method="start")): d["count"]
                 for d in sd["sequence_length_distribution"]
             }
+            cnt_norm_by_range_by_sample[s_name] = _normalize_to_percent(cnt_by_range_by_sample[s_name])
             sample_ranges_set = set(cnt_by_range_by_sample[s_name].keys())
             if len(sample_ranges_set) > 1:
                 only_single_length = False
@@ -1062,6 +1044,10 @@ class MultiqcModule(BaseMultiqcModule):
                 xlab="Sequence Length (bp)",
                 ymin=0,
                 tt_label="<b>{point.x} bp</b>: {point.y}",
+                data_labels=[
+                    {"name": "Percentages", "ylab": "Percentage", "tt_suffix": "%"},
+                    {"name": "Counts", "ylab": "Read Count", "tt_suffix": "", "active": True},
+                ],
                 showlegend=False,
                 colors=self.get_status_cols("sequence_length_distribution"),
             )
@@ -1069,14 +1055,14 @@ class MultiqcModule(BaseMultiqcModule):
                 name="Sequence Length Distribution",
                 anchor="fastqc_sequence_length_distribution",
                 description="The distribution of fragment sizes (read lengths) found. See the [FastQC help](http://www.bioinformatics.babraham.ac.uk/projects/fastqc/Help/3%20Analysis%20Modules/7%20Sequence%20Length%20Distribution.html)",
-                plot=linegraph.plot(cnt_by_range_by_sample, pconfig),
+                plot=linegraph.plot([cnt_norm_by_range_by_sample, cnt_by_range_by_sample], pconfig),
                 statuses=status_dict if section_statuses else None,
             )
 
     def seq_dup_levels_plot(self, section_statuses: dict[SampleName, str]):
         """Create the HTML for the Sequence Duplication Levels plot"""
 
-        data: dict[SampleName, dict[float | str, Any]] = {}
+        data: dict[str, dict[Any, Any]] = {}
         max_dup_val = 0
         for s_name in self.fastqc_data:
             try:
@@ -1222,7 +1208,7 @@ class MultiqcModule(BaseMultiqcModule):
                 affected_samples=[str(s_name) for s_name in sorted(data_by_sample)],
             )
         else:
-            plot = bargraph.plot(data_by_sample, cats, pconfig)
+            plot = bargraph.plot(cast(dict[str, dict[str, Any]], data_by_sample), cats, pconfig)
 
         self.add_section(
             name="Overrepresented sequences by sample",
@@ -1431,16 +1417,18 @@ class MultiqcModule(BaseMultiqcModule):
     def status_heatmap(self):
         """Heatmap showing all statuses for every sample"""
         status_numbers = {"pass": 1, "warn": 0.5, "fail": 0.25}
-        data: list[list[int]] = []
-        s_names: list[str] = []
+        data: list[list[float]] = []
+        s_names: list[SampleName] = []
         status_cats: dict[str, str] = {}
         for s_name in sorted(self.fastqc_data.keys()):
-            s_names.append(str(s_name))
+            s_names.append(s_name)
             for status_cat in self.fastqc_data[s_name]["statuses"]:
+                if status_cat == "basic_statistics":
+                    continue
                 if status_cat not in status_cats:
                     status_cats[status_cat] = status_cat.replace("_", " ").title().replace("Gc", "GC")
         for s_name in s_names:
-            row: list[int] = []
+            row: list[float] = []
             for status_cat in status_cats:
                 try:
                     row.append(status_numbers[self.fastqc_data[s_name]["statuses"][status_cat]])
@@ -1493,7 +1481,7 @@ class MultiqcModule(BaseMultiqcModule):
 
                 In this heatmap, we summarise all of these into a single heatmap for a quick overview.
                 Note that not all FastQC sections have plots in MultiQC reports, but all status checks
-                are shown in this heatmap.
+                except Basic Statistics (which always passes) are shown in this heatmap.
             """,
             plot=heatmap.plot(data, xcats=list(status_cats.values()), ycats=s_names, pconfig=pconfig),
         )
@@ -1527,3 +1515,11 @@ def _range_bp_to_num(bp: str | int, method: Literal["start", "median", "mean"]) 
         except TypeError:
             pass
     return int(bp)
+
+
+def _normalize_to_percent(data: Mapping[Any, float]) -> dict[Any, float]:
+    """Helper function - converts a {x: count} histogram into {x: percent-of-total}."""
+    total = sum(data.values())
+    if total == 0:
+        return {key: 0 for key in data}
+    return {key: (value / total) * 100 for key, value in data.items()}

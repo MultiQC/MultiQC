@@ -1,3 +1,6 @@
+# Deferred until first use on Python 3.15+ (PEP 810 lazy imports); ignored on older versions
+__lazy_modules__ = ["polars"]
+
 import base64
 import io
 import json
@@ -12,7 +15,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Generic, Optional, TypeVar, Union, cast
+from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, Union, cast
 
 import plotly.graph_objects as go  # type: ignore
 import polars as pl
@@ -452,12 +455,11 @@ class BaseDataset(BaseModel):
             return "N/A"
         if isinstance(value, int):
             return f"{value:,d}"
-        try:  # maybe float can be formatted as int?
-            value = int(value)
-            return f"{value:,d}"
-        except ValueError:
-            pass
-        return f"{value:.1f}"
+        if float(value).is_integer():  # False for nan and inf
+            return f"{int(value):,d}"
+        if abs(value) >= 10_000:  # avoid exp notation from 4 significant figures
+            return f"{value:,.0f}"
+        return f"{value:.4g}"
 
     def format_dataset_for_ai_prompt(self, pconfig: Any, keep_hidden: bool = True) -> str:
         return ""
@@ -649,6 +651,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
     add_pct_tab: bool
     l_active: bool
     p_active: bool
+    active_dataset_idx: int
     pct_axis_update: dict[str, Any]
     axis_controlled_by_switches: list[str] = []
     square: bool = False
@@ -818,6 +821,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
                 layout[axis].type = "log"
 
         datasets = []
+        active_dataset_idx = 0
         for idx, n_series in enumerate(n_series_per_dataset):
             dataset = BaseDataset(
                 plot_id=id,
@@ -850,6 +854,9 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
             if "title" not in dconfig:
                 dconfig["title"] = pconfig.title
 
+            if dconfig.get("active"):
+                active_dataset_idx = idx
+
             subtitles = []
             if len(n_series_per_dataset) > 1:
                 subtitles += [dataset.label]
@@ -880,6 +887,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
             layout=layout,
             add_log_tab=add_log_tab,
             add_pct_tab=add_pct_tab,
+            active_dataset_idx=active_dataset_idx,
             l_active=l_active,
             p_active=p_active,
             pct_axis_update=pct_axis_update,
@@ -1291,7 +1299,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
             figures_to_export.append(
                 (
                     self.get_figure(ds_idx, flat=True),
-                    ds_idx == 0 and not self.p_active and not self.l_active,
+                    ds_idx == self.active_dataset_idx and not self.p_active and not self.l_active,
                     dataset.uid if not self.add_log_tab and not self.add_pct_tab else f"{dataset.uid}-cnt",
                     embed_in_html,
                     plots_dir_name,
@@ -1301,7 +1309,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
                 figures_to_export.append(
                     (
                         self.get_figure(ds_idx, is_pct=True, flat=True),
-                        ds_idx == 0 and self.p_active,
+                        ds_idx == self.active_dataset_idx and self.p_active,
                         f"{dataset.uid}-pct",
                         embed_in_html,
                         plots_dir_name,
@@ -1311,7 +1319,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
                 figures_to_export.append(
                     (
                         self.get_figure(ds_idx, is_log=True, flat=True),
-                        ds_idx == 0 and self.l_active,
+                        ds_idx == self.active_dataset_idx and self.l_active,
                         f"{dataset.uid}-log",
                         embed_in_html,
                         plots_dir_name,
@@ -1321,7 +1329,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
                 figures_to_export.append(
                     (
                         self.get_figure(ds_idx, is_pct=True, is_log=True, flat=True),
-                        ds_idx == 0 and self.p_active and self.l_active,
+                        ds_idx == self.active_dataset_idx and self.p_active and self.l_active,
                         f"{dataset.uid}-pct-log",
                         embed_in_html,
                         plots_dir_name,
@@ -1401,7 +1409,7 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
                     cls="mr-auto",
                     label=ds.label,
                     data_attrs=data_attrs,
-                    pressed=ds_idx == 0,
+                    pressed=ds_idx == self.active_dataset_idx,
                 )
             switch_buttons += "</div>\n\n"
 
@@ -1474,7 +1482,18 @@ class Plot(BaseModel, Generic[DatasetT, PConfigT]):
         return html
 
 
-class ExportProcess(multiprocessing.Process):
+# Python 3.14 defaults to forkserver on Linux, whose temp dir cleanup at exit fails on NFS
+# and prints a traceback. fork keeps the pre-3.14 behaviour; macOS and Windows keep spawn.
+if TYPE_CHECKING:
+    _ExportProcessBase = multiprocessing.Process
+else:
+    # get_context(None) would lock in the global start method at import time
+    _ExportProcessBase = (
+        multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    )
+
+
+class ExportProcess(_ExportProcessBase):
     def __init__(self, fig, plot_path, write_kwargs):
         super().__init__()
         self.fig = fig
@@ -1489,7 +1508,7 @@ class ExportProcess(multiprocessing.Process):
             self.exception = e
 
 
-class BatchExportProcess(multiprocessing.Process):
+class BatchExportProcess(_ExportProcessBase):
     def __init__(self, export_tasks):
         """
         Initialize a batch export process with multiple tasks
@@ -2107,10 +2126,11 @@ def is_running_under_rosetta() -> bool:
     if platform.machine() != "x86_64":
         return False
 
-    # Check for Rosetta processes
+    # Check for Rosetta processes. Match on bytes: command lines of other processes can contain
+    # characters that the locale encoding cannot decode (e.g. UTF-8 under an ASCII locale)
     try:
-        output = subprocess.check_output(["ps", "aux"], universal_newlines=True)
-        if "/run/rosetta/rosetta" in output:
+        output = subprocess.check_output(["ps", "aux"])
+        if b"/run/rosetta/rosetta" in output:
             logger.warning(ROSETTA_WARNING)
             return True
     except subprocess.CalledProcessError:

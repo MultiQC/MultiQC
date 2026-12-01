@@ -4,6 +4,9 @@ It allows rerunning MultiQC when original data is gone, as well as extend
 existing reports with new data.
 """
 
+# Deferred until first use on Python 3.15+ (PEP 810 lazy imports); ignored on older versions
+__lazy_modules__ = ["polars"]
+
 import json
 import logging
 from datetime import datetime
@@ -17,6 +20,7 @@ from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, Section
 from multiqc.core import plot_data_store
 from multiqc.core.software_versions import parse_version, sort_versions
+from multiqc.modules.fastqc.sequence_content import restore_sequence_content
 from multiqc.plots.bargraph import BarPlotInputData
 from multiqc.plots.box import BoxPlotInputData
 from multiqc.plots.heatmap import HeatmapNormalizedInputData
@@ -242,7 +246,9 @@ class LoadMultiqcData(BaseMultiqcModule):
                         new_sections = {s.anchor: s for s in mod.sections}
 
                         merged_sections = []
-                        all_section_anchors = set(existing_sections.keys()) | set(new_sections.keys())
+                        all_section_anchors = list(existing_sections) + [
+                            anchor for anchor in new_sections if anchor not in existing_sections
+                        ]
 
                         for section_anchor in all_section_anchors:
                             if section_anchor in existing_sections and section_anchor in new_sections:
@@ -314,6 +320,12 @@ class LoadMultiqcData(BaseMultiqcModule):
                     else:
                         log.debug(f"Loading module {mod.name} from parquet")
 
+                    try:
+                        restore_sequence_content(mod)
+                    except Exception as e:
+                        log.error(f"Error restoring FastQC sequence content from {path}: {e}")
+                        if config.strict:
+                            raise
                     report.modules.append(mod)
 
             # Load global software versions data
