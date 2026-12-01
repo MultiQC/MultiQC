@@ -1,3 +1,5 @@
+import multiprocessing
+import platform
 import tempfile
 from unittest.mock import patch
 
@@ -7,7 +9,14 @@ from multiqc import config, report
 from multiqc.core.exceptions import RunError
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
-from multiqc.plots.plot import Plot, process_batch_exports
+from multiqc.plots.plot import (
+    BaseDataset,
+    BatchExportProcess,
+    ExportProcess,
+    Plot,
+    is_running_under_rosetta,
+    process_batch_exports,
+)
 from multiqc.plots.table_object import ColumnDict, render_html
 from multiqc.types import Anchor
 from multiqc.validation import ModuleConfigValidationError
@@ -80,6 +89,39 @@ def test_linegraph():
 
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][0]["pairs"]) == 2
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][1]["pairs"]) == 3
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (12, "12"),
+        (12.0, "12"),
+        (1234.0, "1,234"),
+        (0.4492, "0.4492"),
+        (-0.7, "-0.7"),
+        (2.56, "2.56"),
+        (-0.0065, "-0.0065"),
+        (1234.5678, "1235"),
+        (12345.678, "12,346"),
+        (float("inf"), "inf"),
+        (float("-inf"), "-inf"),
+        (float("nan"), "nan"),
+        (None, "N/A"),
+        ("abc", "abc"),
+    ],
+)
+def test_fmt_value_for_llm(value, expected):
+    assert BaseDataset.fmt_value_for_llm(value) == expected
+
+
+def test_linegraph_ai_prompt_keeps_fractional_values():
+    plot = linegraph.plot(
+        {"Sample1": {0: 0.4492, 1: -0.7}},
+        linegraph.LinePlotConfig(id="linegraph_ai", title="Test: Line Graph AI"),
+    )
+    assert isinstance(plot, Plot)
+    prompt = plot.format_for_ai_prompt()
+    assert "0: 0.4492, 1: -0.7" in prompt
 
 
 def test_table():
@@ -291,6 +333,51 @@ def test_heatmap_clustering_cols_only():
         for cj, xcat in enumerate(ds["xcats_clustered"]):
             orig_col_idx = xcats.index(xcat)
             assert ds["rows_clustered"][ci][cj] == data[ci][orig_col_idx]
+
+
+@pytest.mark.parametrize(
+    "method, expected_order",
+    [
+        ("single", [7, 4, 1, 6, 0, 2, 3, 5]),
+        ("complete", [6, 0, 2, 3, 5, 7, 1, 4]),
+        ("average", [7, 6, 0, 2, 3, 5, 1, 4]),
+        ("weighted", [1, 6, 0, 2, 3, 5, 4, 7]),
+    ],
+)
+def test_heatmap_clustering_tie_order(method, expected_order):
+    """
+    Discrete values such as pass/warn/fail statuses give many exactly tied distances, so the
+    clustered row order depends on how ties are broken: the earliest rows merge first.
+    """
+    data = [
+        [0.25, 0.25, 0.25, 0.25],
+        [1.0, 0.25, 0.25, 0.5],
+        [0.25, 0.25, 0.25, 0.25],
+        [0.25, 0.25, 0.25, 0.25],
+        [1.0, 0.25, 1.0, 0.5],
+        [0.25, 0.25, 0.25, 0.25],
+        [0.5, 0.25, 0.5, 0.25],
+        [1.0, 1.0, 1.0, 0.25],
+    ]
+    ycats = [f"S{i}" for i in range(len(data))]
+
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=data,
+            xcats=["X1", "X2", "X3", "X4"],
+            ycats=ycats,
+            pconfig=heatmap.HeatmapConfig(
+                id=f"heatmap_cluster_ties_{method}",
+                title="Heatmap Cluster Ties",
+                cluster_rows=True,
+                cluster_cols=False,
+                cluster_method=method,
+            ),
+        )
+    )
+
+    ds = report.plot_data[plot.anchor]["datasets"][0]
+    assert ds["ycats_clustered"] == [ycats[i] for i in expected_order]
 
 
 def test_scatter():
@@ -1539,3 +1626,38 @@ def test_linegraph_custom_plot_config_per_tab_with_plot_level_bands(reset):
     assert line0 == []
     assert len(line1) == 1
     assert line1[0]["y0"] == 15
+
+
+@pytest.mark.parametrize(
+    "ps_lines, expected",
+    [
+        ([b"root 1 /run/rosetta/rosetta /usr/bin/python3"], True),
+        ([b"root 1 /usr/bin/python3"], False),
+    ],
+)
+def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
+    """
+    Another process with UTF-8 in its command line must not break the check when the locale is ASCII
+    """
+    ps_output = b"\n".join(ps_lines + ["user 2 echo café – done".encode()])
+
+    def check_output(args, **kwargs):
+        if kwargs.get("universal_newlines") or kwargs.get("text"):
+            return ps_output.decode("ascii")  # what an ASCII locale does
+        return ps_output
+
+    is_running_under_rosetta.cache_clear()
+    try:
+        with (
+            patch("multiqc.plots.plot.platform.machine", return_value="x86_64"),
+            patch("multiqc.plots.plot.subprocess.check_output", side_effect=check_output),
+        ):
+            assert is_running_under_rosetta() is expected
+    finally:
+        is_running_under_rosetta.cache_clear()
+
+
+def test_export_processes_start_method():
+    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    assert ExportProcess.__bases__ == (expected,)
+    assert BatchExportProcess.__bases__ == (expected,)

@@ -8,6 +8,16 @@ from multiqc.plots import bargraph, linegraph, table
 log = logging.getLogger(__name__)
 
 
+def _parse_pct(value: str) -> float:
+    """
+    ngsderive v4 and later write percentages with a percent sign (e.g. "89.63%"),
+    while earlier versions wrote fractions (e.g. "0.8963").
+    """
+    if value.endswith("%"):
+        return round(float(value[:-1]), 2)
+    return round(float(value) * 100.0, 2)
+
+
 class MultiqcModule(BaseMultiqcModule):
     def __init__(self):
         super().__init__(
@@ -149,8 +159,8 @@ class MultiqcModule(BaseMultiqcModule):
         for sample, strandedness in self.strandedness.items():
             data[sample] = {
                 "predicted": strandedness.get("Predicted"),
-                "forward": round(float(strandedness.get("ForwardPct")) * 100.0, 2),
-                "reverse": round(float(strandedness.get("ReversePct")) * 100.0, 2),
+                "forward": _parse_pct(strandedness["ForwardPct"]),
+                "reverse": _parse_pct(strandedness["ReversePct"]),
             }
 
         bardata = {}
@@ -277,7 +287,7 @@ class MultiqcModule(BaseMultiqcModule):
         for sample, readlen in self.readlen.items():
             data[sample] = {
                 "evidence": readlen.get("Evidence"),
-                "majoritypctdetected": round(float(readlen.get("MajorityPctDetected").strip("%")) * 100.0, 2),
+                "majoritypctdetected": _parse_pct(readlen["MajorityPctDetected"]),
                 "consensusreadlength": int(readlen.get("ConsensusReadLength")),
             }
 
