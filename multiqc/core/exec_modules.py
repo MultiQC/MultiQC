@@ -35,7 +35,19 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
     """
     # First, load existing state from multiqc_data.json. Can't run this as a regular module because it needs
     # to modify the multiqc.report singleton
+    modules_before_load = {id(m) for m in report.modules}
     LoadMultiqcData()
+    loaded_modules = [m for m in report.modules if id(m) not in modules_before_load]
+
+    # Modules loaded from parquet are added to report.modules before any module runs, so remember where
+    # top_modules / module_order put each module and sort the report by that once the modules have run.
+    order_idx_by_mod_dict = {id(m): idx for idx, m in enumerate(mod_dicts_in_order)}
+    order_idx_by_mod_id: dict[str, int] = {}
+    for idx, m in enumerate(mod_dicts_in_order):
+        order_idx_by_mod_id.setdefault(next(iter(m.keys())), idx)
+    order_idx_by_module: dict[int, int] = {
+        id(m): order_idx_by_mod_id[m.id] for m in loaded_modules if m.id in order_idx_by_mod_id
+    }
 
     # Only run the modules for which any files were found
     non_empty_modules = {key.split("/")[0].lower() for key, files in report.files.items() if len(files) > 0}
@@ -108,6 +120,8 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
                         logger.info(f'Updating module "{prev_mod.name}"')
             report.modules = [m for m in report.modules if m.anchor not in new_anchors]
             report.modules.extend(these_modules)
+            for module in these_modules:
+                order_idx_by_module[id(module)] = order_idx_by_mod_dict[id(mod_dict)]
 
         except ModuleNoSamplesFound:
             logger.debug(f"No samples found: {this_module}")
@@ -194,6 +208,10 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
             logger.warning(f"{this_module}: module run time: {report.runtimes.mods[mod_names[mod_idx]]:.2f}s")
 
     report.runtimes.total_mods = time.time() - total_mods_starttime
+
+    if loaded_modules:
+        # Stable sort: modules with no known position (e.g. custom content from parquet) stay first, as before
+        report.modules.sort(key=lambda m: order_idx_by_module.get(id(m), -1))
 
     # Again, if config.require_logs is set, check if for all explicitly requested
     # modules samples were found.

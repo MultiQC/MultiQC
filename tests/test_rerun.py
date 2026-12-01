@@ -525,3 +525,47 @@ def test_wide_df_keeps_shared_column_keys_in_their_own_section():
     df = df.sort("sample")
     assert df.get_column("tbl / ns_a / x").to_list() == [5.0, 6.0]
     assert df.get_column("tbl / ns_b / x").to_list() == [7.0, None]
+
+
+def test_rerun_parquet_follows_module_order(tmp_path):
+    """Modules loaded from multiqc.parquet should be placed by top_modules / module order like freshly run ones."""
+    from multiqc import report
+
+    samtools_dir = tmp_path / "samtools"
+    samtools_dir.mkdir()
+    (samtools_dir / "s1.flagstat").write_text(
+        "1000 + 0 in total (QC-passed reads + QC-failed reads)\n"
+        "0 + 0 secondary\n"
+        "0 + 0 supplementary\n"
+        "0 + 0 duplicates\n"
+        "950 + 0 mapped (95.00% : N/A)\n"
+        "1000 + 0 paired in sequencing\n"
+        "500 + 0 read1\n"
+        "500 + 0 read2\n"
+        "900 + 0 properly paired (90.00% : N/A)\n"
+        "940 + 0 with itself and mate mapped\n"
+        "10 + 0 singletons (1.00% : N/A)\n"
+        "0 + 0 with mate mapped to a different chr\n"
+        "0 + 0 with mate mapped to a different chr (mapQ>=5)\n"
+    )
+    featurecounts_dir = tmp_path / "featurecounts"
+    featurecounts_dir.mkdir()
+    (featurecounts_dir / "s1.featureCounts.summary").write_text(
+        "Status\ts1.bam\nAssigned\t800\nUnassigned_Unmapped\t50\nUnassigned_NoFeatures\t150\n"
+    )
+
+    run_a_dir = tmp_path / "run_a"
+    multiqc.run(samtools_dir, cfg=ClConfig(output_dir=run_a_dir, strict=True))
+    parquet = run_a_dir / "multiqc_data" / "multiqc.parquet"
+
+    # Default module order: featurecounts comes before samtools
+    multiqc.reset()
+    multiqc.parse_logs(featurecounts_dir, parquet, strict=True)
+    assert [m.id for m in report.modules] == ["featurecounts", "samtools"]
+
+    # top_modules moves samtools to the top
+    multiqc.reset()
+    config_file = tmp_path / "top_samtools.yaml"
+    config_file.write_text("top_modules:\n  - samtools\n")
+    multiqc.parse_logs(featurecounts_dir, parquet, config_files=[config_file], strict=True)
+    assert [m.id for m in report.modules] == ["samtools", "featurecounts"]
