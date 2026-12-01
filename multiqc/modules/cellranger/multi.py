@@ -107,6 +107,45 @@ SECTION_TITLES = {
     ("vdj-b", "annotation-metrics"): "VDJ-B: Annotation Metrics",
     ("antibody", "expression-mapping-metrics"): "Antibody: Expression and Mapping Metrics",
 }
+SECTION_DESCRIPTIONS = {
+    "gex-alerts": "Gene Expression alerts reported at the library or sample level.",
+    "gex-cell-metrics": "Sample-level Gene Expression cell and read metrics.",
+    "gex-library-metrics": "Library-level Gene Expression sequencing and QC metrics.",
+    "gex-sample-bcrank-section": "Gene Expression UMI counts by barcode rank for each sample.",
+    "gex-sample-genes-section": "Median genes per cell by mean reads per cell at the sample level.",
+    "gex-bcrank-section": "Gene Expression UMI counts by barcode rank at the library level.",
+    "gex-genes-section": "Median genes per cell by mean reads per cell at the library level.",
+    "gex-sequencing-section": "Gene Expression library saturation by mean reads per cell.",
+    "vdj-t-alerts": "Alerts grouped by the level reported by Cell Ranger.",
+    "vdj-t-annotation-metrics": "Sample-level VDJ-T cell and annotation metrics.",
+    "vdj-t-expression-metrics": "Library-level VDJ-T sequencing, mapping, and cell metrics.",
+    "vdj-b-alerts": "Alerts grouped by the level reported by Cell Ranger.",
+    "vdj-b-annotation-metrics": "Sample-level VDJ-B cell and annotation metrics.",
+    "vdj-b-expression-metrics": "Library-level VDJ-B sequencing, mapping, and cell metrics.",
+    "antibody-alerts": "Alerts grouped by the level reported by Cell Ranger.",
+    "antibody-expression-mapping-metrics": "Sample-level Antibody Capture cell, read, and UMI metrics.",
+    "antibody-library-metrics": "Library-level Antibody Capture sequencing and QC metrics.",
+    "antibody-bcrank-section": "Antibody Capture UMI counts by barcode rank at the library level.",
+    "antibody-sequencing-section": "Antibody Capture library saturation by mean reads per cell.",
+    "cmo-alerts": "CMO alerts reported for the multiplexing library.",
+    "cmo-library-metrics": "Library-level sequencing and multiplexing metrics for CMO capture.",
+    "cmo-assignment-metrics": "Library-level assignment and QC metrics by CMO tag.",
+    "cmo-bcrank-section": "CMO library UMI counts by barcode rank.",
+    "flex-library-metrics": "Library-level cell and UMI counts and percentages by Flex probe barcode, with associated sample IDs.",
+    "parameters": "Selected run settings and library parameters for each sample.",
+}
+THRESHOLD_METRICS = {
+    ("gex", "sample", "total_singlets"),
+    ("gex", "library", "cell_associated_partitions"),
+    ("gex", "sample", "confidently_mapped_reads_in_cells"),
+    ("gex", "library", "reads_in_cell_associated_partitions"),
+    ("antibody", "sample", "total_singlets"),
+    ("antibody", "library", "cell_associated_partitions"),
+    ("antibody", "library", "fraction_antibody_reads_usable"),
+    ("vdj-t", "library", "vdj_filtered_bcs"),
+    ("vdj-b", "library", "vdj_filtered_bcs"),
+}
+NEUTRAL_SCALES = ("Blues", "Purples")
 PARAMETERS = {
     "Chemistry",
     "Transcriptome",
@@ -165,6 +204,48 @@ def _metric_values(metric: dict[str, Any]):
         )
 
 
+def _threshold_formatting(config, metric_key):
+    rules = defaultdict(list)
+    multiplier = 100 if config["type"] == "Percent" else 1
+    for alert in config["alerts"]:
+        if alert["if_metric_is"] is not None or any(value is not None for value in alert["conditions"].values()):
+            continue
+        for severity in ("warn", "error"):
+            threshold = alert[f"{severity}_threshold"]
+            if threshold is not None:
+                # The selected 10.1 JSON alerts set if_metric_is to null, so infer
+                # comparisons from the alert text (e.g. VDJ's "Ideal >= 10").
+                comparator = "le"
+                if severity == "error":
+                    comparator = "eq" if threshold == 0 else "lt"
+                elif metric_key == "vdj_filtered_bcs":
+                    comparator = "lt"
+                rules[f"cellranger_multi_{severity}"].append({comparator: threshold * multiplier})
+    if not rules:
+        return {}
+    return {
+        "scale": False,
+        "cond_formatting_rules": dict(rules),
+        "cond_formatting_colours": [{"cellranger_multi_warn": "#9a5700"}, {"cellranger_multi_error": "#b42318"}],
+    }
+
+
+def _consistent_threshold_formatting(formatting, previous):
+    if previous is not None and previous.get("cond_formatting_rules") != formatting.get("cond_formatting_rules"):
+        return {}
+    return formatting
+
+
+def _assign_neutral_scales(headers):
+    index = 0
+    for header in headers.values():
+        if "scale" in header:
+            continue
+        header["scale"] = NEUTRAL_SCALES[index % len(NEUTRAL_SCALES)]
+        if not header.get("hidden"):
+            index += 1
+
+
 def _collect_metrics(metrics, level, sample, tables, general):
     seen: dict[tuple, list] = defaultdict(list)
     for metric in metrics:
@@ -197,6 +278,10 @@ def _collect_metrics(metrics, level, sample, tables, general):
             continue
         values.append(metric["value"])
         preferred = GENERAL_METRICS.get((level, metric_key)) if modality == "Gene Expression" else None
+        if (slug, level, metric_key) in THRESHOLD_METRICS:
+            metric_formatting = _threshold_formatting(metric["config"], metric_key)
+        else:
+            metric_formatting = {"scale": False} if metric["config"]["type"] == "String" else {}
         for part, suffix, value, formatting in _metric_values(metric):
             column = json.dumps([*identity, len(values), part], ensure_ascii=True, separators=(",", ":"))
             group_label = f" ({group_header}: {group})" if group is not None else ""
@@ -206,6 +291,7 @@ def _collect_metrics(metrics, level, sample, tables, general):
                 "description": f"{level.title()} / {modality} / {metric['category']}{group_label}",
                 "hidden": title.lower() not in VISIBLE_METRICS and group_header not in {"Probe barcode ID", "CMO Name"},
                 **formatting,
+                **_consistent_threshold_formatting(metric_formatting, section.headers.get(column)),
             }
             section.update_sample({column: value} if value is not None else {}, {column: header}, sample)
             if (
@@ -220,6 +306,7 @@ def _collect_metrics(metrics, level, sample, tables, general):
                     "namespace": "Multi-Gex",
                     **({"shared_key": shared} if shared else {}),
                     **formatting,
+                    **_consistent_threshold_formatting(metric_formatting, general.headers.get(key)),
                 }
                 if value is not None:
                     general.data[sample].setdefault(key, value)
@@ -393,6 +480,7 @@ def parse_multi_html(module: BaseMultiqcModule):
     if not general.data:
         return 0
     general.headers = {key: general.headers[key] for key, _, _ in GENERAL_METRICS.values() if key in general.headers}
+    _assign_neutral_scales(general.headers)
     module.general_stats_addcols(general.data, general.headers)
 
     sections: dict[tuple[int, int], list] = defaultdict(list)
@@ -405,11 +493,16 @@ def parse_multi_html(module: BaseMultiqcModule):
                 {
                     "name": title,
                     "anchor": f"cellranger-multi-{slug}-alerts",
+                    "helptext": "Hover over an alert column heading to read the message reported by Cell Ranger.",
                     "plot": table.plot(
                         rows,
                         _html_table_headers(
                             {
-                                key: {"title": header["title"], "description": " | ".join(header["messages"])}
+                                key: {
+                                    "title": header["title"],
+                                    "description": " | ".join(header["messages"]),
+                                    "scale": False,
+                                }
                                 for key, header in section.headers.items()
                             }
                         ),
@@ -434,6 +527,7 @@ def parse_multi_html(module: BaseMultiqcModule):
                     if json.loads(key)[1] == "Physical library ID":
                         for field in ("title", "description"):
                             header[field] = header[field].replace(suffix, "")
+            _assign_neutral_scales(section.headers)
             sections[SECTION_ORDER.index(slug), 1].append(
                 {
                     "name": title,
@@ -503,17 +597,23 @@ def parse_multi_html(module: BaseMultiqcModule):
 
     for order in sorted(sections):
         for section in sections[order]:
-            module.add_section(**section)
+            description = SECTION_DESCRIPTIONS.get(section["anchor"].removeprefix("cellranger-multi-"))
+            module.add_section(**section, description=description)
 
     parameter_rows = {sample: values for sample, values in parameters.data.items() if sample in general.data}
     if parameter_rows:
         module.add_section(
             name="Parameters: Run Settings",
             anchor="cellranger-multi-parameters",
+            description=SECTION_DESCRIPTIONS["parameters"],
             plot=table.plot(
                 parameter_rows,
                 parameters.headers,
-                {"id": "cellranger-multi-parameters-table", "title": "Cell Ranger multi: Run Parameters"},
+                {
+                    "id": "cellranger-multi-parameters-table",
+                    "title": "Cell Ranger multi: Run Parameters",
+                    "scale": False,
+                },
             ),
         )
     for export, rows in exports.items():
