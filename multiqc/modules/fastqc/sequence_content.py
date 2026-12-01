@@ -20,7 +20,7 @@ def sequence_content_html(module_anchor: str, plot_anchor: str, data_by_sample: 
     dump = json.dumps([module_anchor, data_by_sample]).replace("<", "\\u003c")
     return f"""<div id="fastqc_per_base_sequence_content_plot_div">
             <div class="alert alert-info">
-               ${get_material_icon("mdi:hand-pointing-up", 16)}
+               {get_material_icon("mdi:hand-pointing-up", 16)}
                Click a sample row to see a line plot for that dataset.
             </div>
             <h5><span class="s_name text-primary">Rollover for sample name</span></h5>
@@ -69,41 +69,51 @@ class _SequenceContentParser(HTMLParser):
             self._json = None
 
 
+def _is_sequence_content(content: str) -> bool:
+    # DRAGEN-FastQC reuses the script class but has its own container id and JS.
+    return 'id="fastqc_per_base_sequence_content_plot_div"' in content and "fastqc_seq_content" in content
+
+
 def restore_sequence_content(module: BaseMultiqcModule, previous: BaseMultiqcModule | None = None) -> None:
     """Restore FastQC's installed renderer and combine its saved sample data."""
     if previous is not None:
-        for old_section in previous.sections:
-            if "fastqc_seq_content" not in old_section.content:
+        for index, old_section in enumerate(previous.sections):
+            if not _is_sequence_content(old_section.content):
                 continue
-            section = next((section for section in module.sections if section.anchor == old_section.anchor), None)
+            section = next((s for s in module.sections if _is_sequence_content(s.content)), None)
             if section is None:
-                module.sections.append(old_section)
-            elif section.content != old_section.content:
+                module.sections.insert(min(index, len(module.sections)), old_section)
+            else:
                 section.content += "\n\n" + old_section.content
 
-    for section in module.sections:
-        if "fastqc_seq_content" not in section.content:
-            continue
-        parser = _SequenceContentParser()
+    # The JS keeps one payload per module, so all heatmap sections collapse into the first.
+    sections = [s for s in module.sections if _is_sequence_content(s.content)]
+    if not sections:
+        return
+    parser = _SequenceContentParser()
+    for section in sections:
         parser.feed(section.content)
-        parser.close()
-        if not parser.payloads:
-            continue
+    parser.close()
+    if not parser.payloads:
+        return
 
-        samples: dict[str, Any] = {}
-        # The parquet loader places the newly loaded content before existing content.
-        # Merge by sample name, giving that new report precedence for shared samples.
-        for payload in reversed(parser.payloads):
-            if (
-                not isinstance(payload, list)
-                or len(payload) != 2
-                or payload[0] != module.anchor
-                or not isinstance(payload[1], dict)
-            ):
-                raise ValueError(f"Invalid FastQC sequence content for module {module.anchor!r}")
-            samples.update(payload[1])
+    samples: dict[str, Any] = {}
+    # The parquet loader places the newly loaded content before existing content.
+    # Merge by sample name, giving that new report precedence for shared samples.
+    for payload in reversed(parser.payloads):
+        if (
+            not isinstance(payload, list)
+            or len(payload) != 2
+            or payload[0] != module.anchor
+            or not isinstance(payload[1], dict)
+        ):
+            raise ValueError(
+                f"Invalid FastQC sequence content in section {sections[0].anchor!r} of module {module.anchor!r}"
+            )
+        samples.update(payload[1])
 
-        plot_anchor = report.clean_htmlid(parser.plot_anchor or f"{module.anchor}_per_base_sequence_content_plot")
-        section.content = sequence_content_html(str(module.anchor), plot_anchor, dict(sorted(samples.items())))
-        module.css.update(CSS)
-        module.js.update(JS)
+    plot_anchor = report.clean_htmlid(parser.plot_anchor or f"{module.anchor}_per_base_sequence_content_plot")
+    sections[0].content = sequence_content_html(str(module.anchor), plot_anchor, dict(sorted(samples.items())))
+    module.sections = [s for s in module.sections if not any(s is extra for extra in sections[1:])]
+    module.css.update(CSS)
+    module.js.update(JS)

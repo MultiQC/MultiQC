@@ -320,7 +320,12 @@ class LoadMultiqcData(BaseMultiqcModule):
                     else:
                         log.debug(f"Loading module {mod.name} from parquet")
 
-                    restore_sequence_content(mod)
+                    try:
+                        restore_sequence_content(mod)
+                    except Exception as e:
+                        log.error(f"Error restoring FastQC sequence content from {path}: {e}")
+                        if config.strict:
+                            raise
                     report.modules.append(mod)
 
             # Load global software versions data

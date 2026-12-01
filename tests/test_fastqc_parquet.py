@@ -148,3 +148,62 @@ def test_fastqc_restoration_rejects_mismatched_payload():
     )
     with pytest.raises(ValueError, match="Invalid FastQC sequence content"):
         restore_sequence_content(module)
+
+
+def test_fastqc_restoration_leaves_dragen_fastqc_unchanged():
+    module = BaseMultiqcModule(name="DRAGEN-FastQC", anchor="dragen-fastqc")
+    content = (
+        '<div id="dragen_fastqc_per_base_sequence_content_plot_div"></div>'
+        '<script type="application/json" class="fastqc_seq_content">["dragen-fastqc", {}]</script>'
+    )
+    module.add_section(name="Content", anchor="dragen_content", content=content)
+    restore_sequence_content(module)
+    assert module.sections[0].content == content
+    assert not module.js and not module.css
+
+
+def test_fastqc_restoration_combines_duplicate_sections():
+    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
+    module.add_section(name="A", anchor="content", content=sequence_content_html("fastqc", "plot", {"s1": {}}))
+    module.add_section(name="B", anchor="other", content="<p>other</p>")
+    module.add_section(name="C", anchor="content-1", content=sequence_content_html("fastqc", "plot-1", {"s2": {}}))
+    restore_sequence_content(module)
+    assert [s.anchor for s in module.sections] == ["content", "other"]
+    payload = BeautifulSoup(module.sections[0].content, "html.parser").select_one("script.fastqc_seq_content")
+    assert payload is not None and payload.string is not None
+    assert set(json.loads(payload.string)[1]) == {"s1", "s2"}
+
+
+def test_fastqc_merge_keeps_section_position():
+    previous = BaseMultiqcModule(name="FastQC", anchor="fastqc")
+    previous.add_section(name="Quality", anchor="quality", content="<p>q</p>")
+    previous.add_section(name="Content", anchor="content", content=sequence_content_html("fastqc", "plot", {"s": {}}))
+    previous.add_section(name="Status", anchor="status", content="<p>s</p>")
+    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
+    module.add_section(name="Quality", anchor="quality", content="<p>q</p>")
+    module.add_section(name="Status", anchor="status", content="<p>s</p>")
+    restore_sequence_content(module, previous)
+    assert [s.name for s in module.sections] == ["Quality", "Content", "Status"]
+
+
+def test_fastqc_parquet_bad_payload_keeps_modules(tmp_path):
+    first = run_report([fastqc_input(tmp_path / "first", "sample1", 20)], tmp_path / "run_first")
+    second = run_report([fastqc_input(tmp_path / "second", "sample2", 40)], tmp_path / "run_second")
+    df = pl.read_parquet(second)
+    modules = json.loads(df.filter(pl.col("type") == "run_metadata")["modules"][0])
+    for module in modules:
+        for section in module["sections"]:
+            section["content"] = section["content"].replace('["fastqc", ', '["wrong", ')
+    bad = tmp_path / "bad_multiqc.parquet"
+    df.with_columns(
+        pl.when(pl.col("type") == "run_metadata")
+        .then(pl.lit(json.dumps(modules)))
+        .otherwise(pl.col("modules"))
+        .alias("modules")
+    ).write_parquet(bad)
+    output = tmp_path / "combined"
+    result = multiqc.run(first, bad, cfg=ClConfig(output_dir=output, no_version_check=True, no_ai=True))
+    assert result.sys_exit_code == 0
+    html = (output / "multiqc_report.html").read_text()
+    assert 'id="fastqc_per_base_sequence_content_plot_div"' in html
+    assert "sample1" in html
