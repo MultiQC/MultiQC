@@ -11,8 +11,9 @@ import os
 import re
 import zipfile
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound, SampleGroupingConfig
@@ -207,7 +208,7 @@ class MultiqcModule(BaseMultiqcModule):
         self._tools_found: set[str] = set()
 
         # Find and parse unzipped FastQC reports
-        f: LoadedFileDict[str]
+        f: LoadedFileDict[Any]
         for f in self.find_log_files("fastqc/data"):
             s_name = SampleName(
                 self.clean_s_name(
@@ -281,7 +282,7 @@ class MultiqcModule(BaseMultiqcModule):
             ]
             self.info = "Quality control tools for high throughput sequencing data."
             self.intro = self._get_intro()
-        self._tools_found = None
+        self._tools_found = set()
 
         log.info(f"Found {len(self.fastqc_data)} reports")
 
@@ -330,7 +331,7 @@ class MultiqcModule(BaseMultiqcModule):
         self,
         file_contents: str,
         s_name: SampleName,
-        f: LoadedFileDict[str],
+        f: LoadedFileDict[Any],
     ) -> SampleName:
         """Takes contents from a fastq_data.txt file and parses out required
         statistics and data. Returns a dict with keys 'stats' and 'data'.
@@ -385,10 +386,9 @@ class MultiqcModule(BaseMultiqcModule):
                     for i, v in enumerate(s):
                         v.replace("NaN", "0")
                         try:
-                            v = float(v)
+                            row[s_headers[i]] = float(v)
                         except ValueError:
-                            pass
-                        row[s_headers[i]] = v
+                            row[s_headers[i]] = v
                     self.fastqc_data[s_name][section].append(row)
                     # Special case - need to remember order of duplication keys
                     if section == "sequence_duplication_levels":
@@ -868,8 +868,8 @@ class MultiqcModule(BaseMultiqcModule):
                 if not os.path.isfile(tgc_path):
                     tgc_path = tgc
                 try:
-                    with open(tgc_path, "r", encoding="utf-8") as f:
-                        theoretical_gc_raw = f.read()
+                    with open(tgc_path, "r", encoding="utf-8") as fh:
+                        theoretical_gc_raw = fh.read()
                 except OSError:
                     log.warning(f"Couldn't open FastQC Theoretical GC Content file {tgc_path}")
                     theoretical_gc_raw = None
@@ -999,7 +999,7 @@ class MultiqcModule(BaseMultiqcModule):
     def seq_length_dist_plot(self, section_statuses: dict[SampleName, str]):
         """Create the HTML for the Sequence Length Distribution plot"""
 
-        cnt_by_range_by_sample: dict[str, dict[int, int]] = {}
+        cnt_by_range_by_sample: dict[str, dict[int, float]] = {}
         cnt_norm_by_range_by_sample: dict[str, dict[int, float]] = {}
         all_ranges_across_samples: set[int] = set()
         only_single_length: bool = True
@@ -1062,7 +1062,7 @@ class MultiqcModule(BaseMultiqcModule):
     def seq_dup_levels_plot(self, section_statuses: dict[SampleName, str]):
         """Create the HTML for the Sequence Duplication Levels plot"""
 
-        data: dict[SampleName, dict[float | str, Any]] = {}
+        data: dict[str, dict[Any, Any]] = {}
         max_dup_val = 0
         for s_name in self.fastqc_data:
             try:
@@ -1208,7 +1208,7 @@ class MultiqcModule(BaseMultiqcModule):
                 affected_samples=[str(s_name) for s_name in sorted(data_by_sample)],
             )
         else:
-            plot = bargraph.plot(data_by_sample, cats, pconfig)
+            plot = bargraph.plot(cast(dict[str, dict[str, Any]], data_by_sample), cats, pconfig)
 
         self.add_section(
             name="Overrepresented sequences by sample",
@@ -1417,18 +1417,18 @@ class MultiqcModule(BaseMultiqcModule):
     def status_heatmap(self):
         """Heatmap showing all statuses for every sample"""
         status_numbers = {"pass": 1, "warn": 0.5, "fail": 0.25}
-        data: list[list[int]] = []
-        s_names: list[str] = []
+        data: list[list[float]] = []
+        s_names: list[SampleName] = []
         status_cats: dict[str, str] = {}
         for s_name in sorted(self.fastqc_data.keys()):
-            s_names.append(str(s_name))
+            s_names.append(s_name)
             for status_cat in self.fastqc_data[s_name]["statuses"]:
                 if status_cat == "basic_statistics":
                     continue
                 if status_cat not in status_cats:
                     status_cats[status_cat] = status_cat.replace("_", " ").title().replace("Gc", "GC")
         for s_name in s_names:
-            row: list[int] = []
+            row: list[float] = []
             for status_cat in status_cats:
                 try:
                     row.append(status_numbers[self.fastqc_data[s_name]["statuses"][status_cat]])
@@ -1517,7 +1517,7 @@ def _range_bp_to_num(bp: str | int, method: Literal["start", "median", "mean"]) 
     return int(bp)
 
 
-def _normalize_to_percent(data: dict[Any, float]) -> dict[Any, float]:
+def _normalize_to_percent(data: Mapping[Any, float]) -> dict[Any, float]:
     """Helper function - converts a {x: count} histogram into {x: percent-of-total}."""
     total = sum(data.values())
     if total == 0:
