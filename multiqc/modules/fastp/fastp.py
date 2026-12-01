@@ -383,6 +383,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         m = re.search(r"(?:^|\s)(?:-P|--overrepresentation_sampling)(?:\s+|=)(\d+)", parsed_json["command"])
         ora_sampling = int(m.group(1)) if m else 20
+        log.debug(f"{s_name}: overrepresentation sampling 1 in {ora_sampling} reads{'' if m else ' (default)'}")
         for k in [
             "read1_before_filtering",
             "read2_before_filtering",
@@ -408,10 +409,12 @@ class MultiqcModule(BaseMultiqcModule):
 
             # Overrepresented sequences. fastp counts them in 1 of every N reads (-P, default 20).
             try:
-                self.fastp_overrepresented_bases[k][s_name] = parsed_json[k]["total_bases"]
+                seqs = parsed_json[k]["overrepresented_sequences"]
+                total_bases = parsed_json[k]["total_bases"]
                 self.fastp_overrepresented_sequences[k][s_name] = {
-                    seq: count * ora_sampling for seq, count in parsed_json[k]["overrepresented_sequences"].items()
+                    seq: count * ora_sampling for seq, count in seqs.items()
                 }
+                self.fastp_overrepresented_bases[k][s_name] = total_bases
             except KeyError:
                 log.debug(f"Overrepresented sequences data {k} not found: {s_name}")
 
@@ -645,7 +648,7 @@ class MultiqcModule(BaseMultiqcModule):
                     "id": "fastp_overrepresented_sequences_plot",
                     "title": "Fastp: Overrepresented sequences",
                     "cpswitch": False,
-                    "ylab": "Number of overrepresented sequences",
+                    "ylab": "Estimated occurrences",
                     "data_labels": data_labels,
                     "tt_decimals": 0,
                 },
