@@ -386,13 +386,13 @@ def test_render_reference_sections_alerts_and_escaping(monkeypatch: pytest.Monke
     saved_ov = report.saved_raw_data["multiqc_ccnv_reference"]
     assert saved_ov["ref_<script>"]["pca_components"] == 8
     for row in saved_ov.values():
-        assert all(not isinstance(v, (list, dict)) for v in row.values())
+        assert all(v is not None and not isinstance(v, (list, dict)) for v in row.values())
 
     saved_br = report.saved_raw_data["multiqc_ccnv_reference_branches"]
     assert "flat_equCab (Autosomal)" in saved_br
     assert "ref_<script> (Male Sex)" in saved_br
     for row in saved_br.values():
-        assert all(not isinstance(v, (list, dict)) for v in row.values())
+        assert all(v is not None and not isinstance(v, (list, dict)) for v in row.values())
 
 
 def test_invalid_json_and_ignore_samples(monkeypatch: pytest.MonkeyPatch) -> None:

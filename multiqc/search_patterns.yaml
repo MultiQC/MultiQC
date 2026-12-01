@@ -218,6 +218,19 @@ busco:
   num_lines: 1
 bustools:
   fn: "*inspect.json"
+ccnv/predict:
+  fn: "*.json"
+  contents:
+    - '"effective_reads_examined"'
+    - '"cnv_summary"'
+  num_lines: 40
+ccnv/reference:
+  fn: "*.json"
+  contents:
+    - '"overall_verdict"'
+    - '"worst_severity"'
+    - '"min_ref_bins"'
+  num_lines: 50
 ccs/v4:
   contents: "ZMWs generating CCS"
   num_lines: 2

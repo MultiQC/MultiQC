@@ -360,7 +360,7 @@ def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
     _add_fragmentomics_section(module, records)
     _add_prenatal_sections(module, records)
 
-    export_data = {s_name: rec["metrics"] for s_name, rec in records.items()}
+    export_data = {s_name: _drop_none(rec["metrics"]) for s_name, rec in records.items()}
     module.write_data_file(export_data, "multiqc_ccnv_predict")
 
     return len(records)

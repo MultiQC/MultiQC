@@ -347,10 +347,10 @@ def parse_ccnv_reference(module: BaseMultiqcModule) -> int:
     _add_sex_inference_section(module, records)
     _add_prenatal_section(module, records)
 
-    overview_export = {ref_name: rec["overview"] for ref_name, rec in records.items()}
+    overview_export = {ref_name: _drop_none(rec["overview"]) for ref_name, rec in records.items()}
     module.write_data_file(overview_export, "multiqc_ccnv_reference")
     if branch_export:
-        module.write_data_file(branch_export, "multiqc_ccnv_reference_branches")
+        module.write_data_file({k: _drop_none(v) for k, v in branch_export.items()}, "multiqc_ccnv_reference_branches")
 
     return len(records)
 

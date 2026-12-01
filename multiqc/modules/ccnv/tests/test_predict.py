@@ -324,6 +324,8 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
     assert report.saved_raw_data["multiqc_ccnv_predict"]["patient_<img src=x>"]["prenatal_active_ff"] == pytest.approx(
         0.234458
     )
+    for row in report.saved_raw_data["multiqc_ccnv_predict"].values():
+        assert all(v is not None for v in row.values())
 
     gs_headers = report.general_stats_headers[SectionKey("ccnv")]
     assert all(col["namespace"] == "ccnv" for col in gs_headers.values())
