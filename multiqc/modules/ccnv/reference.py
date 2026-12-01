@@ -151,7 +151,9 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
             raise KeyError(f"Invalid 'sex_inference' object in ccnv reference QC report {filename}")
         try:
             sex_inference_cutoff = sex_inference["cutoff"]
-            sex_fractions = [float(x) for x in sex_inference["fractions"]]
+            sex_fractions = [
+                float(x) for x in sex_inference["fractions"] if isinstance(x, (int, float)) and not isinstance(x, bool)
+            ]
             sex_inference_passed = bool(sex_inference["passed"])
         except KeyError as err:
             raise KeyError(f"Missing required field {err} in ccnv reference QC report {filename}") from err
@@ -304,6 +306,8 @@ def parse_ccnv_reference(module: BaseMultiqcModule) -> int:
     records: dict[str, dict[str, Any]] = {}
 
     for f in module.find_log_files("ccnv/reference"):
+        if not f["f"]:
+            continue
         try:
             raw = json.loads(f["f"])
         except json.JSONDecodeError as err:
@@ -630,9 +634,9 @@ def _add_sex_inference_section(module: BaseMultiqcModule, records: dict[str, dic
         name="Reference Sex-Inference Signal Fractions",
         anchor="ccnv-reference-sex-inference",
         description=(
-            "Distribution of cohort sex-signal contig read fractions used to separate male and female control samples. "
+            "<p>Distribution of cohort sex-signal contig read fractions used to separate male and female control samples. "
             + "; ".join(summary_parts)
-            + "."
+            + ".</p>"
         ),
         plot=box.plot(
             list_of_data_by_sample=fractions_by_ref,

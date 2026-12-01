@@ -321,6 +321,8 @@ def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
     records: dict[str, dict[str, Any]] = {}
 
     for f in module.find_log_files("ccnv/predict"):
+        if not f["f"]:
+            continue
         try:
             raw = json.loads(f["f"])
         except json.JSONDecodeError as err:
@@ -879,15 +881,15 @@ def _add_prenatal_ff_plot(module: BaseMultiqcModule, prenatal_records: dict[str,
     plot_data: dict[str, dict[str, float]] = {}
     for s_name, rec in prenatal_records.items():
         sample_ff = {key: float(val) * 100.0 for key, val in rec["ff_estimators"].items() if val is not None}
-        if sample_ff:
+        if any(val != 0.0 for val in sample_ff.values()):
             plot_data[s_name] = sample_ff
 
     missing = sorted(set(prenatal_records) - set(plot_data))
     alert = (
         _samples_alert(
             missing,
-            "had no finite fetal fraction estimates to plot.",
-            "had no finite fetal fraction estimates to plot.",
+            "had no non-zero fetal fraction estimates to plot.",
+            "had no non-zero fetal fraction estimates to plot.",
         )
         if missing
         else None

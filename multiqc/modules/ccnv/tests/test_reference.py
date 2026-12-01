@@ -250,7 +250,7 @@ def test_parse_partial_branch_n_valid_zero_and_failed_sex_inference() -> None:
     payload = _germline_cohort_payload()
     payload["cohort"]["sex_inference"] = {
         "cutoff": None,
-        "fractions": [0.0001, 0.0002],
+        "fractions": [0.0001, None, 0.0002],
         "passed": False,
         "reason": "unimodal",
     }
@@ -280,6 +280,7 @@ def test_parse_partial_branch_n_valid_zero_and_failed_sex_inference() -> None:
     assert parsed["overview"]["n_quarantined"] == 0
     assert parsed["sex_inference_cutoff"] is None
     assert parsed["sex_inference_passed"] is False
+    assert parsed["sex_fractions"] == [0.0001, 0.0002]
 
     auto = parsed["branches"]["autosomal"]
     assert auto["mean_of_means"] is None
@@ -343,8 +344,8 @@ def test_render_reference_sections_alerts_and_escaping(monkeypatch: pytest.Monke
 
     flat = _flat_ref_payload()
     germline_first = _germline_cohort_payload()
-    germline_first["reference_path"] = "ref_<script>.ccnv"
-    germline_first["cohort"]["sex_inference"]["reason"] = "bad_<tag>&reason"
+    germline_first["reference_path"] = "ref_`code`_<script>.ccnv"
+    germline_first["cohort"]["sex_inference"]["reason"] = "[click](javascript:alert(1))_<tag>&reason"
 
     germline_dup = copy.deepcopy(germline_first)
     germline_dup["parameters"]["pca_components"] = 8
@@ -375,29 +376,38 @@ def test_render_reference_sections_alerts_and_escaping(monkeypatch: pytest.Monke
     assert expected_anchors.issubset(sections_by_anchor.keys())
 
     ov_alerts = sections_by_anchor["ccnv-reference-overview"].alerts
-    assert any(a.level == "danger" and "ref_<script>" in a.affected_samples for a in ov_alerts)
+    assert any(a.level == "danger" and "ref_`code`_<script>" in a.affected_samples for a in ov_alerts)
     assert any(a.level == "warning" and "flat_equCab" in a.affected_samples for a in ov_alerts)
 
     sex_inf_desc = sections_by_anchor["ccnv-reference-sex-inference"].description
     assert "<script>" not in sex_inf_desc
+    assert "<a " not in sex_inf_desc
+    assert "<code>code</code>" not in sex_inf_desc
     assert "&lt;script&gt;" in sex_inf_desc
     assert "&lt;tag&gt;&amp;reason" in sex_inf_desc
 
     saved_ov = report.saved_raw_data["multiqc_ccnv_reference"]
-    assert saved_ov["ref_<script>"]["pca_components"] == 8
+    assert saved_ov["ref_`code`_<script>"]["pca_components"] == 8
     for row in saved_ov.values():
         assert all(v is not None and not isinstance(v, (list, dict)) for v in row.values())
 
     saved_br = report.saved_raw_data["multiqc_ccnv_reference_branches"]
     assert "flat_equCab (Autosomal)" in saved_br
-    assert "ref_<script> (Male Sex)" in saved_br
+    assert "ref_`code`_<script> (Male Sex)" in saved_br
     for row in saved_br.values():
         assert all(v is not None and not isinstance(v, (list, dict)) for v in row.values())
 
 
 def test_invalid_json_and_ignore_samples(monkeypatch: pytest.MonkeyPatch) -> None:
+    unreadable: dict[str, Any] = {
+        "fn": "unreadable.json",
+        "root": "/tmp",
+        "sp_key": "ccnv/reference",
+        "s_name": "unreadable",
+        "f": None,
+    }
     module_bad = _make_module(
-        [_make_log_file("{invalid", "bad.json", "bad"), _make_log_file("[1]", "list.json", "list")],
+        [unreadable, _make_log_file("{invalid", "bad.json", "bad"), _make_log_file("[1]", "list.json", "list")],
         monkeypatch,
     )
     assert parse_ccnv_reference(module_bad) == 0
