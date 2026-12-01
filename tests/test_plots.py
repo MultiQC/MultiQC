@@ -1,6 +1,6 @@
-import sys
+import multiprocessing
+import platform
 import tempfile
-from typing import Dict, List, Union
 from unittest.mock import patch
 
 import pytest
@@ -9,7 +9,14 @@ from multiqc import config, report
 from multiqc.core.exceptions import RunError
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
-from multiqc.plots.plot import Plot, process_batch_exports
+from multiqc.plots.plot import (
+    BaseDataset,
+    BatchExportProcess,
+    ExportProcess,
+    Plot,
+    is_running_under_rosetta,
+    process_batch_exports,
+)
 from multiqc.plots.table_object import ColumnDict, render_html
 from multiqc.types import Anchor
 from multiqc.validation import ModuleConfigValidationError
@@ -82,6 +89,39 @@ def test_linegraph():
 
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][0]["pairs"]) == 2
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][1]["pairs"]) == 3
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (12, "12"),
+        (12.0, "12"),
+        (1234.0, "1,234"),
+        (0.4492, "0.4492"),
+        (-0.7, "-0.7"),
+        (2.56, "2.56"),
+        (-0.0065, "-0.0065"),
+        (1234.5678, "1235"),
+        (12345.678, "12,346"),
+        (float("inf"), "inf"),
+        (float("-inf"), "-inf"),
+        (float("nan"), "nan"),
+        (None, "N/A"),
+        ("abc", "abc"),
+    ],
+)
+def test_fmt_value_for_llm(value, expected):
+    assert BaseDataset.fmt_value_for_llm(value) == expected
+
+
+def test_linegraph_ai_prompt_keeps_fractional_values():
+    plot = linegraph.plot(
+        {"Sample1": {0: 0.4492, 1: -0.7}},
+        linegraph.LinePlotConfig(id="linegraph_ai", title="Test: Line Graph AI"),
+    )
+    assert isinstance(plot, Plot)
+    prompt = plot.format_for_ai_prompt()
+    assert "0: 0.4492, 1: -0.7" in prompt
 
 
 def test_table():
@@ -411,7 +451,7 @@ def test_boxplot_dynamic_boxpoints():
     config.box_min_threshold_no_points = 10
     config.box_min_threshold_outliers = 5
 
-    data_few: Dict[str, List[Union[int, float]]] = {
+    data_few: dict[str, list[int | float]] = {
         "Sample1": [1.0, 2.0, 3.0, 4.0, 5.0],
         "Sample2": [2.0, 3.0, 4.0, 5.0, 6.0],
     }
@@ -430,7 +470,7 @@ def test_boxplot_dynamic_boxpoints():
     report.reset()
 
     # Test with many samples (should show only outliers)
-    data_many: Dict[str, List[Union[int, float]]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(10)}
+    data_many: dict[str, list[int | float]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(10)}
 
     plot_many = _verify_rendered(
         box.plot(
@@ -446,7 +486,7 @@ def test_boxplot_dynamic_boxpoints():
     report.reset()
 
     # Test with very many samples (should show no points)
-    data_very_many: Dict[str, List[Union[int, float]]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(15)}
+    data_very_many: dict[str, list[int | float]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(15)}
 
     plot_very_many = _verify_rendered(
         box.plot(
@@ -796,7 +836,7 @@ def test_linegraph_axis_controlled_by_switches_string_instead_of_list():
         assert config.axis_controlled_by_switches is None
         errs = "\n".join(call.args[0] for call in err.mock_calls if call.args)
         assert "'axis_controlled_by_switches'" in errs
-        assert "List" in errs
+        assert "expected type 'list[Literal['xaxis', 'yaxis']]'" in errs
 
 
 def test_linegraph_axis_controlled_by_switches_in_plot():
@@ -907,7 +947,7 @@ def test_missing_pconfig(reset):
     ]
 
     _verify_rendered(linegraph.plot({"Sample1": {0: 1, 1: 1}}))
-    plot_id = list(report.plot_data.keys())[0]
+    plot_id = next(iter(report.plot_data.keys()))
     assert plot_id.startswith("lineplot-")
 
 
@@ -952,7 +992,7 @@ def test_missing_id_and_title(strict, reset):
             errs = "\n".join(call.args[0] for call in log.mock_calls if call.args)
             assert "• 'id': missing required field" in errs
             assert "• 'title': missing required field" in errs
-        plot_id = list(report.plot_data.keys())[0]
+        plot_id = next(iter(report.plot_data.keys()))
         assert plot_id.startswith("lineplot-")
 
 
@@ -1106,7 +1146,7 @@ def test_dash_styles():
 def test_table_default_sort():
     from multiqc.plots.table_object import _get_sortlist_js
 
-    headers: Dict[str, ColumnDict] = {"x": {"title": "Metric X"}, "y": {"title": "Metric Y"}}
+    headers: dict[str, ColumnDict] = {"x": {"title": "Metric X"}, "y": {"title": "Metric Y"}}
     p = table.plot(
         data={
             "sample1": {"x": 1, "y": 2},
@@ -1141,7 +1181,7 @@ def test_table_custom_plot_config_hidden(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X"},
         "y": {"title": "Metric Y"},
         "z": {"title": "Metric Z"},
@@ -1179,7 +1219,7 @@ def test_table_custom_plot_config_scale(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X", "scale": "Blues"},  # This should be overridden
         "y": {"title": "Metric Y", "scale": "Reds"},  # This should be overridden
         "z": {"title": "Metric Z"},  # This should get RdYlGn
@@ -1218,7 +1258,7 @@ def test_table_custom_plot_config_multiple_properties(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X", "hidden": True},  # Should be overridden to False
         "y": {"title": "Metric Y"},
     }
@@ -1258,7 +1298,7 @@ def test_table_custom_plot_config_invalid_field(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X"},
         "y": {"title": "Metric Y"},
     }
@@ -1329,7 +1369,7 @@ def test_linegraph_custom_plot_config_y_bands(reset):
     shapes = plot.datasets[0].layout.get("shapes", [])
     y_band_shapes = [s for s in shapes if s["type"] == "rect" and s["xref"] == "paper"]
     assert len(y_band_shapes) == 3
-    band_y_values = sorted(set((s["y0"], s["y1"]) for s in y_band_shapes))
+    band_y_values = sorted({(s["y0"], s["y1"]) for s in y_band_shapes})
     assert (0, 40) in band_y_values
     assert (40, 80) in band_y_values
     assert (80, 100) in band_y_values
@@ -1586,3 +1626,38 @@ def test_linegraph_custom_plot_config_per_tab_with_plot_level_bands(reset):
     assert line0 == []
     assert len(line1) == 1
     assert line1[0]["y0"] == 15
+
+
+@pytest.mark.parametrize(
+    "ps_lines, expected",
+    [
+        ([b"root 1 /run/rosetta/rosetta /usr/bin/python3"], True),
+        ([b"root 1 /usr/bin/python3"], False),
+    ],
+)
+def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
+    """
+    Another process with UTF-8 in its command line must not break the check when the locale is ASCII
+    """
+    ps_output = b"\n".join(ps_lines + ["user 2 echo café – done".encode()])
+
+    def check_output(args, **kwargs):
+        if kwargs.get("universal_newlines") or kwargs.get("text"):
+            return ps_output.decode("ascii")  # what an ASCII locale does
+        return ps_output
+
+    is_running_under_rosetta.cache_clear()
+    try:
+        with (
+            patch("multiqc.plots.plot.platform.machine", return_value="x86_64"),
+            patch("multiqc.plots.plot.subprocess.check_output", side_effect=check_output),
+        ):
+            assert is_running_under_rosetta() is expected
+    finally:
+        is_running_under_rosetta.cache_clear()
+
+
+def test_export_processes_start_method():
+    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    assert ExportProcess.__bases__ == (expected,)
+    assert BatchExportProcess.__bases__ == (expected,)
