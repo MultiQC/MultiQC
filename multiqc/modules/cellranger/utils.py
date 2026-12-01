@@ -1,4 +1,3 @@
-import logging
 from typing import Any
 
 
@@ -110,41 +109,3 @@ def transform_data(data: dict[str, list]) -> dict[str, int | str | float]:
             value_dict[row] = data["y"][idx]
 
     return value_dict
-
-
-def update_data_and_header(data: dict, header: dict, color_dict: dict, logger: logging.Logger):
-    """Transform data and headers of a table"""
-    for key, raw_value in data.items():
-        if key not in color_dict:
-            logger.warning(f"Unexpected key {key} - applying defaults")
-
-        new_header = {"scale": color_dict.get(key, "GnBu")}
-        value = raw_value.replace(",", "")
-        if "%" in value:
-            new_header.update({"suffix": "%", "max": 100, "min": 0})
-            value = value.replace("%", "").strip()
-        try:
-            value = float(value)
-            value = int(value) if value % 1 == 0 else value
-        except ValueError:
-            pass
-        data[key] = value
-        header[key].update(new_header)
-    return data, header
-
-
-def combine_data_and_headers(dictionaries: list[tuple]):
-    """Method to combine multiple data dictionaries and headers into one"""
-
-    ret_data: dict[str, dict] = {}
-    ret_headers: dict[str, Any] = {}
-    for data, headers, cols in dictionaries:
-        for sample in data:
-            if sample not in ret_data:
-                ret_data[sample] = {}
-            for col in cols:
-                if col in data[sample]:
-                    ret_data[sample][col] = data[sample][col]
-                    ret_headers[col] = headers[col]
-
-    return ret_data, ret_headers

@@ -1,22 +1,126 @@
-"""MultiQC module to parse output from Cell Ranger multi"""
+"""MultiQC module to parse output from Cell Ranger multi."""
 
 import json
 import logging
 import re
+from collections import defaultdict
+from html import escape
 from pathlib import Path
 from typing import Any
 
 from multiqc import BaseMultiqcModule
-from multiqc.modules.cellranger.utils import (
-    SectionData,
-    combine_data_and_headers,
-    set_hidden_cols,
-    update_data_and_header,
-)
+from multiqc.modules.cellranger.utils import SectionData
 from multiqc.plots import linegraph, table
 
-# Initialise the logger
 log = logging.getLogger(__name__)
+
+# Each modality defines sample and library outputs, respectively.
+MODALITIES = {
+    "Gene Expression": (
+        "gex",
+        "GEX",
+        ("cell-metrics", "cell-table", "gex_cells"),
+        ("library-metrics", "library-table", "gex_libraries"),
+    ),
+    "VDJ T": (
+        "vdj-t",
+        "VDJ-T",
+        ("annotation-metrics", "annotation-table", "vdj_t_anno"),
+        ("expression-metrics", "expression-table", "vdj_t_expr"),
+    ),
+    "VDJ B": (
+        "vdj-b",
+        "VDJ-B",
+        ("annotation-metrics", "annotation-table", "vdj_b_anno"),
+        ("expression-metrics", "expression-table", "vdj_b_expr"),
+    ),
+    "Antibody Capture": (
+        "antibody",
+        "Antibody",
+        ("expression-mapping-metrics", "expression-mapping-table", "antibody_expr"),
+        ("library-metrics", "library-table", "antibody_libraries"),
+    ),
+    "Multiplexing Capture": (
+        "cmo",
+        "CMO",
+        ("cell-metrics", "cell-table", "cmo_cells"),
+        ("library-metrics", "library-table", "cmo_libraries"),
+    ),
+}
+TAB_MODALITIES = {
+    "gex_tab": "gex",
+    "vdj_t_tab": "vdj-t",
+    "vdj_b_tab": "vdj-b",
+    "antibody_tab": "antibody",
+    "cmo_tab": "cmo",
+}
+SECTION_ORDER = ("gex", "vdj-t", "vdj-b", "antibody", "cmo", "flex")
+ALERT_STATUS = {"INFO": "PASS", "WARN": "WARN", "ERROR": "FAIL"}
+PLOT_TYPES = {
+    "barcode_rank_plot": ("bcrank", "bcr", "Barcode Rank", "Barcodes", "UMI counts"),
+    "median_genes_per_cell_plot": (
+        "genes",
+        "genes",
+        "Median Genes per Cell",
+        "Mean reads per cell",
+        "Median genes per cell",
+    ),
+    "sequencing_saturation_plot": (
+        "sequencing",
+        "sequencing",
+        "Sequencing Saturation",
+        "Mean reads per cell",
+        "Sequencing saturation (%)",
+    ),
+}
+GENERAL_METRICS = {
+    ("sample", "total_singlets"): ("cells", "Cells", "cell_count"),
+    ("library", "mean_reads_per_cell_associated_partition"): (
+        "mean reads/cell",
+        "Mean reads per cell (library)",
+        "reads_per_cell",
+    ),
+    ("sample", "median_genes_per_singlet"): ("median genes/cell", "Median genes per cell", None),
+    ("library", "sequencing_saturation"): ("sequencing saturation", "Sequencing saturation (library)", None),
+}
+VISIBLE_METRICS = {
+    "Cells",
+    "cells assigned to a sample",
+    "cells with productive v-j spanning pair",
+    "fraction antibody reads usable",
+    "fraction cmo reads usable",
+    "fraction reads in cells",
+    "Mean reads per cell",
+    "Median genes per cell",
+    "Median UMI counts per cell",
+    "Number of reads",
+    "Sequencing saturation",
+    "vdj cells",
+}
+VISIBLE_METRICS = {title.lower() for title in VISIBLE_METRICS}
+SECTION_TITLES = {
+    ("gex", "cell-metrics"): "Gene-Expression: Cell Metrics",
+    ("gex", "library-metrics"): "Gene-Expression: Library Metrics Summary",
+    ("vdj-t", "expression-metrics"): "VDJ-T: Expression Metrics",
+    ("vdj-t", "annotation-metrics"): "VDJ-T: Annotation Metrics",
+    ("vdj-b", "expression-metrics"): "VDJ-B: Expression Metrics",
+    ("vdj-b", "annotation-metrics"): "VDJ-B: Annotation Metrics",
+    ("antibody", "expression-mapping-metrics"): "Antibody: Expression and Mapping Metrics",
+}
+PARAMETERS = {
+    "Chemistry",
+    "Transcriptome",
+    "Include Introns",
+    "Probe Set Name",
+    "Number of Genes Targeted",
+    "V(D)J Reference",
+}
+DESIGN_FIELDS = {
+    "multiplexing_method": "Multiplexing method",
+    "is_rtl": "RTL",
+    "is_barnyard": "Barnyard",
+    "include_introns": "Include introns",
+}
 
 
 def _extract_web_summary_data(html: str, path: Path) -> dict[str, Any]:
@@ -40,345 +144,208 @@ def _extract_web_summary_data(html: str, path: Path) -> dict[str, Any]:
     return data
 
 
+def _metric_values(metric: dict[str, Any]):
+    value = metric["value"]
+    kind = metric["config"]["type"]
+    percent = {"suffix": "%", "min": 0, "max": 100, "format": "{:,.1f}"}
+    if kind == "CountAndPercent":
+        yield "count", " (count)", value["numerator"] if value is not None else None, {"format": "{:,.0f}"}
+        fraction = (
+            100 * value["numerator"] / value["denominator"] if value is not None and value["denominator"] else None
+        )
+        yield "percent", " (%)", fraction, percent
+    elif kind == "Percent":
+        yield "value", "", value * 100 if value is not None else None, percent
+    else:
+        yield (
+            "value",
+            "",
+            value,
+            {"format": "{:,.0f}"} if kind in {"FloatAsInt", "usize"} else {},
+        )
+
+
+def _collect_metrics(metrics, level, sample, tables, general):
+    seen: dict[tuple, list] = defaultdict(list)
+    for metric in metrics:
+        title = metric["config"]["header"]
+        if title == "Paired clonotype diversity":
+            continue
+        modality = metric["library_type"]
+        slug, label, sample_output, library_output = MODALITIES[modality]
+        output = library_output if level == "library" else sample_output
+        group = metric.get("grouping_key")
+        group_header = metric.get("grouping_header")
+        if group_header == "Probe barcode ID":
+            slug, label = "flex", "Flex Probe Barcodes"
+            output = (f"{level}-metrics", f"{level}-table", f"flex_{level}")
+        elif modality == "Multiplexing Capture" and group_header == "CMO Name":
+            output = ("assignment-metrics", "assignment-table", "cmo_assignments")
+        anchor, table_id, export = output
+        namespace = f"Multi-{label}"
+        section_title = SECTION_TITLES.get((slug, anchor), f"{label}: {level.title()} Metrics")
+        if anchor == "assignment-metrics":
+            section_title = "CMO: Assignment Metrics"
+        if slug == "flex":
+            section_title = f"Flex: {level.title()} Probe Barcode Metrics"
+        section = tables[(slug, anchor, table_id, export, section_title, namespace)]
+        metric_key = metric["key"]
+        identity = (metric["category"], group_header, group, metric_key, title)
+        # Some source cards repeat the same identifier; retain differing values without overwriting.
+        values = seen[(modality, *identity)]
+        if metric["value"] in values:
+            continue
+        values.append(metric["value"])
+        preferred = GENERAL_METRICS.get((level, metric_key)) if modality == "Gene Expression" else None
+        for part, suffix, value, formatting in _metric_values(metric):
+            column = json.dumps([*identity, len(values), part], ensure_ascii=True, separators=(",", ":"))
+            group_label = f" ({group_header}: {group})" if group is not None else ""
+            disambiguator = f" [{len(values)}]" if len(values) > 1 else ""
+            header = {
+                "title": f"{title}{suffix}{group_label}{disambiguator}",
+                "description": f"{level.title()} / {modality} / {metric['category']}{group_label}",
+                "hidden": title.lower() not in VISIBLE_METRICS and group_header not in {"Probe barcode ID", "CMO Name"},
+                **formatting,
+            }
+            section.update_sample({column: value} if value is not None else {}, {column: header}, sample)
+            if (
+                preferred is not None
+                and part == "value"
+                and (level == "sample" or group_header == "Physical library ID")
+            ):
+                key, heading, shared = preferred
+                general.headers[key] = {
+                    "title": heading,
+                    "description": f"Gene Expression {level} metric",
+                    "namespace": "Multi-Gex",
+                    **({"shared_key": shared} if shared else {}),
+                    **formatting,
+                }
+                if value is not None:
+                    general.data[sample].setdefault(key, value)
+
+
+def _merge_barcode_traces(traces):
+    # Ignore nonpositive points on log axes, including the isolated origin markers.
+    segments = []
+    for trace in traces:
+        points = sorted(
+            {
+                (x, y)
+                for x, y in zip(trace["x"], trace["y"], strict=True)
+                if x is not None and y is not None and x > 0 and y > 0
+            }
+        )
+        if points:
+            segments.append(points)
+    chains: list[list] = []
+    for points in sorted(segments):
+        # A shared endpoint is evidence of continuity; never bridge a gap.
+        if chains and chains[-1][-1] == points[0]:
+            chains[-1].extend(points[1:])
+        else:
+            chains.append(points)
+    series = []
+    for points in chains:
+        # Preserve conflicting y values at the same rank in separate series.
+        occurrences = defaultdict(int)
+        by_occurrence: list[dict] = []
+        for x, y in points:
+            occurrence = occurrences[x]
+            if occurrence == len(by_occurrence):
+                by_occurrence.append({})
+            by_occurrence[occurrence][x] = y
+            occurrences[x] += 1
+        series.extend(by_occurrence)
+    return series
+
+
+def _html_table_headers(headers):
+    # MultiQC interpolates these into HTML; the Bootstrap tooltip displays the description as text.
+    return {
+        key: {
+            **header,
+            "title": escape(header["title"]),
+            "description": escape(header["description"]),
+        }
+        for key, header in headers.items()
+    }
+
+
+def _collect_tab_data(tabs, level, sample, alerts, plots, plot_help, parameters):
+    for tab_key, slug in TAB_MODALITIES.items():
+        tab = tabs.get(tab_key)
+        if tab is None:
+            continue
+        section = alerts[slug]
+        for alert in tab["alerts"]:
+            title = f"{level.title()}: {alert['title']}"
+            status = ALERT_STATUS[alert["level"]]
+            columns = section.data.setdefault(sample, {})
+            if title not in columns or ("PASS", "WARN", "FAIL").index(status) > ("PASS", "WARN", "FAIL").index(
+                columns[title]
+            ):
+                columns[title] = status
+            # Keep distinct explanations if the same alert has different messages across reports.
+            section.headers.setdefault(title, {"title": title, "messages": {}})["messages"].setdefault(
+                alert["message"], None
+            )
+        content = tab["content"]
+        parameter_table = content.get("parameters_table")
+        if parameter_table is not None:
+            for name, value in parameter_table["rows"]:
+                if name in PARAMETERS and isinstance(value, str) and not re.search(r"[/\\]|^~", value):
+                    key = f"{slug}_{level}_{name}"
+                    parameters.update_sample({key: value}, {key: {"title": f"{slug.upper()} {level}: {name}"}}, sample)
+        for plot_key in PLOT_TYPES:
+            card = content.get(plot_key)
+            plot = card["plot"] if card is not None else None
+            if plot is None:
+                continue
+            help_info = card.get("help")
+            if help_info and (help_text := help_info.get("helpText")):
+                plot_help[slug, level, plot_key][sample] = help_text
+            if plot_key == "barcode_rank_plot":
+                curves = _merge_barcode_traces(plot["data"])
+                for index, points in enumerate(curves, 1):
+                    name = f"Segment {index}" if len(curves) > 1 else ""
+                    plots[slug, level, plot_key][sample][name] = points
+                continue
+            for index, trace in enumerate(plot["data"], 1):
+                points_by_occurrence: list[dict] = [{}]
+                occurrences: dict = defaultdict(int)
+                for x_value, y_value in zip(trace["x"], trace["y"], strict=True):
+                    if x_value is None or y_value is None:
+                        continue
+                    occurrence = occurrences[x_value]
+                    if occurrence == len(points_by_occurrence):
+                        points_by_occurrence.append({})
+                    points_by_occurrence[occurrence][x_value] = (
+                        100 * y_value if plot_key == "sequencing_saturation_plot" else y_value
+                    )
+                    occurrences[x_value] += 1
+                name = str(trace.get("name") or "Trace")
+                for occurrence, points in enumerate(points_by_occurrence, 1):
+                    if points:
+                        series = f"{name} {index}" + (f".{occurrence}" if occurrence > 1 else "")
+                        plots[slug, level, plot_key][sample][series] = points
+
+
 def parse_multi_html(module: BaseMultiqcModule):
-    """Cell Ranger multi report parser"""
-
-    def add_gex_sections():
-        if len(gex_alerts.data) > 0:
-            module.add_section(
-                name="Gene-Expression: Alerts",
-                anchor="cellranger-multi-gex-alerts",
-                plot=table.plot(
-                    data=gex_alerts.data,
-                    headers=set_hidden_cols(gex_alerts.headers, ["Intron mode used"]),
-                    pconfig={
-                        "namespace": "Multi-Gex",
-                        "id": "cellranger-multi-gex-alerts-table",
-                        "title": "CellRanger Multi: Gene-Expression Alerts",
-                    },
-                ),
-            )
-
-        if len(gex_cells_metrics.data) > 0:
-            module.add_section(
-                name="Gene-Expression: Cell Metrics",
-                anchor="cellranger-multi-gex-cell-metrics",
-                plot=table.plot(
-                    data=gex_cells_metrics.data,
-                    headers=set_hidden_cols(gex_cells_metrics.headers, ["Median UMI counts per cell"]),
-                    pconfig={
-                        "namespace": "Multi-Gex",
-                        "id": "cellranger-multi-gex-cell-table",
-                        "title": "CellRanger Multi: Gene-Expression Cell Metrics",
-                    },
-                ),
-            )
-
-        if len(gex_library_metrics_summary.data) > 0:
-            module.add_section(
-                name="Gene-Expression: Library Metrics Summary",
-                anchor="cellranger-multi-gex-library-metrics",
-                plot=table.plot(
-                    data=gex_library_metrics_summary.data,
-                    headers=set_hidden_cols(
-                        gex_library_metrics_summary.headers,
-                        [
-                            "Confidently mapped reads in cells",
-                            "Fastq ID",
-                            "Number of reads",
-                            "Number of short reads skipped",
-                            "Physical library ID",
-                            "Mean reads per cell",
-                        ],
-                    ),
-                    pconfig={
-                        "namespace": "Multi-Gex",
-                        "id": "cellranger-multi-gex-library-table",
-                        "title": "CellRanger Multi: Gene-Expression Library Metrics Summary",
-                    },
-                ),
-            )
-
-        if len(gex_bc_plot.data) > 0:
-            module.add_section(
-                name="Gene-Expression: Barcode Rank Plot",
-                anchor="cellranger-multi-gex-bcrank-section",
-                helptext=gex_bc_plot.headers["helptext"],
-                plot=linegraph.plot(gex_bc_plot.data, gex_bc_plot.headers["config"]),
-            )
-
-        if len(gex_genes_plot.data) > 0:
-            module.add_section(
-                name="Gene-Expression: Median Genes per Cell",
-                anchor="cellranger-multi-gex-genes-section",
-                helptext=gex_genes_plot.headers["helptext"],
-                plot=linegraph.plot(gex_genes_plot.data, gex_genes_plot.headers["config"]),
-            )
-
-        if len(gex_sequencing_plot.data) > 0:
-            module.add_section(
-                name="Gene-Expression: Sequencing Saturation",
-                anchor="cellranger-multi-gex-sequencing-section",
-                helptext=gex_sequencing_plot.headers["helptext"],
-                plot=linegraph.plot(gex_sequencing_plot.data, gex_sequencing_plot.headers["config"]),
-            )
-
-    def add_vdj_t_sections():
-        if len(vdj_t_alerts.data) > 0:
-            module.add_section(
-                name="VDJ-T: Alerts",
-                anchor="cellranger-multi-vdj-t-alerts",
-                plot=table.plot(
-                    data=vdj_t_alerts.data,
-                    headers=vdj_t_alerts.headers,
-                    pconfig={
-                        "namespace": "Multi-VDJ-T",
-                        "id": "cellranger-multi-vdj-t-alerts-table",
-                        "title": "CellRanger Multi: VDJ-T Alerts",
-                    },
-                ),
-            )
-
-        if len(vdj_t_expression_metrics.data) > 0:
-            module.add_section(
-                name="VDJ-T: Expression Metrics",
-                anchor="cellranger-multi-vdj-t-expression-metrics",
-                plot=table.plot(
-                    data=vdj_t_expression_metrics.data,
-                    headers=vdj_t_expression_metrics.headers,
-                    pconfig={
-                        "namespace": "Multi-VDJ-T",
-                        "id": "cellranger-multi-vdj-t-expression-table",
-                        "title": "CellRanger Multi: VDJ-T Expression Metrics",
-                    },
-                ),
-            )
-
-        if len(vdj_t_annotation_metrics.data) > 0:
-            module.add_section(
-                name="VDJ-T: Annotation Metrics",
-                anchor="cellranger-multi-vdj-t-annotation-metrics",
-                plot=table.plot(
-                    data=vdj_t_annotation_metrics.data,
-                    headers=set_hidden_cols(
-                        vdj_t_annotation_metrics.headers,
-                        ["Cells with productive V-J spanning (TRA, TRB) pair"],
-                    ),
-                    pconfig={
-                        "namespace": "Multi-VDJ-T",
-                        "id": "cellranger-multi-vdj-t-annotation-table",
-                        "title": "CellRanger Multi: VDJ-T Annotation Metrics",
-                    },
-                ),
-            )
-
-        if len(vdj_t_bc_plot.data) > 0:
-            module.add_section(
-                name="VDJ-T: Barcode Rank Plot",
-                anchor="cellranger-multi-vdj-t-bcrank-section",
-                helptext=vdj_t_bc_plot.headers["helptext"],
-                plot=linegraph.plot(vdj_t_bc_plot.data, vdj_t_bc_plot.headers["config"]),
-            )
-
-    def add_vdj_b_sections():
-        if len(vdj_b_alerts.data) > 0:
-            module.add_section(
-                name="VDJ-B: Alerts",
-                anchor="cellranger-multi-vdj-b-alerts",
-                plot=table.plot(
-                    data=vdj_b_alerts.data,
-                    headers=vdj_b_alerts.headers,
-                    pconfig={
-                        "namespace": "Multi-VDJ-B",
-                        "id": "cellranger-multi-vdj-b-alerts-table",
-                        "title": "CellRanger Multi: VDJ-B Alerts",
-                    },
-                ),
-            )
-
-        if len(vdj_b_expression_metrics.data) > 0:
-            module.add_section(
-                name="VDJ-B: Expression Metrics",
-                anchor="cellranger-multi-vdj-b-expression-metrics",
-                plot=table.plot(
-                    data=vdj_b_expression_metrics.data,
-                    headers=vdj_b_expression_metrics.headers,
-                    pconfig={
-                        "namespace": "Multi-VDJ-B",
-                        "id": "cellranger-multi-vdj-b-expression-table",
-                        "title": "CellRanger Multi: VDJ-B Expression Metrics",
-                    },
-                ),
-            )
-
-        if len(vdj_b_annotation_metrics.data) > 0:
-            module.add_section(
-                name="VDJ-B: Annotation Metrics",
-                anchor="cellranger-multi-vdj-b-annotation-metrics",
-                plot=table.plot(
-                    data=vdj_b_annotation_metrics.data,
-                    headers=set_hidden_cols(
-                        vdj_b_annotation_metrics.headers,
-                        [
-                            "Cells with productive V-J spanning (IGK, IGH) pair",
-                            "Cells with productive V-J spanning (IGL, IGH) pair",
-                        ],
-                    ),
-                    pconfig={
-                        "namespace": "Multi-VDJ-B",
-                        "id": "cellranger-multi-vdj-b-annotation-table",
-                        "title": "CellRanger Multi: VDJ-B Annotation Metrics",
-                    },
-                ),
-            )
-
-        if len(vdj_b_bc_plot.data) > 0:
-            module.add_section(
-                name="VDJ-B: Barcode Rank Plot",
-                anchor="cellranger-multi-vdj-b-bcrank-section",
-                helptext=vdj_b_bc_plot.headers["helptext"],
-                plot=linegraph.plot(vdj_b_bc_plot.data, vdj_b_bc_plot.headers["config"]),
-            )
-
-    def add_antibody_sections():
-        if len(antibody_alerts.data) > 0:
-            module.add_section(
-                name="Antibody: alerts",
-                anchor="cellranger-multi-antibody-alerts",
-                plot=table.plot(
-                    data=antibody_alerts.data,
-                    headers=antibody_alerts.headers,
-                    pconfig={
-                        "namespace": "Multi-Antibody",
-                        "id": "cellranger-multi-antibody-alerts-table",
-                        "title": "CellRanger Multi: Antibody alerts",
-                    },
-                ),
-            )
-
-        if len(antibody_expression_mapping_metrics.data) > 0:
-            module.add_section(
-                name="Antibody: expression and mapping metrics",
-                anchor="cellranger-multi-antibody-expression-mapping-metrics",
-                plot=table.plot(
-                    data=antibody_expression_mapping_metrics.data,
-                    headers=set_hidden_cols(antibody_expression_mapping_metrics.headers, []),
-                    pconfig={
-                        "namespace": "Multi-Antibody",
-                        "id": "cellranger-multi-antibody-expression-mapping-table",
-                        "title": "CellRanger Multi: Antibody Expression and Mapping metrics",
-                    },
-                ),
-            )
-
-        if len(antibody_bc_plot.data) > 0:
-            module.add_section(
-                name="Antibody: Barcode Rank Plot",
-                anchor="cellranger-multi-antibody-bcrank-section",
-                helptext=antibody_bc_plot.headers["helptext"],
-                plot=linegraph.plot(antibody_bc_plot.data, antibody_bc_plot.headers["config"]),
-            )
-
-    general_data = SectionData()
-    gex_alerts = SectionData()
-    gex_cells_metrics = SectionData()
-    gex_library_metrics_summary = SectionData()
-    gex_bc_plot = SectionData()
-    gex_genes_plot = SectionData()
-    gex_sequencing_plot = SectionData()
-    vdj_t_alerts = SectionData()
-    vdj_t_expression_metrics = SectionData()
-    vdj_t_annotation_metrics = SectionData()
-    vdj_t_bc_plot = SectionData()
-    vdj_b_alerts = SectionData()
-    vdj_b_expression_metrics = SectionData()
-    vdj_b_annotation_metrics = SectionData()
-    vdj_b_bc_plot = SectionData()
-    antibody_alerts = SectionData()
-    antibody_expression_mapping_metrics = SectionData()
-    antibody_bc_plot = SectionData()
-
-    gex_bc_plot.headers = {
-        "helptext": "",
-        "config": {
-            "id": "cellranger-multi-gex-bcr-plot",
-            "title": "Barcode Rank Plot",
-            "xlab": "Barcodes",
-            "ylab": "UMI counts",
-            "xlog": True,
-            "ylog": True,
-            "xmin": 1,
-            "ymin": 1,
-        },
-    }
-    gex_genes_plot.headers = {
-        "helptext": "",
-        "config": {
-            "id": "cellranger-multi-gex-genes-plot",
-            "title": "Median Genes per Cell",
-            "xlab": "Mean Reads per Cell",
-            "ylab": "Median Genes per Cell",
-            "xmin": 0,
-            "ymin": 0,
-        },
-    }
-    gex_sequencing_plot.headers = {
-        "helptext": "",
-        "config": {
-            "id": "cellranger-multi-gex-sequencing-plot",
-            "title": "Sequencing Saturation",
-            "xlab": "Mean Reads per Cell",
-            "ylab": "Sequencing Saturation",
-            "xmin": 0,
-            "ymin": 0,
-            "ymax": 1,
-        },
-    }
-    vdj_t_bc_plot.headers = {
-        "helptext": "",
-        "config": {
-            "id": "cellranger-multi-vdj-t-bcr-plot",
-            "title": "V(D)J Barcode Rank Plot",
-            "xlab": "Barcodes",
-            "ylab": "UMI counts",
-            "xlog": True,
-            "ylog": True,
-            "xmin": 1,
-            "ymin": 1,
-        },
-    }
-    vdj_b_bc_plot.headers = {
-        "helptext": "",
-        "config": {
-            "id": "cellranger-multi-vdj-b-bcr-plot",
-            "title": "V(D)J Barcode Rank Plot",
-            "xlab": "Barcodes",
-            "ylab": "UMI counts",
-            "xlog": True,
-            "ylog": True,
-            "xmin": 1,
-            "ymin": 1,
-        },
-    }
-    antibody_bc_plot.headers = {
-        "helptext": "",
-        "config": {
-            "id": "cellranger-multi-antibody-bcr-plot",
-            "title": "AB Barcode Rank Plot",
-            "xlab": "Barcodes",
-            "ylab": "UMI counts",
-            "xlog": True,
-            "ylog": True,
-            "xmin": 1,
-            "ymin": 1,
-        },
-    }
+    """Parse QC from Cell Ranger multi 10.1.x web summaries."""
+    general = SectionData()
+    parameters = SectionData()
+    tables: dict[tuple, SectionData] = defaultdict(SectionData)
+    alerts: dict[str, SectionData] = defaultdict(SectionData)
+    plots: dict[tuple, dict] = defaultdict(lambda: defaultdict(dict))
+    plot_help: dict[tuple[str, str, str], dict[str, str]] = defaultdict(dict)
 
     for file in module.find_log_files("cellranger/multi_html"):
         path = Path(file["root"]) / file["fn"]
         data = _extract_web_summary_data(file["f"], path)
 
         if "pipeline_version" not in data:
+            # Read the legacy version only to explain why an unsupported report was skipped.
             try:
                 legacy_version = data["data"]["sample_websummary"]["header_info"]["Pipeline Version"]
             except (KeyError, TypeError):
@@ -394,560 +361,161 @@ def parse_multi_html(module: BaseMultiqcModule):
             continue
 
         try:
-            library_data = data["library"]["data"]
+            library = data["library"]
+            library_data = library["data"]
             per_sample = data["per_sample"]
             experimental_design = data["experimental_design"]
-        except KeyError as exc:
-            raise ValueError(f"{path}: Missing required Cell Ranger multi field {exc}") from exc
-        except TypeError as exc:
-            raise ValueError(f"{path}: Expected a JSON object at library") from exc
+            if not isinstance(library_data, dict):
+                raise ValueError("Expected a JSON object at library.data")  # noqa: TRY004 - Invalid file contents
+            if not isinstance(per_sample, list):
+                raise ValueError("Expected a JSON array at per_sample")  # noqa: TRY004 - Invalid file contents
+            if not isinstance(experimental_design, dict):
+                raise ValueError("Expected a JSON object at experimental_design")  # noqa: TRY004 - Invalid file contents
+            for entry in per_sample:
+                sample_data = entry["data"]
+                sample = module.clean_s_name(sample_data["id"], file)
+                module.add_software_version(crm_version, sample)
+                module.add_data_source(file, sample, module="cellranger", section="multi")
+                general.data[sample] = {}
+                _collect_metrics(entry["metrics"], "sample", sample, tables, general)
+                # Library QC applies to every sample from this web summary.
+                _collect_metrics(library["metrics"], "library", sample, tables, general)
+                _collect_tab_data(sample_data, "sample", sample, alerts, plots, plot_help, parameters)
+                _collect_tab_data(library_data, "library", sample, alerts, plots, plot_help, parameters)
+                for key, title in DESIGN_FIELDS.items():
+                    value = experimental_design[key]
+                    if isinstance(value, bool) or value in ("RTL", "CMO", "OCM"):
+                        parameters.update_sample({key: str(value)}, {key: {"title": title}}, sample)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ValueError(f"{path}: Invalid Cell Ranger multi structure: {exc}") from exc
 
-        if not isinstance(library_data, dict):
-            raise ValueError(f"{path}: Expected a JSON object at library.data")  # noqa: TRY004 - Invalid file contents
-        if not isinstance(per_sample, list):
-            raise ValueError(f"{path}: Expected a JSON array at per_sample")  # noqa: TRY004 - Invalid file contents
-        if not isinstance(experimental_design, dict):
-            raise ValueError(f"{path}: Expected a JSON object at experimental_design")  # noqa: TRY004 - Invalid file contents
-
-        sample_name = module.clean_s_name(data["sample"]["id"], file)
-        module.add_software_version(crm_version, sample_name)
-
-        _build_gex_data(
-            data["data"],
-            sample_name,
-            gex_alerts,
-            gex_cells_metrics,
-            gex_library_metrics_summary,
-            gex_bc_plot,
-            gex_genes_plot,
-            gex_sequencing_plot,
-            crm_version,
-        )
-
-        _build_vdj_t_data(
-            data["data"],
-            sample_name,
-            vdj_t_alerts,
-            vdj_t_expression_metrics,
-            vdj_t_annotation_metrics,
-            vdj_t_bc_plot,
-            crm_version,
-        )
-
-        _build_vdj_b_data(
-            data["data"],
-            sample_name,
-            vdj_b_alerts,
-            vdj_b_expression_metrics,
-            vdj_b_annotation_metrics,
-            vdj_b_bc_plot,
-            crm_version,
-        )
-
-        _build_antibody_data(
-            data["data"],
-            sample_name,
-            antibody_alerts,
-            antibody_expression_mapping_metrics,
-            antibody_bc_plot,
-            crm_version,
-        )
-
-        module.add_data_source(file, sample_name, module="cellranger", section="multi")
-
-    general_data.data, general_data.headers = combine_data_and_headers(
-        [
-            (
-                gex_cells_metrics.data,
-                gex_cells_metrics.headers,
-                ["Cells", "Mean reads per cell", "Median reads per cell", "Median genes per cell"],
-            ),
-            (
-                gex_library_metrics_summary.data,
-                gex_library_metrics_summary.headers,
-                ["Sequencing saturation"],
-            ),
-        ]
-    )
-
-    general_data.data = module.ignore_samples(general_data.data)
-    if len(general_data.data) == 0:
+    general.data = module.ignore_samples(general.data)
+    if not general.data:
         return 0
-    module.general_stats_addcols(general_data.data, general_data.headers)
+    general.headers = {key: general.headers[key] for key, _, _ in GENERAL_METRICS.values() if key in general.headers}
+    module.general_stats_addcols(general.data, general.headers)
 
-    module.write_data_file(gex_cells_metrics.data, "multiqc_cellranger_gex_cells")
-    module.write_data_file(gex_library_metrics_summary.data, "multiqc_cellranger_gex_libraries")
-    module.write_data_file(vdj_t_expression_metrics.data, "multiqc_cellranger_vdj_t_expr")
-    module.write_data_file(vdj_t_annotation_metrics.data, "multiqc_cellranger_vdj_t_anno")
-    module.write_data_file(vdj_b_expression_metrics.data, "multiqc_cellranger_vdj_b_expr")
-    module.write_data_file(vdj_b_annotation_metrics.data, "multiqc_cellranger_vdj_b_anno")
-    module.write_data_file(antibody_expression_mapping_metrics.data, "multiqc_cellranger_antibody_expr")
-
-    for section in [
-        gex_alerts,
-        gex_cells_metrics,
-        gex_library_metrics_summary,
-        gex_bc_plot,
-        gex_genes_plot,
-        gex_sequencing_plot,
-        vdj_t_alerts,
-        vdj_t_expression_metrics,
-        vdj_t_annotation_metrics,
-        vdj_t_bc_plot,
-        vdj_b_alerts,
-        vdj_b_expression_metrics,
-        vdj_b_annotation_metrics,
-        vdj_b_bc_plot,
-        antibody_alerts,
-        antibody_expression_mapping_metrics,
-        antibody_bc_plot,
-    ]:
-        section.data = module.ignore_samples(section.data)
-
-    add_gex_sections()
-    add_vdj_t_sections()
-    add_vdj_b_sections()
-    add_antibody_sections()
-    return len(general_data.data)
-
-
-def _get_column_colors(tab: str, section: str, version: str) -> dict:
-    is_v7 = re.match(r"7\.[0-9]\.[0-9]", version)
-    is_v8 = re.match(r"8\.[0-9]\.[0-9]", version)
-    if not (is_v7 or is_v8):
-        log.warning(f"Version {version} did not match a supported CellRanger version")
-
-    if tab == "gex":
-        if section == "hero_metrics":
-            if is_v7:
-                return {
-                    "Cells": "Purples",
-                    "Median reads per cell": "Greens",
-                    "Median genes per cell": "Blues",
-                    "Total genes detected": "Purples",
-                    "Median UMI counts per cell": "Greys",
-                    "Confidently mapped reads in cells": "Greens",
+    sections: dict[tuple[int, int], list] = defaultdict(list)
+    for slug, label, _, _ in MODALITIES.values():
+        section = alerts[slug]
+        rows = {sample: values for sample, values in section.data.items() if sample in general.data}
+        if rows:
+            title = f"{'Gene-Expression' if slug == 'gex' else label}: Alerts"
+            sections[SECTION_ORDER.index(slug), 0].append(
+                {
+                    "name": title,
+                    "anchor": f"cellranger-multi-{slug}-alerts",
+                    "plot": table.plot(
+                        rows,
+                        _html_table_headers(
+                            {
+                                key: {"title": header["title"], "description": " | ".join(header["messages"])}
+                                for key, header in section.headers.items()
+                            }
+                        ),
+                        {"id": f"cellranger-multi-{slug}-alerts-table", "title": f"Cell Ranger multi: {title}"},
+                    ),
                 }
-            if is_v8:
-                return {
-                    "Cells": "Purples",
-                    "Mean reads per cell": "Greens",
-                    "Median genes per cell": "Blues",
-                    "Total genes detected": "Purples",
-                    "Median UMI counts per cell": "Greys",
-                    "Confidently mapped reads in cells": "Greens",
+            )
+
+    exports = {}
+    for (slug, anchor, table_id, export, title, namespace), section in tables.items():
+        rows = {sample: values for sample, values in section.data.items() if sample in general.data}
+        if rows:
+            groups = {
+                identity[2]
+                for key in section.headers
+                if (identity := json.loads(key))[1] == "Physical library ID"
+                and any(key in row for row in rows.values())
+            }
+            if len(groups) == 1:
+                suffix = f" (Physical library ID: {next(iter(groups))})"
+                for key, header in section.headers.items():
+                    if json.loads(key)[1] == "Physical library ID":
+                        for field in ("title", "description"):
+                            header[field] = header[field].replace(suffix, "")
+            sections[SECTION_ORDER.index(slug), 1].append(
+                {
+                    "name": title,
+                    "anchor": f"cellranger-multi-{slug}-{anchor}",
+                    "plot": table.plot(
+                        rows,
+                        _html_table_headers(section.headers),
+                        {
+                            "id": f"cellranger-multi-{slug}-{table_id}",
+                            "title": f"Cell Ranger multi: {title}",
+                            "namespace": namespace,
+                        },
+                    ),
                 }
-            # Return mix of everything as last resort
-            return {
-                "Cells": "Purples",
-                "Mean reads per cell": "Greens",
-                "Median reads per cell": "Greens",
-                "Median genes per cell": "Blues",
-                "Total genes detected": "Purples",
-                "Median UMI counts per cell": "Greys",
-                "Confidently mapped reads in cells": "Greens",
+            )
+            exports[export] = rows
+
+    labels = {slug: label for slug, label, _, _ in MODALITIES.values()}
+    for (slug, level, plot_key), samples in plots.items():
+        series = {
+            (f"{sample}: {name}" if name else sample): points
+            for sample, traces in samples.items()
+            if sample in general.data
+            for name, points in traces.items()
+        }
+        if not series:
+            continue
+        section_id, plot_id, label, xlab, ylab = PLOT_TYPES[plot_key]
+        modality_label = "Gene-Expression" if slug == "gex" else labels[slug]
+        title = f"{modality_label}: {level.title()} {label}"
+        if level == "library" and (
+            slug == "gex" or (slug in {"vdj-t", "vdj-b", "antibody"} and section_id == "bcrank")
+        ):
+            plot_label = "Barcode Rank Plot" if section_id == "bcrank" else label
+            title = f"{modality_label}: {plot_label}"
+        prefix = f"cellranger-multi-{slug}" + ("-sample" if level == "sample" else "")
+        log_axes = plot_key == "barcode_rank_plot"
+        help_entries = [
+            (sample, text)
+            for sample, text in plot_help[slug, level, plot_key].items()
+            if sample in general.data and sample in samples
+        ]
+        helptext = ""
+        if help_entries:
+            first_sample, helptext = help_entries[0]
+            if any(text != helptext for _, text in help_entries[1:]):
+                log.warning(f"{title}: Plot help differs between samples; using the text from {first_sample}")
+        sections[SECTION_ORDER.index(slug), 2].append(
+            {
+                "name": title,
+                "anchor": f"{prefix}-{section_id}-section",
+                "helptext": escape(helptext),
+                "autoformat_type": "html",
+                "plot": linegraph.plot(
+                    series,
+                    {
+                        "id": f"{prefix}-{plot_id}-plot",
+                        "title": f"Cell Ranger multi: {title}",
+                        "xlab": xlab,
+                        "ylab": ylab,
+                        "xlog": log_axes,
+                        "ylog": log_axes,
+                    },
+                ),
             }
-        if section == "sequencing_metrics_table":
-            # Is the same for v7.* and v8.*
-            return {
-                "Fastq ID": "Greys",
-                "Number of reads": "Greys",
-                "Number of short reads skipped": "Greys",
-                "Q30 barcodes": "Greens",
-                "Q30 UMI": "Blues",
-                "Q30 RNA read": "Greens",
-                "Q30 RNA read 2": "Blues",
-            }
-        if section == "physical_library_metrics_table":
-            # Is the same for v7.* and v8.*
-            return {
-                "Physical library ID": "Greys",
-                "Number of reads": "Greys",
-                "Valid barcodes": "Greens",
-                "Valid UMIs": "Blues",
-                "Sequencing saturation": "YlGn",
-                "Confidently mapped reads in cells": "Greys",
-                "Mean reads per cell": "Greys",
-            }
-        log.warning(f"Section {section} not recognized in tab {tab}")
-        return {}
-    if tab == "vdj-t":
-        if section == "hero_metrics":
-            return {
-                "Estimated number of cells": "Purples",
-                "Number of cells with productive V-J spanning pair": "Greens",
-                "Median TRA UMIs per Cell": "Blues",
-                "Median TRB UMIs per Cell": "Greens",
-            }
-        if section == "annotation_metrics_table":
-            return {
-                "Cells with productive V-J spanning pair": "Greens",
-                "Cells with productive V-J spanning (TRA, TRB) pair": "Greys",  # hidden
-                "Cells with productive TRA contig": "Blues",
-                "Cells with productive TRB contig": "Greens",
-                "Paired clonotype diversity": "Purples",
-            }
-        log.warning(f"Section {section} not recognized in tab {tab}")
-        return {}
-    if tab == "vdj-b":
-        if section == "hero_metrics":
-            return {
-                "Estimated number of cells": "Purples",
-                "Number of cells with productive V-J spanning pair": "Greens",
-                "Median IGH UMIs per Cell": "Blues",
-                "Median IGK UMIs per Cell": "Greens",
-            }
-        if section == "annotation_metrics_table":
-            return {
-                "Cells with productive V-J spanning pair": "Greens",
-                "Cells with productive V-J spanning (IGK, IGH) pair": "Greys",  # hidden
-                "Cells with productive V-J spanning (IGL, IGH) pair": "Greys",  # hidden
-                "Cells with productive IGH contig": "Blues",
-                "Cells with productive IGK contig": "Greens",
-                "Cells with productive IGL contig": "Blues",
-                "Paired clonotype diversity": "Purples",
-            }
-        log.warning(f"Section {section} not recognized in tab {tab}")
-        return {}
-    if tab == "antibody":
-        if section == "hero_metrics":
-            if is_v7:
-                return {
-                    "Cells": "Purples",
-                    "Median UMI counts per cell": "Greens",
-                    "Mean antibody reads usable per cell": "Blues",
-                }
-            if is_v8:
-                return {
-                    "Cells": "Purples",
-                    "Median UMI counts per cell": "Greens",
-                    "Mean antibody reads usable per cell": "Blues",
-                    "Antibody reads in cells": "Greens",
-                }
-            return {
-                "Cells": "Purples",
-                "Median UMI counts per cell": "Greens",
-                "Mean antibody reads usable per cell": "Blues",
-                "Antibody reads in cells": "Greens",
-            }
-        log.warning(f"Section {section} not recognized in tab {tab}")
-        return {}
-    log.warning(f"Tab {tab} not recognized")
-    return {}
-
-
-def _parse_table(
-    table_root: dict, color_dict: dict[str, str], filter_with_color_dict: bool = True
-) -> tuple[dict, dict]:
-    if not table_root:
-        return {}, {}
-
-    if len(table_root["table"]["rows"]) > 1:
-        log.error(f"Multiple rows for table: {table_root['help'].get('title', 'UNDEFINED TABLE TITLE')}")
-
-    table_keys = table_root["table"]["header"]
-    table_data = table_root["table"]["rows"][0]
-    table_help = table_root["help"]
-
-    parsed_data = dict(zip(table_keys, table_data))
-    parsed_headers = {entry[0]: {"title": entry[0], "description": entry[1][0]} for entry in table_help["data"]}
-
-    # if filter_with_color_dict is True then the keys in the color dict are used as filters for columns we want to add
-    if filter_with_color_dict:
-        filtered_data, filtered_headers = {}, {}
-        for key in color_dict:
-            if key in parsed_data and key in parsed_headers:
-                filtered_data[key] = parsed_data[key]
-                filtered_headers[key] = parsed_headers[key]
-            else:
-                log.debug(f"Removing unexpected column {key}")
-        parsed_data, parsed_headers = filtered_data, filtered_headers
-
-    parsed_data, parsed_headers = update_data_and_header(parsed_data, parsed_headers, color_dict, log)
-    return parsed_data, parsed_headers
-
-
-def _parse_all_alerts(sample_alert_list: list, library_alert_list: list):
-    def parse_alert_list(alert_list: list):
-        def modify(level: str):
-            if level == "INFO":
-                return "PASS"
-            if level == "ERROR":
-                return "FAIL"
-            return level
-
-        return (
-            {alert["title"]: alert["level"] for alert in alert_list},
-            {alert["title"]: {"modify": modify} for alert in alert_list},
         )
 
-    sample_alerts, sample_headers = parse_alert_list(sample_alert_list)
-    library_alerts, library_headers = parse_alert_list(library_alert_list)
-    total_alerts, total_headers = (library_alerts, library_headers)
+    for order in sorted(sections):
+        for section in sections[order]:
+            module.add_section(**section)
 
-    # Careful dictionary update:
-    for sample_alert_key in sample_alerts:
-        if sample_alert_key not in total_alerts:
-            total_alerts[sample_alert_key] = sample_alerts[sample_alert_key]
-            total_headers[sample_alert_key] = sample_headers[sample_alert_key]
-        else:
-            # ERROR > WARN > INFO
-            remap = {"ERROR": 2, "WARN": 1, "INFO": 0}
-            if remap.get(sample_alerts[sample_alert_key], 3) > remap.get(total_alerts[sample_alert_key], 3):
-                total_alerts[sample_alert_key] = sample_alerts[sample_alert_key]
-                total_headers[sample_alert_key] = sample_headers[sample_alert_key]
-    return total_alerts, total_headers
-
-
-def _parse_plot(data: dict):
-    if not data:
-        return None, None
-    if ("plot" not in data) or ("data" not in data["plot"]):
-        return None, None
-    if ("help" not in data) or ("helpText" not in data["help"]):
-        return None, None
-
-    plot_data = {}
-    for subset in data["plot"]["data"]:
-        plot_data.update(dict(zip(subset["x"], subset["y"])))
-
-    return plot_data, {"helptext": data["help"]["helpText"]}
-
-
-def _build_gex_data(
-    data: dict,
-    sample_name: str,
-    alerts: SectionData,
-    cells_metrics: SectionData,
-    library_metrics: SectionData,
-    barcode_plot: SectionData,
-    genes_plot: SectionData,
-    sequencing_plot: SectionData,
-    version: str,
-):
-    sample_websummary = data.get("sample_websummary", {}).get("gex_tab", {})
-    library_websummary = data.get("library_websummary", {}).get("gex_tab", {})
-
-    if not sample_websummary and not library_websummary:
-        log.debug("Gene-Expression data incomplete")
-        return
-    if not sample_websummary or not library_websummary:
-        log.debug("No Gene-Expression data found")
-        return
-
-    parsed_alerts, parsed_alert_headers = _parse_all_alerts(sample_websummary["alerts"], library_websummary["alerts"])
-    if parsed_alerts:
-        alerts.update_sample(parsed_alerts, parsed_alert_headers, sample_name)
-
-    try:
-        cells_source = sample_websummary["content"]["hero_metrics"]
-        cells, cells_headers = _parse_table(cells_source, _get_column_colors("gex", "hero_metrics", version))
-
-        if cells:
-            cells_metrics.update_sample(cells, cells_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find sample_websummary/gex_tab/content/hero_metrics")
-
-    try:
-        sequencing_metrics_source = library_websummary["content"][
-            "sequencing_metrics_table"
-        ]  # could have multiple rows?
-        sequencing_metrics, sequencing_metrics_headers = _parse_table(
-            sequencing_metrics_source, _get_column_colors("gex", "sequencing_metrics_table", version)
+    parameter_rows = {sample: values for sample, values in parameters.data.items() if sample in general.data}
+    if parameter_rows:
+        module.add_section(
+            name="Parameters: Run Settings",
+            anchor="cellranger-multi-parameters",
+            plot=table.plot(
+                parameter_rows,
+                parameters.headers,
+                {"id": "cellranger-multi-parameters-table", "title": "Cell Ranger multi: Run Parameters"},
+            ),
         )
-
-        if sequencing_metrics:
-            library_metrics.update_sample(sequencing_metrics, sequencing_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/gex_tab/content/sequencing_metrics_table")
-
-    try:
-        physical_library_metrics_source = library_websummary["content"]["physical_library_metrics_table"]
-        physical_library_metrics, physical_library_metrics_headers = _parse_table(
-            physical_library_metrics_source, _get_column_colors("gex", "physical_library_metrics_table", version)
-        )
-
-        if physical_library_metrics:
-            library_metrics.update_sample(physical_library_metrics, physical_library_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/gex_tab/content/physical_library_metrics_table")
-
-    try:
-        bc_plot_source: dict = library_websummary.get("content", {}).get("barcode_rank_plot", {})
-        if bc_plot_source:
-            bc_plot_data, bc_plot_headers = _parse_plot(bc_plot_source)
-            if bc_plot_data:
-                barcode_plot.update_sample(bc_plot_data, bc_plot_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/gex_tab/content/barcode_rank_plot")
-
-    try:
-        genes_plot_source: dict = library_websummary.get("content", {}).get("median_genes_per_cell_plot", {})
-        if genes_plot_source:
-            genes_plot_data, genes_plot_headers = _parse_plot(genes_plot_source)
-            if genes_plot_data:
-                genes_plot.update_sample(genes_plot_data, genes_plot_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/gex_tab/content/median_genes_per_cell_plot")
-
-    try:
-        sequencing_plot_source: dict = library_websummary.get("content", {}).get("sequencing_saturation_plot", {})
-        if sequencing_plot_source:
-            sequencing_plot_data, sequencing_plot_headers = _parse_plot(sequencing_plot_source)
-            if sequencing_plot_data:
-                sequencing_plot.update_sample(sequencing_plot_data, sequencing_plot_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/gex_tab/content/sequencing_saturation_plot")
-
-
-def _build_vdj_t_data(
-    data: dict,
-    sample_name: str,
-    alerts: SectionData,
-    expression_metrics: SectionData,
-    annotation_metrics: SectionData,
-    barcode_plot: SectionData,
-    version: str,
-):
-    sample_websummary = data.get("sample_websummary", {}).get("vdj_t_tab", {})
-    library_websummary = data.get("library_websummary", {}).get("vdj_t_tab", {})
-
-    if not sample_websummary and not library_websummary:
-        log.debug("No VDJ-T data found")
-        return
-    if not sample_websummary or not library_websummary:
-        log.debug("VDJ-T data incomplete")
-        return
-
-    parsed_alerts, parsed_alert_headers = _parse_all_alerts(sample_websummary["alerts"], library_websummary["alerts"])
-    if parsed_alerts:
-        alerts.update_sample(parsed_alerts, parsed_alert_headers, sample_name)
-
-    try:
-        expr_metrics_source = sample_websummary["content"]["hero_metrics"]
-        expr_metrics, expr_metrics_headers = _parse_table(
-            expr_metrics_source, _get_column_colors("vdj-t", "hero_metrics", version)
-        )
-
-        if expr_metrics:
-            expression_metrics.update_sample(expr_metrics, expr_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find sample_websummary/vdj_t_tab/content/hero_metrics")
-
-    try:
-        anno_metrics_source = sample_websummary["content"]["annotation_metrics_table"]
-        anno_metrics, anno_metrics_headers = _parse_table(
-            anno_metrics_source, _get_column_colors("vdj-t", "annotation_metrics_table", version)
-        )
-
-        if anno_metrics:
-            annotation_metrics.update_sample(anno_metrics, anno_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find sample_websummary/vdj_t_tab/content/annotation_metrics_table")
-
-    try:
-        bc_plot_source: dict = library_websummary.get("content", {}).get("barcode_rank_plot", {})
-        if bc_plot_source:
-            bc_plot_data, bc_plot_headers = _parse_plot(bc_plot_source)
-            if bc_plot_data:
-                barcode_plot.update_sample(bc_plot_data, bc_plot_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/vdj_t_tab/content/barcode_rank_plot")
-
-
-def _build_vdj_b_data(
-    data: dict,
-    sample_name: str,
-    alerts: SectionData,
-    expression_metrics: SectionData,
-    annotation_metrics: SectionData,
-    barcode_plot: SectionData,
-    version: str,
-):
-    sample_websummary = data.get("sample_websummary", {}).get("vdj_b_tab", {})
-    library_websummary = data.get("library_websummary", {}).get("vdj_b_tab", {})
-
-    if not sample_websummary and not library_websummary:
-        log.debug("No VDJ-B data found")
-        return
-    if not sample_websummary or not library_websummary:
-        log.debug("VDJ-B data incomplete")
-        return
-
-    parsed_alerts, parsed_alert_headers = _parse_all_alerts(sample_websummary["alerts"], library_websummary["alerts"])
-    if parsed_alerts:
-        alerts.update_sample(parsed_alerts, parsed_alert_headers, sample_name)
-
-    try:
-        expr_metrics_source = sample_websummary["content"]["hero_metrics"]
-        expr_metrics, expr_metrics_headers = _parse_table(
-            expr_metrics_source, _get_column_colors("vdj-b", "hero_metrics", version)
-        )
-
-        if expr_metrics:
-            expression_metrics.update_sample(expr_metrics, expr_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find sample_websummary/vdj_b_tab/content/hero_metrics")
-
-    try:
-        anno_metrics_source = sample_websummary["content"]["annotation_metrics_table"]
-        anno_metrics, anno_metrics_headers = _parse_table(
-            anno_metrics_source, _get_column_colors("vdj-b", "annotation_metrics_table", version)
-        )
-
-        if anno_metrics:
-            annotation_metrics.update_sample(anno_metrics, anno_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find sample_websummary/vdj_b_tab/content/annotation_metrics_table")
-
-    try:
-        bc_plot_source: dict = library_websummary.get("content", {}).get("barcode_rank_plot", {})
-        if bc_plot_source:
-            bc_plot_data, bc_plot_headers = _parse_plot(bc_plot_source)
-            if bc_plot_data:
-                barcode_plot.update_sample(bc_plot_data, bc_plot_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/vdj_b_tab/content/barcode_rank_plot")
-
-
-def _build_antibody_data(
-    data: dict,
-    sample_name: str,
-    alerts: SectionData,
-    expression_mapping_metrics: SectionData,
-    barcode_plot: SectionData,
-    version: str,
-):
-    sample_websummary = data.get("sample_websummary", {}).get("antibody_tab", {})
-    library_websummary = data.get("library_websummary", {}).get("antibody_tab", {})
-
-    if not sample_websummary and not library_websummary:
-        log.debug("No antibody data found")
-        return
-    if not sample_websummary or not library_websummary:
-        log.debug("Antibody data incomplete")
-        return
-
-    parsed_alerts, parsed_alert_headers = _parse_all_alerts(sample_websummary["alerts"], library_websummary["alerts"])
-    if parsed_alerts:
-        alerts.update_sample(parsed_alerts, parsed_alert_headers, sample_name)
-
-    try:
-        expression_metrics_source = sample_websummary["content"]["hero_metrics"]
-        expression_metrics, expression_metrics_headers = _parse_table(
-            expression_metrics_source, _get_column_colors("antibody", "hero_metrics", version)
-        )
-
-        if expression_metrics:
-            expression_mapping_metrics.update_sample(expression_metrics, expression_metrics_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find sample_websummary/antibody_tab/content/hero_metrics")
-
-    try:
-        bc_plot_source: dict = library_websummary.get("content", {}).get("barcode_rank_plot", {})
-        if bc_plot_source:
-            bc_plot_data, bc_plot_headers = _parse_plot(bc_plot_source)
-            if bc_plot_data:
-                barcode_plot.update_sample(bc_plot_data, bc_plot_headers, sample_name)
-    except KeyError:
-        log.debug("Could not find library_websummary/antibody_tab/content/barcode_rank_plot")
+    for export, rows in exports.items():
+        module.write_data_file(rows, f"multiqc_cellranger_{export}")
+    return len(general.data)
