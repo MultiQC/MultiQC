@@ -375,7 +375,17 @@ def parse_star_report(contents: str) -> dict[str, float] | None:
         r_search = re.search(r, contents, re.MULTILINE)
         if r_search:
             parsed_data[k] = float(r_search.group(1))
-    # Figure out the numbers for unmapped as for some reason only the percentages are given
+    unmapped_labels = {
+        "unmapped_mismatches": "too many mismatches",
+        "unmapped_tooshort": "too short",
+        "unmapped_other": "other",
+    }
+    for key, label in unmapped_labels.items():
+        match = re.search(rf"Number of reads unmapped: {label} \|\s+(\d+)", contents, re.MULTILINE)
+        if match:
+            parsed_data[key] = int(match[1])
+
+    # Older STAR logs only give rounded percentages.
     try:
         total_mapped = parsed_data["uniquely_mapped"] + parsed_data["multimapped"] + parsed_data["multimapped_toomany"]
         unmapped_count = parsed_data["total_reads"] - total_mapped
@@ -384,20 +394,10 @@ def parse_star_report(contents: str) -> dict[str, float] | None:
             + parsed_data["unmapped_tooshort_percent"]
             + parsed_data["unmapped_other_percent"]
         )
-        try:
-            parsed_data["unmapped_mismatches"] = int(
-                round(unmapped_count * (parsed_data["unmapped_mismatches_percent"] / total_unmapped_percent), 0)
-            )
-            parsed_data["unmapped_tooshort"] = int(
-                round(unmapped_count * (parsed_data["unmapped_tooshort_percent"] / total_unmapped_percent), 0)
-            )
-            parsed_data["unmapped_other"] = int(
-                round(unmapped_count * (parsed_data["unmapped_other_percent"] / total_unmapped_percent), 0)
-            )
-        except ZeroDivisionError:
-            parsed_data["unmapped_mismatches"] = 0
-            parsed_data["unmapped_tooshort"] = 0
-            parsed_data["unmapped_other"] = 0
+        for key in unmapped_labels:
+            if key not in parsed_data:
+                fraction = parsed_data[f"{key}_percent"] / total_unmapped_percent if total_unmapped_percent else 0
+                parsed_data[key] = round(unmapped_count * fraction)
     except KeyError:
         pass
 
