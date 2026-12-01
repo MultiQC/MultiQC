@@ -13,7 +13,7 @@ which imports `multiqc.plots.plot`.
 
 import json
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Dict
+from typing import TYPE_CHECKING, Any
 
 from multiqc import config
 from multiqc.plots.echarts import bar, box, heatmap, line, scatter, seqcontent, violin
@@ -22,7 +22,7 @@ from multiqc.types import PlotType
 if TYPE_CHECKING:
     from multiqc.plots.plot import Plot
 
-_BUILDERS: Dict[PlotType, ModuleType] = {
+_BUILDERS: dict[PlotType, ModuleType] = {
     PlotType.BAR: bar,
     PlotType.LINE: line,
     PlotType.SCATTER: scatter,
@@ -42,7 +42,7 @@ def _builder(plot_type: PlotType) -> ModuleType:
     return _BUILDERS[plot_type]
 
 
-def serialize(plot: "Plot[Any, Any]") -> Dict[str, Any]:
+def serialize(plot: "Plot[Any, Any]") -> dict[str, Any]:
     """
     `{"renderer": "svg"|"canvas", "datasets": [{"layout": <option skeleton>}, ...]}`,
     parallel to `plot.model_dump()["datasets"]`. The skeleton has no `series`, no axis
@@ -58,7 +58,7 @@ def serialize(plot: "Plot[Any, Any]") -> Dict[str, Any]:
     max_marks = 0
     for dataset in plot.datasets:
         max_marks = max(max_marks, builder.mark_count(dataset))
-        dataset_entry: Dict[str, Any] = {"layout": builder.layout_option(plot, dataset)}
+        dataset_entry: dict[str, Any] = {"layout": builder.layout_option(plot, dataset)}
         if plot_type == PlotType.VIOLIN:
             # VIOLIN EXCEPTION to the skeleton rule (see `violin.py` module docstring):
             # KDE polygons are expensive and depend only on hidden-sample state, so they
@@ -68,7 +68,7 @@ def serialize(plot: "Plot[Any, Any]") -> Dict[str, Any]:
         datasets.append(dataset_entry)
 
     renderer = "canvas" if max_marks > config.echarts_canvas_threshold else "svg"
-    result: Dict[str, Any] = {"renderer": renderer, "datasets": datasets}
+    result: dict[str, Any] = {"renderer": renderer, "datasets": datasets}
 
     # Contract: the skeleton must never contain functions (those cross the Python/JS
     # bridge only via the `__FN__` sentinel in the SSR path, not here).
@@ -77,7 +77,7 @@ def serialize(plot: "Plot[Any, Any]") -> Dict[str, Any]:
     return result
 
 
-def get_option(plot: "Plot[Any, Any]", ds_idx: int, is_log: bool, is_pct: bool) -> Dict[str, Any]:
+def get_option(plot: "Plot[Any, Any]", ds_idx: int, is_log: bool, is_pct: bool) -> dict[str, Any]:
     """
     Full ECharts option for one dataset: skeleton + axis `data` + `series`, with no
     toolbox state (this is the static/SSR-export and test path, analogous to

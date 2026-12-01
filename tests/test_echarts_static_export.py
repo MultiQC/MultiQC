@@ -8,7 +8,6 @@ installed (they are optional, `pip install 'multiqc[echarts]'`).
 """
 
 import base64
-from typing import Dict
 
 import pytest
 
@@ -39,7 +38,7 @@ def _make_bar_plot():
 
 def _make_violin_plot():
     data = {f"Sample{i}": {"metric_a": float(i), "metric_b": float(i * 2), "metric_c": float(i % 5)} for i in range(10)}
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "metric_a": {"title": "Metric A"},
         "metric_b": {"title": "Metric B"},
         "metric_c": {"title": "Metric C"},

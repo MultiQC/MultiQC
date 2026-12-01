@@ -21,7 +21,7 @@ categories, not thousands of points), so the canvas-threshold rationale above is
 unaffected.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from multiqc.plots.echarts.converter import bands_and_lines, convert_layout, trailing_bands_lines_series, zoom_option
 from multiqc.plots.scatter import Dataset, PointT, ScatterConfig
@@ -38,7 +38,7 @@ _DEFAULT_SIZE = 10
 # than Plotly's (no per-symbol open/dot variants, no exotic shapes), so this only covers
 # the common names with a clean visual equivalent; anything else falls back to "circle",
 # same as the interactive JS side (`scatter.js`'s `echartsSymbol()`).
-_SYMBOL_MAP: Dict[str, str] = {
+_SYMBOL_MAP: dict[str, str] = {
     "circle": "circle",
     "square": "rect",
     "diamond": "diamond",
@@ -47,13 +47,13 @@ _SYMBOL_MAP: Dict[str, str] = {
 }
 
 
-def _echarts_symbol(marker_symbol: Optional[str]) -> str:
+def _echarts_symbol(marker_symbol: str | None) -> str:
     if marker_symbol is None:
         return "circle"
     return _SYMBOL_MAP.get(marker_symbol, "circle")
 
 
-def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one scatter-plot dataset, minus `series` (a single
     series built by the JS renderer from the raw points + toolbox state).
@@ -77,8 +77,8 @@ def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def _point_item(point: PointT, default_color: str, default_size: Any) -> Dict[str, Any]:
-    item: Dict[str, Any] = {
+def _point_item(point: PointT, default_color: str, default_size: Any) -> dict[str, Any]:
+    item: dict[str, Any] = {
         "value": [point["x"], point["y"]],
         "name": point["name"],
         "symbolSize": point.get("marker_size", default_size),
@@ -93,8 +93,8 @@ def _point_item(point: PointT, default_color: str, default_size: Any) -> Dict[st
 
 
 def _grouped_series(
-    points: List[PointT], pconfig: ScatterConfig, default_color: str, default_size: Any
-) -> List[Dict[str, Any]]:
+    points: list[PointT], pconfig: ScatterConfig, default_color: str, default_size: Any
+) -> list[dict[str, Any]]:
     """
     One `{"type": "scatter"}` series per group, `name` = group name, so ECharts' legend
     shows one entry per group and toggling it hides/shows the whole group (ECharts' native
@@ -110,8 +110,8 @@ def _grouped_series(
     (groups not listed there go last, keeping their relative first-seen order), mirroring
     the sort in the default template's Plotly `buildTraces()`.
     """
-    order: List[str] = []
-    buckets: Dict[str, List[PointT]] = {}
+    order: list[str] = []
+    buckets: dict[str, list[PointT]] = {}
     for point in points:
         key = str(point.get("group") or point["name"])
         if key not in buckets:
@@ -133,7 +133,7 @@ def _grouped_series(
     ]
 
 
-def series(dataset: Dataset, pconfig: ScatterConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: ScatterConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     Scatter series for the SSR/get_option (non-toolbox) path; the interactive path is
     `EchartsScatterPlot.buildSeries()` (`templates/default/src/js/plots-echarts/scatter.js`).
@@ -152,7 +152,7 @@ def series(dataset: Dataset, pconfig: ScatterConfig, is_pct: bool) -> List[Dict[
 
     has_groups = any(point.get("group") for point in dataset.points)
     if has_groups:
-        result: List[Dict[str, Any]] = _grouped_series(dataset.points, pconfig, default_color, default_size)
+        result: list[dict[str, Any]] = _grouped_series(dataset.points, pconfig, default_color, default_size)
     else:
         result = [
             {
@@ -169,7 +169,7 @@ def series(dataset: Dataset, pconfig: ScatterConfig, is_pct: bool) -> List[Dict[
     return result
 
 
-def axis_data(dataset: Dataset, pconfig: ScatterConfig) -> Optional[List[Tuple[str, List[str]]]]:
+def axis_data(dataset: Dataset, pconfig: ScatterConfig) -> list[tuple[str, list[str]]] | None:
     """
     Always `None`: scatter plots use value (continuous) x/y axes, not a sample-name
     category axis, so there is no axis `data` array for the toolbox to fill in.

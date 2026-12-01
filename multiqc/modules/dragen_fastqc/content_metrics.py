@@ -2,6 +2,7 @@
 import logging
 from collections import defaultdict
 
+from multiqc import report
 from multiqc.base_module import BaseMultiqcModule
 from multiqc.plots import linegraph, seqcontent
 
@@ -28,7 +29,7 @@ class DragenContentMetrics(BaseMultiqcModule):
 
     def n_content_plot(self):
         """Create the HTML for the per base N content plot"""
-        data = dict()
+        data = {}
         GROUP = "POSITIONAL BASE CONTENT"
         for s_name in sorted(self.dragen_fastqc_data):
             for mate in sorted(self.dragen_fastqc_data[s_name]):
@@ -46,7 +47,7 @@ class DragenContentMetrics(BaseMultiqcModule):
 
                 # Convert Total and Non-N counts into N%
                 r_name = f"{s_name}_{mate}"
-                data[r_name] = dict()
+                data[r_name] = {}
                 for pos, count in totals.items():
                     if count == 0:
                         continue
@@ -57,7 +58,7 @@ class DragenContentMetrics(BaseMultiqcModule):
 
         if len(data) == 0:
             log.debug("per_base_n_content not found in DRAGEN FastQC reports")
-            return None
+            return
 
         pconfig = {
             "id": "dragenqc_per_base_n_content_plot",
@@ -97,12 +98,12 @@ class DragenContentMetrics(BaseMultiqcModule):
         """Create the sequence content heatmap for DRAGEN-FastQC"""
 
         # Prep the data
-        data: dict = dict()
+        data: dict = {}
         GROUP = "POSITIONAL BASE CONTENT"
         for s_name in sorted(self.dragen_fastqc_data):
             for mate in sorted(self.dragen_fastqc_data[s_name]):
                 r_name = f"{s_name}_{mate}"
-                data[r_name] = dict()
+                data[r_name] = {}
                 group_data = self.dragen_fastqc_data[s_name][mate][GROUP]
 
                 totals: defaultdict = defaultdict(int)
@@ -115,7 +116,7 @@ class DragenContentMetrics(BaseMultiqcModule):
                     base = parts[-2].lower()
 
                     if label not in data[r_name]:
-                        data[r_name][label] = dict()
+                        data[r_name][label] = {}
 
                     # Store the current count and add it to the total
                     data[r_name][label][base] = value
@@ -133,7 +134,7 @@ class DragenContentMetrics(BaseMultiqcModule):
 
         if len(data) == 0:
             log.debug("sequence_content not found in FastQC reports")
-            return None
+            return
 
         self.add_section(
             name="Per-Position Sequence Content",
@@ -176,7 +177,7 @@ class DragenContentMetrics(BaseMultiqcModule):
         """Create the epic HTML for the FastQC adapter content plot"""
 
         # Prep the data
-        data = dict()
+        data = {}
         COUNT_GROUP = "POSITIONAL BASE CONTENT"
         ADP_GROUP = "SEQUENCE POSITIONS"
         for s_name in sorted(self.dragen_fastqc_data):
@@ -201,7 +202,7 @@ class DragenContentMetrics(BaseMultiqcModule):
                     adps[pos] += int(value)
 
                 r_name = f"{s_name}_{mate}"
-                data[r_name] = dict()
+                data[r_name] = {}
                 cumsum = 0
                 for pos, adp_count in sorted(adps.items()):
                     total = totals[pos]

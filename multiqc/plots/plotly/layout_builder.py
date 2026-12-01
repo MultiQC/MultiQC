@@ -9,7 +9,7 @@ Plotly styling here, driven off the small IR, is what lets base modules stop
 importing Plotly.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 import plotly.graph_objects as go  # type: ignore
 
@@ -17,16 +17,16 @@ from multiqc.plots.layout import AxisIR, AxisType, LayoutIR
 
 # Fixed base-layout constants, lifted verbatim from `Plot.initialize` so that
 # `ir_to_layout` reproduces its output byte-for-byte (guarded by tests/test_layout_ir.py).
-_MARGIN = dict(pad=5, t=50, r=15, b=65, l=60)
+_MARGIN = {"pad": 5, "t": 50, "r": 15, "b": 65, "l": 60}
 _HOVERLABEL_NAMELENGTH = -1
-_FLAT_LEGEND = dict(orientation="h", yanchor="top", y=-0.15, xanchor="center", x=0.5)
+_FLAT_LEGEND = {"orientation": "h", "yanchor": "top", "y": -0.15, "xanchor": "center", "x": 0.5}
 
 
-def _axis_ir_to_dict(axis: AxisIR) -> Dict[str, Any]:
+def _axis_ir_to_dict(axis: AxisIR) -> dict[str, Any]:
     """Neutral axis -> Plotly axis dict. `type` is emitted only when it is not the Plotly
     auto default ("linear" is left unset so numeric axes keep Plotly's auto-detect, matching
     `Plot.initialize`, which only ever sets `type` to "log")."""
-    d: Dict[str, Any] = {"automargin": True}
+    d: dict[str, Any] = {"automargin": True}
     if axis.type != "linear":
         d["type"] = axis.type
     if axis.title is not None:
@@ -40,7 +40,7 @@ def _axis_ir_to_dict(axis: AxisIR) -> Dict[str, Any]:
     return d
 
 
-def ir_to_layout(ir: LayoutIR, *, flat: bool = False, extra: Optional[Dict[str, Any]] = None) -> go.Layout:
+def ir_to_layout(ir: LayoutIR, *, flat: bool = False, extra: dict[str, Any] | None = None) -> go.Layout:
     """Build the base MultiQC `go.Layout` from the neutral IR. `flat` adds the horizontal
     bottom legend the static/flat path uses (interactive reports get no `legend` block).
     `extra` is a per-plot plotly-json fragment (`Plot.plotly_layout_extra`) replayed on top
@@ -48,19 +48,19 @@ def ir_to_layout(ir: LayoutIR, *, flat: bool = False, extra: Optional[Dict[str, 
     # Lazy import: the MultiQC Plotly template lives in plot.py, which imports this package.
     from multiqc.plots.plot import get_multiqc_plotly_template
 
-    kwargs: Dict[str, Any] = dict(
-        template=go.layout.Template(get_multiqc_plotly_template()),
-        title=go.layout.Title(text=ir.title, xanchor="center", x=0.5),
-        xaxis=go.layout.XAxis(**_axis_ir_to_dict(ir.xaxis)),
-        yaxis=go.layout.YAxis(**_axis_ir_to_dict(ir.yaxis)),
-        height=ir.height,
-        width=ir.width,
-        autosize=True,
-        margin=go.layout.Margin(**_MARGIN),
-        hoverlabel=go.layout.Hoverlabel(namelength=_HOVERLABEL_NAMELENGTH),
-        showlegend=ir.showlegend,
-        legend=go.layout.Legend(**_FLAT_LEGEND) if flat else None,
-    )
+    kwargs: dict[str, Any] = {
+        "template": go.layout.Template(get_multiqc_plotly_template()),
+        "title": go.layout.Title(text=ir.title, xanchor="center", x=0.5),
+        "xaxis": go.layout.XAxis(**_axis_ir_to_dict(ir.xaxis)),
+        "yaxis": go.layout.YAxis(**_axis_ir_to_dict(ir.yaxis)),
+        "height": ir.height,
+        "width": ir.width,
+        "autosize": True,
+        "margin": go.layout.Margin(**_MARGIN),
+        "hoverlabel": go.layout.Hoverlabel(namelength=_HOVERLABEL_NAMELENGTH),
+        "showlegend": ir.showlegend,
+        "legend": go.layout.Legend(**_FLAT_LEGEND) if flat else None,
+    }
     if ir.barmode is not None:
         kwargs["barmode"] = ir.barmode
     layout = go.Layout(**kwargs)
@@ -90,7 +90,7 @@ def layout_to_ir(layout: go.Layout) -> LayoutIR:
     """Extract the neutral slice from an existing Plotly `go.Layout`."""
     if layout is None:
         raise ValueError("layout_to_ir: layout must not be None")
-    title: Optional[str] = layout.title.text if layout.title is not None else None
+    title: str | None = layout.title.text if layout.title is not None else None
     return LayoutIR(
         title=title,
         height=layout.height,

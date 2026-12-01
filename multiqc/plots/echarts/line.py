@@ -6,7 +6,7 @@ and `templates/default/src/js/plots-echarts/line.js` for the interactive (toolbo
 counterpart of `series()` below.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from multiqc.plots.echarts.converter import (
     bands_and_lines,
@@ -27,7 +27,7 @@ def _is_categorical(dataset: Dataset) -> bool:
     return dataset.layout.get("xaxis", {}).get("type") == "category"
 
 
-def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one line-plot dataset, minus `series` (the JS
     renderer builds the toolbox-aware series list). `xAxis.type` ("category" vs "value")
@@ -63,13 +63,13 @@ def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def _categories(dataset: Dataset) -> List[str]:
+def _categories(dataset: Dataset) -> list[str]:
     if not dataset.lines:
         return []
     return [str(x) for x, _ in dataset.lines[0].pairs]
 
 
-def series(dataset: Dataset, pconfig: LinePlotConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: LinePlotConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     One `{"type": "line"}` series per `dataset.lines[i]`, plus (if configured) a trailing
     silent series carrying the static bands/lines markArea/markLine from
@@ -83,10 +83,10 @@ def series(dataset: Dataset, pconfig: LinePlotConfig, is_pct: bool) -> List[Dict
     categorical = _is_categorical(dataset)
     mode = dataset.trace_params.get("mode") or ""
 
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for line in dataset.lines:
         show_symbol = "markers" in mode or line.marker is not None
-        data: List[Any] = [y for _, y in line.pairs] if categorical else [[x, y] for x, y in line.pairs]
+        data: list[Any] = [y for _, y in line.pairs] if categorical else [[x, y] for x, y in line.pairs]
         result.append(
             {
                 "type": "line",
@@ -107,7 +107,7 @@ def series(dataset: Dataset, pconfig: LinePlotConfig, is_pct: bool) -> List[Dict
     return result
 
 
-def axis_data(dataset: Dataset, pconfig: LinePlotConfig) -> Optional[List[Tuple[str, List[str]]]]:
+def axis_data(dataset: Dataset, pconfig: LinePlotConfig) -> list[tuple[str, list[str]]] | None:
     """
     Always `None`: unlike bar's sample-name category axis, a line plot's x-category
     labels are static (see the comment in `layout_option`) and already baked into the

@@ -13,7 +13,7 @@ class Plot {
     // To make sure we only render plot once
     this.rendered = false;
     // State of toggles
-    this.activeDatasetIdx = 0;
+    this.activeDatasetIdx = dump["active_dataset_idx"] ?? 0;
     this.lActive = dump["l_active"];
     this.pActive = dump["p_active"];
     this.deferRender = dump["defer_render"];
@@ -286,8 +286,9 @@ function renderPlot(plotAnchor) {
       trace.colorbar = trace.colorbar || {};
       trace.colorbar.tickfont = trace.colorbar.tickfont || {};
       trace.colorbar.tickfont.color = colors.tickcolor;
-      trace.colorbar.titlefont = trace.colorbar.titlefont || {};
-      trace.colorbar.titlefont.color = colors.textcolor;
+      trace.colorbar.title = trace.colorbar.title || {};
+      trace.colorbar.title.font = trace.colorbar.title.font || {};
+      trace.colorbar.title.font.color = colors.textcolor;
     }
   });
 
@@ -432,7 +433,7 @@ function updatePlotlyTheme() {
             anchor,
             {
               "colorbar.tickfont.color": colors.tickcolor,
-              "colorbar.titlefont.color": colors.textcolor,
+              "colorbar.title.font.color": colors.textcolor,
             },
             [idx],
           );

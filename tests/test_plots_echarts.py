@@ -7,7 +7,7 @@ fixture in `tests/conftest.py` resets `config`/`report` after every test.
 
 import json
 import math
-from typing import Any, Dict, List, Union
+from typing import Any, Union
 
 import pytest
 
@@ -183,7 +183,7 @@ def _make_stats_box_plot():
 
 def _make_violin_plot():
     data = {f"Sample{i}": {"metric_a": float(i), "metric_b": float(i * 2), "metric_c": float(i % 5)} for i in range(10)}
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "metric_a": {"title": "Metric A"},
         "metric_b": {"title": "Metric B"},
         "metric_c": {"title": "Metric C"},
@@ -831,7 +831,7 @@ def test_seqcontent_mark_count_equals_total_bins():
 # `multiqc/templates/default/src/js/plots-echarts/box.js`. The JS `fiveNumberSummary()`/
 # `outliers()` port must produce the same output for the same input (checked manually:
 # there is no JS unit-test runner in this repo).
-_GOLDEN_BOX_VALUES: List[Union[int, float]] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]
+_GOLDEN_BOX_VALUES: list[int | float] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]
 _GOLDEN_FIVE_NUMBER_SUMMARY = [1.0, 3.5, 6.0, 8.5, 10.0]
 _GOLDEN_OUTLIERS = [100.0]
 
@@ -1298,7 +1298,7 @@ def test_get_option_violin_title_array_matches_rows():
 # tests.
 
 
-def _verify_rendered_for_engine(plot, plotting_engine: str) -> Dict[str, Any]:
+def _verify_rendered_for_engine(plot, plotting_engine: str) -> dict[str, Any]:
     """
     Cloned subset of `tests/test_plots.py::_verify_rendered`, parametrized over both
     backends via the `plotting_engine` fixture (`tests/conftest.py`): render the plot and

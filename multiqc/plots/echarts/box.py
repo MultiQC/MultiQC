@@ -33,7 +33,7 @@ summary is read directly from the sample's `min`/`q1`/`median`/`q3`/`max` keys: 
 not (and, lacking raw values, cannot) recompute quartiles or outliers for these samples.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Tuple, Union, cast
+from typing import TYPE_CHECKING, Any, Union, cast
 
 from multiqc.plots.box import BoxPlotConfig, BoxStatsT, Dataset
 from multiqc.plots.echarts.converter import convert_layout, zoom_option
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 _DEFAULT_COLOR = "#4899e8"  # matches multiqc/plots/box.py's trace_params marker color
 
 
-def _quantile(sorted_values: List[float], q: float) -> float:
+def _quantile(sorted_values: list[float], q: float) -> float:
     """
     Linear-interpolation quantile (numpy's default `np.percentile` method, R's type-7,
     and Plotly's default `quartilemethod="linear"`). `sorted_values` must already be
@@ -61,12 +61,12 @@ def _quantile(sorted_values: List[float], q: float) -> float:
     return sorted_values[lo] + frac * (sorted_values[hi] - sorted_values[lo])
 
 
-def _fences(q1: float, q3: float) -> Tuple[float, float]:
+def _fences(q1: float, q3: float) -> tuple[float, float]:
     iqr = q3 - q1
     return q1 - 1.5 * iqr, q3 + 1.5 * iqr
 
 
-def five_number_summary(values: List[Union[int, float]]) -> List[float]:
+def five_number_summary(values: list[int | float]) -> list[float]:
     """
     `[min, q1, median, q3, max]` for one sample's raw data points, in the format the
     ECharts `boxplot` series expects. `min`/`max` here are the boxplot WHISKER ends (the
@@ -84,7 +84,7 @@ def five_number_summary(values: List[Union[int, float]]) -> List[float]:
     return [whisker_min, q1, median, q3, whisker_max]
 
 
-def outliers(values: List[Union[int, float]]) -> List[float]:
+def outliers(values: list[int | float]) -> list[float]:
     """Values outside the Tukey 1.5 * IQR fence: the points the whisker box doesn't reach."""
     sorted_values = sorted(float(v) for v in values)
     q1 = _quantile(sorted_values, 0.25)
@@ -93,11 +93,11 @@ def outliers(values: List[Union[int, float]]) -> List[float]:
     return [v for v in sorted_values if v < lower_fence or v > upper_fence]
 
 
-def _stats_five_number(stats: BoxStatsT) -> List[float]:
+def _stats_five_number(stats: BoxStatsT) -> list[float]:
     return [float(stats["min"]), float(stats["q1"]), float(stats["median"]), float(stats["q3"]), float(stats["max"])]
 
 
-def _box_item_style(color: str) -> Dict[str, str]:
+def _box_item_style(color: str) -> dict[str, str]:
     """
     Match Plotly's own box rendering exactly (verified against the default template's
     output: a single stroked SVG path per box at `stroke-opacity: 1` for the border,
@@ -111,7 +111,7 @@ def _box_item_style(color: str) -> Dict[str, str]:
     return {"color": fill, "borderColor": border}
 
 
-def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one box-plot dataset, minus `series` and axis
     `data` arrays (samples are toolbox-dependent; the JS renderer fills `yAxis.data`).
@@ -131,7 +131,7 @@ def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def _build(dataset: Dataset) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+def _build(dataset: Dataset) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
     Shared computation for `series()` and `mark_count()`, so the two can never disagree
     on how many marks are actually drawn: the boxplot five-number data (one entry per
@@ -148,14 +148,14 @@ def _build(dataset: Dataset) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]
     base_color = dataset.trace_params.get("marker", {}).get("color") or _DEFAULT_COLOR
     item_style = _box_item_style(base_color)
 
-    box_data: List[Dict[str, Any]] = []
-    scatter_data: List[Dict[str, Any]] = []
+    box_data: list[dict[str, Any]] = []
+    scatter_data: list[dict[str, Any]] = []
     for yi, (sample, values) in enumerate(zip(dataset.samples, dataset.data)):
         if dataset.is_stats_data:
             box_data.append({"value": _stats_five_number(cast(BoxStatsT, values)), "itemStyle": item_style})
             continue
 
-        raw_values = cast(List[Union[int, float]], values)
+        raw_values = cast(list[int | float], values)
         if not raw_values:
             box_data.append({"value": [0.0, 0.0, 0.0, 0.0, 0.0], "itemStyle": item_style})
             continue
@@ -176,7 +176,7 @@ def _build(dataset: Dataset) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]
     return box_data, scatter_data
 
 
-def series(dataset: Dataset, pconfig: BoxPlotConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: BoxPlotConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     One `{"type": "boxplot"}` series (one five-number entry per sample, positionally
     matching `yAxis.data`) plus, unless `boxpoints` is `False`, a companion
@@ -189,13 +189,13 @@ def series(dataset: Dataset, pconfig: BoxPlotConfig, is_pct: bool) -> List[Dict[
     plots never enable the percentage switch, so they are unused here.
     """
     box_data, scatter_data = _build(dataset)
-    result: List[Dict[str, Any]] = [{"type": "boxplot", "data": box_data}]
+    result: list[dict[str, Any]] = [{"type": "boxplot", "data": box_data}]
     if scatter_data:
         result.append({"type": "scatter", "name": "outliers", "data": scatter_data, "symbolSize": 5})
     return result
 
 
-def axis_data(dataset: Dataset, pconfig: BoxPlotConfig) -> List[Tuple[str, List[str]]]:
+def axis_data(dataset: Dataset, pconfig: BoxPlotConfig) -> list[tuple[str, list[str]]]:
     """`[("yAxis", sample names)]`: box plots are always horizontal, samples on `yAxis`."""
     return [("yAxis", list(dataset.samples))]
 

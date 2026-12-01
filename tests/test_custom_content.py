@@ -1,5 +1,7 @@
+import base64
 import json
 import os
+import re
 import tempfile
 
 import pytest
@@ -14,7 +16,6 @@ from multiqc.plots.box import BoxPlot
 from multiqc.plots.heatmap import HeatmapPlot
 from multiqc.plots.linegraph import LinePlot
 from multiqc.plots.scatter import ScatterPlot
-from multiqc.plots.table_object import Cell
 from multiqc.plots.violin import ViolinPlot
 from multiqc.types import Anchor, ColumnKey, SampleGroup, SectionKey
 from multiqc.validation import ModuleConfigValidationError
@@ -159,10 +160,7 @@ def test_wrong_fields(tmp_path, caplog, strict, monkeypatch):
 
     out = caplog.text
     assert "• 'y__lab': unrecognized field" in out
-    assert (
-        "• 'ymax': expected type '<class 'float'>', got 'list' [1, 2]" in out
-        or "• 'ymax': expected type 'Union[float, int, NoneType]', got 'list' [1, 2]" in out  # Python < 3.10
-    )
+    assert "• 'ymax': expected type '<class 'float'>', got 'list' [1, 2]" in out
 
     if not strict:
         # Still should produce output unless strict mode:
@@ -939,3 +937,146 @@ sample1,10
     # Check that the section has its description (HTML-wrapped)
     section1 = module.sections[0]
     assert section1.description == "<p>This is the description for section 1</p>"
+
+
+def test_ai_custom_prompt(tmp_path):
+    """Test custom prompt makes it to the AI summary output"""
+    os.chdir(tmp_path)
+
+    file = tmp_path / "ai_custom_prompt_mqc.json"
+    data = {
+        "plot_type": "generalstats",
+        "id": "Genome Info",
+        "pconfig": {
+            "Abundance": {
+                "max": 100,
+                "min": 0,
+                "suffix": "%",
+                "scale": "Blues",
+                "format": "{:,.4f}",
+                "description": "Reads assigned to the row's taxon / total read count X 100. This column only factors in reads directly classified to the listed taxon and does not include reads classified to the children of this taxon. The sum of this column is 100.",
+            }
+        },
+        "data": {"Root": {"Abundance": 0.3802136069332063}},
+    }
+    file.write_text(json.dumps(data))
+
+    os.chdir(tmp_path)
+    multiqc.run(
+        file,
+        cfg=ClConfig(
+            run_modules=["custom_content"],
+            ai_summary=False,
+            development=True,
+            ai_prompt_short="Use me short!",
+            ai_prompt_full="Use me full!",
+        ),
+    )
+
+    summary_path = tmp_path / "multiqc_data" / "llms-full.txt"
+    assert summary_path.exists()
+    print(summary_path)
+    # assert that file contains the custom prompt
+    with summary_path.open() as f:
+        assert "Use me short!" in f.read()
+    html_path = tmp_path / "multiqc_report.html"
+    assert html_path.exists()
+    print(html_path)
+    with html_path.open() as f:
+        html = f.read()
+    match = re.search(r'aiPrompts = JSON\.parse\(atob\("([^"]+)"\)\);', html)
+    assert match is not None
+    assert json.loads(base64.b64decode(match.group(1))) == {
+        "short": "Use me short!",
+        "full": "Use me full!",
+    }
+
+
+def test_linegraph_datasets_merged_across_files(tmp_path):
+    """Multi-dataset data from separate files that share an id should be merged per dataset"""
+    os.chdir(tmp_path)
+
+    plot_id = "my_plot"
+    for s_name in ["sample1", "sample2"]:
+        file = tmp_path / f"{s_name}_mqc.yaml"
+        file.write_text(
+            f"""\
+id: {plot_id}
+plot_type: linegraph
+data:
+  - {s_name}: {{100: 1, 200: 2}}
+  - {s_name}: {{100: 3, 200: 4}}
+"""
+        )
+
+    report.analysis_files = [tmp_path]
+    report.search_files(["custom_content"])
+    custom_module_classes()
+
+    plot = report.plot_by_id[Anchor(f"{plot_id}-section-plot")]
+    assert isinstance(plot, LinePlot)
+    assert len(plot.datasets) == 2
+    for dataset in plot.datasets:
+        assert sorted(line.name for line in dataset.lines) == ["sample1", "sample2"]
+
+
+def test_linegraph_extra_datasets_appended_across_files(tmp_path):
+    """A file with more datasets than the files before it should add the extra datasets"""
+    os.chdir(tmp_path)
+
+    plot_id = "my_plot"
+    (tmp_path / "sample1_mqc.yaml").write_text(
+        f"""\
+id: {plot_id}
+plot_type: linegraph
+data:
+  - sample1: {{100: 1, 200: 2}}
+"""
+    )
+    (tmp_path / "sample2_mqc.yaml").write_text(
+        f"""\
+id: {plot_id}
+plot_type: linegraph
+data:
+  - sample2: {{100: 1, 200: 2}}
+  - sample2: {{100: 3, 200: 4}}
+"""
+    )
+
+    report.analysis_files = [tmp_path / "sample1_mqc.yaml", tmp_path / "sample2_mqc.yaml"]
+    report.search_files(["custom_content"])
+    custom_module_classes()
+
+    plot = report.plot_by_id[Anchor(f"{plot_id}-section-plot")]
+    assert isinstance(plot, LinePlot)
+    assert len(plot.datasets) == 2
+    assert sorted(line.name for line in plot.datasets[0].lines) == ["sample1", "sample2"]
+    assert [line.name for line in plot.datasets[1].lines] == ["sample2"]
+
+
+def test_heatmap_rows_not_merged_across_files(tmp_path):
+    """Heatmap rows are a list of lists, not datasets, so files sharing an id should not be merged"""
+    os.chdir(tmp_path)
+
+    plot_id = "my_plot"
+    rows_by_file = {"first": [[1, 2], [3, 4]], "second": [[5, 6], [7, 8]]}
+    for name, rows in rows_by_file.items():
+        (tmp_path / f"{name}_mqc.json").write_text(
+            json.dumps(
+                {
+                    "id": plot_id,
+                    "plot_type": "heatmap",
+                    "ycats": ["sample 1", "sample 2"],
+                    "xcats": ["a", "b"],
+                    "data": rows,
+                }
+            )
+        )
+
+    report.analysis_files = [tmp_path / "first_mqc.json", tmp_path / "second_mqc.json"]
+    report.search_files(["custom_content"])
+    custom_module_classes()
+
+    plot = report.plot_by_id[Anchor(f"{plot_id}-section-plot")]
+    assert isinstance(plot, HeatmapPlot)
+    assert plot.datasets[0].rows == rows_by_file["second"]

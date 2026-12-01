@@ -20,7 +20,7 @@ GOLDEN CONTRACT for its JS twin, the LIVE `renderItem` function built by
 geometry, fill color, and opacity.
 """
 
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from multiqc.plots.echarts.converter import convert_layout, zoom_option
 from multiqc.plots.seqcontent import Dataset, SeqContentConfig, SeqContentPlot, bin_rgb
@@ -86,7 +86,7 @@ RENDER_ITEM_BODY = (
 )
 
 
-def layout_option(plot: "SeqContentPlot", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "SeqContentPlot", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one seqcontent dataset, minus `series` and yAxis
     `data` (the sample list, toolbox-dependent; filled in by `axis_data`/the JS renderer).
@@ -131,7 +131,7 @@ def layout_option(plot: "SeqContentPlot", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def series(dataset: Dataset, pconfig: SeqContentConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: SeqContentConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     One `{"type": "custom"}` series, one rect per bin. This is the SSR/get_option
     (non-toolbox) path; the interactive path is `EchartsSeqContentPlot.buildSeries()`
@@ -144,7 +144,7 @@ def series(dataset: Dataset, pconfig: SeqContentConfig, is_pct: bool) -> List[Di
     here since there is no toolbox highlight state server-side (see `RENDER_ITEM_BODY`'s
     docstring above).
     """
-    data: List[List[int]] = []
+    data: list[list[int]] = []
     for row_idx, bins in enumerate(dataset.rows):
         for b in bins:
             r, g, bl = bin_rgb(b)
@@ -193,7 +193,7 @@ def series(dataset: Dataset, pconfig: SeqContentConfig, is_pct: bool) -> List[Di
     ]
 
 
-def axis_data(dataset: Dataset, pconfig: SeqContentConfig) -> List[Tuple[str, List[str]]]:
+def axis_data(dataset: Dataset, pconfig: SeqContentConfig) -> list[tuple[str, list[str]]]:
     """`[("yAxis", dataset.samples)]`; the xAxis is a value axis, no category data."""
     return [("yAxis", dataset.samples)]
 

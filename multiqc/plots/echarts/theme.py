@@ -12,11 +12,11 @@ stack like `Inter, "Helvetica Neue", Arial` produces malformed SVG that resvg re
 parse (`expected a whitespace not 'H'`). See `validation/RESULTS.md` section 4.
 """
 
-from typing import Any, Dict, List
+from typing import Any
 
 FONT_FAMILY = "DejaVu Sans"
 
-_PALETTE: List[str] = [
+_PALETTE: list[str] = [
     "#7cb5ec",
     "#434348",
     "#90ed7d",
@@ -34,7 +34,7 @@ _AXIS_COLOR = "#cccccc"
 _SPLIT_COLOR = "#eeeeee"
 
 
-def _axis_cfg() -> Dict[str, Any]:
+def _axis_cfg() -> dict[str, Any]:
     return {
         "axisLine": {"lineStyle": {"color": _AXIS_COLOR}},
         "axisTick": {"lineStyle": {"color": _AXIS_COLOR}},
@@ -43,7 +43,7 @@ def _axis_cfg() -> Dict[str, Any]:
     }
 
 
-LIGHT_THEME: Dict[str, Any] = {
+LIGHT_THEME: dict[str, Any] = {
     "color": _PALETTE,
     "backgroundColor": "#ffffff",
     "textStyle": {"fontFamily": FONT_FAMILY},

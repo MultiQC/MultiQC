@@ -20,7 +20,7 @@ conversion; line.py was the original (and still the reference) caller.
 import html
 import json
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 from multiqc.plots.layout import AxisIR, LayoutIR
 
@@ -38,7 +38,7 @@ def _clean_title_segment(segment: str) -> str:
     return _WHITESPACE_RE.sub(" ", stripped).strip()
 
 
-def _convert_title(title_text: Optional[str]) -> Dict[str, Optional[str]]:
+def _convert_title(title_text: str | None) -> dict[str, str | None]:
     """
     Convert a Plotly title string (which may contain HTML like `<br>` and `<sup>`)
     into ECharts `title.text`/`title.subtext` fields, which are plain text.
@@ -52,7 +52,7 @@ def _convert_title(title_text: Optional[str]) -> Dict[str, Optional[str]]:
     return {"text": text, "subtext": subtext or None}
 
 
-def _axis_name(axis: AxisIR) -> Optional[str]:
+def _axis_name(axis: AxisIR) -> str | None:
     return axis.title
 
 
@@ -149,7 +149,7 @@ def _tickformat_axis_formatter_body(spec: str, suffix: str) -> str:
 _AXIS_NAME_GAP = 30
 
 
-def _convert_axis(axis: AxisIR, *, scale: bool = False) -> Dict[str, Any]:
+def _convert_axis(axis: AxisIR, *, scale: bool = False) -> dict[str, Any]:
     """
     `scale=True` is how a caller asks for Plotly-style autorange on a value axis: by
     default ECharts widens a value axis to always include 0, where Plotly's line/
@@ -159,15 +159,15 @@ def _convert_axis(axis: AxisIR, *, scale: bool = False) -> Dict[str, Any]:
     Only meaningful for a numeric axis, and only when nothing already pins the minimum
     (an explicit `range`/`minallowed` on the IR is honored as-is below).
     """
-    axis_option: Dict[str, Any] = {
+    axis_option: dict[str, Any] = {
         "type": _axis_type(axis),
         "name": _axis_name(axis),
         "nameLocation": "middle",
         "nameGap": _AXIS_NAME_GAP,
     }
 
-    minval: Optional[float] = None
-    maxval: Optional[float] = None
+    minval: float | None = None
+    maxval: float | None = None
     if axis.range is not None:
         minval, maxval = axis.range[0], axis.range[1]
     else:
@@ -188,7 +188,7 @@ def _convert_axis(axis: AxisIR, *, scale: bool = False) -> Dict[str, Any]:
         # branch is the one that runs in practice; the tickformat branch exists so a
         # configured one carries through faithfully.
         suffix = str(axis.ticksuffix) if axis.ticksuffix else ""
-        axis_label: Dict[str, Any] = {}
+        axis_label: dict[str, Any] = {}
         if axis.tickformat:
             axis_label["formatter"] = {"__FN__": True, "body": _tickformat_axis_formatter_body(axis.tickformat, suffix)}
             # Marker for the interactive JS (`echarts-plotting.js` buildCurrentOption step
@@ -204,7 +204,7 @@ def _convert_axis(axis: AxisIR, *, scale: bool = False) -> Dict[str, Any]:
     return axis_option
 
 
-def _grid_inset(axis_option: Dict[str, Any]) -> int:
+def _grid_inset(axis_option: dict[str, Any]) -> int:
     """
     Px inset `convert_layout` reserves on an axis's outer grid edge (`left` for yAxis,
     `bottom` for xAxis).
@@ -227,11 +227,11 @@ def _grid_inset(axis_option: Dict[str, Any]) -> int:
 
 def convert_layout(
     layout: LayoutIR,
-    dataset_layout: Dict[str, Any],
+    dataset_layout: dict[str, Any],
     *,
     scale_x: bool = False,
     scale_y: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Merge `dataset_layout` (a per-dataset layout fragment, `BaseDataset.layout`, a plain
     dict) onto `layout` (the shared `Plot.layout_ir`, a neutral `LayoutIR`), mirroring
@@ -320,7 +320,7 @@ _DASH_MAP = {
 }
 
 
-def echarts_dash(dash: Optional[str]) -> str:
+def echarts_dash(dash: str | None) -> str:
     if dash is None:
         return "solid"
     return _DASH_MAP.get(dash, "solid")
@@ -338,11 +338,11 @@ def _field(obj: Any, name: str) -> Any:
 
 def bands_and_lines(
     pconfig: "PConfig",
-    dl: Dict[str, Any],
+    dl: dict[str, Any],
     *,
     include_x: bool = True,
     include_y: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Static markArea/markLine payload for `pconfig.x_bands`/`y_bands`/`x_lines`/`y_lines`,
     with the active dataset's `data_labels` entry (`dl`, `BaseDataset.dconfig`) overriding
@@ -383,7 +383,7 @@ def bands_and_lines(
     y_lines = dl.get("y_lines", pconfig.y_lines)
     x_lines = dl.get("x_lines", pconfig.x_lines)
 
-    mark_area_data: List[List[Dict[str, Any]]] = []
+    mark_area_data: list[list[dict[str, Any]]] = []
     if include_y:
         for band in y_bands or []:
             mark_area_data.append(
@@ -407,7 +407,7 @@ def bands_and_lines(
                 ]
             )
 
-    mark_line_data: List[Dict[str, Any]] = []
+    mark_line_data: list[dict[str, Any]] = []
     if include_y:
         for line in y_lines or []:
             mark_line_data.append(
@@ -435,7 +435,7 @@ def bands_and_lines(
                 }
             )
 
-    result: Dict[str, Any] = {}
+    result: dict[str, Any] = {}
     if mark_area_data:
         result["markArea"] = {"silent": True, "data": mark_area_data}
     if mark_line_data:
@@ -443,7 +443,7 @@ def bands_and_lines(
     return result
 
 
-def zoom_option(*, x: bool = True, y: bool = True) -> Dict[str, Any]:
+def zoom_option(*, x: bool = True, y: bool = True) -> dict[str, Any]:
     """
     Plotly-style click+drag box-zoom (POLISH.md #17). ECharts' rubber-band box-zoom lives
     behind the toolbox `dataZoom` feature; the interactive JS renderer
@@ -477,7 +477,7 @@ def zoom_option(*, x: bool = True, y: bool = True) -> Dict[str, Any]:
     # start/end when the toolbox's box-select zoom fires, even though the identical
     # setup with one axis per component (bar/box's x-only case) works correctly. Two
     # independent components is also what ECharts' own box-zoom examples use.
-    inside: List[Dict[str, Any]] = []
+    inside: list[dict[str, Any]] = []
     if x:
         inside.append({"type": "inside", "xAxisIndex": [0], "zoomOnMouseWheel": False, "moveOnMouseWheel": False})
     if y:
@@ -494,11 +494,11 @@ def zoom_option(*, x: bool = True, y: bool = True) -> Dict[str, Any]:
 
 def trailing_bands_lines_series(
     pconfig: "PConfig",
-    dl: Dict[str, Any],
+    dl: dict[str, Any],
     *,
     include_x: bool = True,
     include_y: bool = True,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """
     `bands_and_lines` wrapped as a trailing, invisible `{"type": "line"}` series (or
     `None` if the resolved bands/lines are empty): appended to `series()` in line.py/

@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from collections import Counter, defaultdict
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from multiqc import config
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
@@ -50,7 +50,7 @@ class MultiqcModule(BaseMultiqcModule):
             license_url="https://github.com/OpenGene/fastp/blob/master/LICENSE",
         )
 
-        data_by_sample = dict()
+        data_by_sample = {}
         for f in self.find_log_files("fastp", filehandles=True):
             s_name, parsed_json = self.parse_fastp_log(f)
             if not s_name:
@@ -66,14 +66,15 @@ class MultiqcModule(BaseMultiqcModule):
         log.info(f"Found {len(data_by_sample)} reports")
 
         # Find and load any fastp reports
-        self.fastp_data = dict()
-        self.fastp_duplication_plotdata = dict()
-        self.fastp_insert_size_data = dict()
-        self.fastp_all_data = dict()
-        self.fastp_qual_plotdata = dict()
-        self.fastp_gc_content_data = dict()
-        self.fastp_n_content_data = dict()
-        self.fastp_overrepresented_sequences = dict()
+        self.fastp_data = {}
+        self.fastp_duplication_plotdata = {}
+        self.fastp_insert_size_data = {}
+        self.fastp_all_data = {}
+        self.fastp_qual_plotdata = {}
+        self.fastp_gc_content_data = {}
+        self.fastp_n_content_data = {}
+        self.fastp_overrepresented_sequences = {}
+        self.fastp_overrepresented_bases = {}
         for k in [
             "read1_before_filtering",
             "read2_before_filtering",
@@ -81,10 +82,11 @@ class MultiqcModule(BaseMultiqcModule):
             "read2_after_filtering",
             "merged_and_filtered",
         ]:
-            self.fastp_qual_plotdata[k] = dict()
-            self.fastp_gc_content_data[k] = dict()
-            self.fastp_n_content_data[k] = dict()
-            self.fastp_overrepresented_sequences[k] = dict()
+            self.fastp_qual_plotdata[k] = {}
+            self.fastp_gc_content_data[k] = {}
+            self.fastp_n_content_data[k] = {}
+            self.fastp_overrepresented_sequences[k] = {}
+            self.fastp_overrepresented_bases[k] = {}
         for s_name, parsed_json in data_by_sample.items():
             self.process_parsed_data(parsed_json, s_name)
 
@@ -173,7 +175,7 @@ class MultiqcModule(BaseMultiqcModule):
             plot=self.fastp_overrepresented_sequences_plot(),
         )
 
-    def parse_fastp_log(self, f) -> Tuple[Optional[str], Dict]:
+    def parse_fastp_log(self, f) -> tuple[str | None, dict]:
         """Parse the JSON output from fastp and save the summary statistics"""
         try:
             parsed_json = json.load(f["f"])
@@ -245,7 +247,7 @@ class MultiqcModule(BaseMultiqcModule):
         self.add_data_source(f, s_name)
         return s_name, parsed_json
 
-    def process_parsed_data(self, parsed_json: Dict, s_name: str):
+    def process_parsed_data(self, parsed_json: dict, s_name: str):
         """Process the JSON extracted from logs"""
 
         self.fastp_data[s_name] = {}
@@ -363,14 +365,15 @@ class MultiqcModule(BaseMultiqcModule):
         # Insert size plot data
         try:
             # First count the total read count in the insert size analysis
-            total_reads = 0
+            classified_reads = 0
             max_i = 0
             for i, v in enumerate(parsed_json["insert_size"]["histogram"]):
-                total_reads += v
+                classified_reads += v
                 if float(v) > 0:
                     max_i = i
-            if total_reads == 0:
+            if classified_reads == 0:
                 raise KeyError
+            total_reads = classified_reads + parsed_json["insert_size"]["unknown"]
             # Calculate percentages
             for i, v in enumerate(parsed_json["insert_size"]["histogram"]):
                 if i <= max_i:
@@ -378,6 +381,9 @@ class MultiqcModule(BaseMultiqcModule):
         except KeyError:
             log.debug(f"No insert size plot data: {s_name}")
 
+        m = re.search(r"(?:^|\s)(?:-P|--overrepresentation_sampling)(?:\s+|=)(\d+)", parsed_json["command"])
+        ora_sampling = int(m.group(1)) if m else 20
+        log.debug(f"{s_name}: overrepresentation sampling 1 in {ora_sampling} reads{'' if m else ' (default)'}")
         for k in [
             "read1_before_filtering",
             "read2_before_filtering",
@@ -401,9 +407,14 @@ class MultiqcModule(BaseMultiqcModule):
             except KeyError:
                 log.debug(f"Content curve data {k} not found: {s_name}")
 
-            # Overrepresented sequences
+            # Overrepresented sequences. fastp counts them in 1 of every N reads (-P, default 20).
             try:
-                self.fastp_overrepresented_sequences[k][s_name] = parsed_json[k]["overrepresented_sequences"]
+                seqs = parsed_json[k]["overrepresented_sequences"]
+                total_bases = parsed_json[k]["total_bases"]
+                self.fastp_overrepresented_sequences[k][s_name] = {
+                    seq: count * ora_sampling for seq, count in seqs.items()
+                }
+                self.fastp_overrepresented_bases[k][s_name] = total_bases
             except KeyError:
                 log.debug(f"Overrepresented sequences data {k} not found: {s_name}")
 
@@ -445,12 +456,39 @@ class MultiqcModule(BaseMultiqcModule):
                     "suffix": "%",
                     "hidden": True,
                 },
+                "before_filtering_total_bases": {
+                    "title": f"{config.base_count_prefix} Bases Before Filtering",
+                    "description": f"Total bases before filtering ({config.base_count_desc})",
+                    "scale": "Purples",
+                    "shared_key": "base_count",
+                    "hidden": True,
+                },
+                "after_filtering_total_bases": {
+                    "title": f"{config.base_count_prefix} Bases After Filtering",
+                    "description": f"Total bases after filtering ({config.base_count_desc})",
+                    "scale": "Oranges",
+                    "shared_key": "base_count",
+                    "hidden": True,
+                },
+                "before_filtering_q30_bases": {
+                    "title": f"{config.base_count_prefix} Q30 bases (before filtering)",
+                    "description": f"Bases > Q30 before filtering ({config.base_count_desc})",
+                    "scale": "YlGn",
+                    "shared_key": "base_count",
+                    "hidden": True,
+                },
                 "after_filtering_q30_bases": {
                     "title": f"{config.base_count_prefix} Q30 bases",
                     "description": f"Bases > Q30 after filtering ({config.base_count_desc})",
                     "scale": "GnBu",
                     "shared_key": "base_count",
                     "hidden": True,
+                },
+                "before_filtering_total_reads": {
+                    "title": "Reads Before Filtering",
+                    "description": f"Total reads before filtering ({config.read_count_desc})",
+                    "scale": "Purples",
+                    "shared_key": "read_count",
                 },
                 "filtering_result_passed_filter_reads": {
                     "title": "Reads After Filtering",
@@ -575,16 +613,18 @@ class MultiqcModule(BaseMultiqcModule):
     def fastp_overrepresented_sequences_plot(self):
         cnt_by_sample = defaultdict(Counter)
         cnt_by_seq = Counter()
-        pct_by_seq = Counter()
+        bases_by_seq = Counter()
         samples_by_seq = defaultdict(set)
 
         for read_name, by_sample in self.fastp_overrepresented_sequences.items():
             for s_name, by_seq in by_sample.items():
                 for seq, count in by_seq.items():
-                    cnt_by_seq[seq] += count
-                    pct_by_seq[seq] += count / self.fastp_data[s_name]["before_filtering_total_reads"]
                     cnt_by_sample[read_name][s_name] += count
-                    samples_by_seq[seq].add(s_name)
+                    # After-filtering reads are a subset of the before-filtering ones
+                    if read_name.endswith("_before_filtering"):
+                        cnt_by_seq[seq] += count
+                        bases_by_seq[seq] += self.fastp_overrepresented_bases[read_name][s_name]
+                        samples_by_seq[seq].add(s_name)
 
         data_labels, cnt_by_sample_pdata = self.filter_pconfig_pdata_subplots(
             cnt_by_sample, "Overrepresented Sequences"
@@ -592,7 +632,10 @@ class MultiqcModule(BaseMultiqcModule):
         self.add_section(
             name="Overrepresented sequences by sample",
             anchor="fastp_overrepresented_sequences",
-            description="The total amount of overrepresented sequences found in each library.",
+            description="""
+            Estimated occurrences of overrepresented sequences in each library.
+            fastp counts them in 1 of every N reads (`-P`, default 20), so MultiQC multiplies its counts by N.
+            """,
             plot=bargraph.plot(
                 [
                     {sn: {"overrepresented_sequences": cnt} for sn, cnt in cnt_by_sample.items()}
@@ -605,7 +648,7 @@ class MultiqcModule(BaseMultiqcModule):
                     "id": "fastp_overrepresented_sequences_plot",
                     "title": "Fastp: Overrepresented sequences",
                     "cpswitch": False,
-                    "ylab": "Number of overrepresented sequences",
+                    "ylab": "Estimated occurrences",
                     "data_labels": data_labels,
                     "tt_decimals": 0,
                 },
@@ -615,10 +658,10 @@ class MultiqcModule(BaseMultiqcModule):
         # Top overrepresented sequences across all samples
         top_n = getattr(config, "fastp_config", {}).get("top_overrepresented_sequences", 20)
         top_seqs = cnt_by_seq.most_common(top_n)
-        table_data: Dict[str, Dict[str, Any]] = {
+        table_data: dict[str, dict[str, Any]] = {
             seq: {
                 "sequence": seq,
-                "total_percent": pct_by_seq[seq],
+                "total_percent": 100 * cnt_by_seq[seq] * len(seq) / bases_by_seq[seq],
                 "total_count": cnt_by_seq[seq],
                 "samples": len(samples_by_seq[seq]),
             }
@@ -630,7 +673,8 @@ class MultiqcModule(BaseMultiqcModule):
             anchor="fastp_top_overrepresented_sequences",
             description=f"""
             Top overrepresented sequences across all samples. The table shows {top_n}
-            most overrepresented sequences across all samples, ranked by the number of occurrences across all samples.
+            most overrepresented sequences across all samples, ranked by the estimated number of occurrences
+            before filtering, summed across all samples.
             """,
             plot=table.plot(
                 table_data,
@@ -644,14 +688,14 @@ class MultiqcModule(BaseMultiqcModule):
                     },
                     ColumnKey("total_count"): {
                         "title": "Occurrences",
-                        "description": "Total number of occurrences of the sequence (among the samples where the sequence is overrepresented)",
+                        "description": "Estimated occurrences of the sequence before filtering (among the samples where the sequence is overrepresented)",
                         "scale": "Blues",
                         "min": 0,
                         "format": "{:,d}",
                     },
                     ColumnKey("total_percent"): {
-                        "title": "% of all reads",
-                        "description": "Total number of occurrences as the percentage of all reads (among samples where the sequence is overrepresented)",
+                        "title": "% of bases",
+                        "description": "Bases in the sequence's occurrences as a percentage of all bases before filtering (among the read files where the sequence is overrepresented). Matches the percentage in the fastp HTML report.",
                         "scale": "Blues",
                         "min": 0,
                         "max": 100,

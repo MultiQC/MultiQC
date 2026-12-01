@@ -14,7 +14,7 @@ ECharts backend (`multiqc/plots/echarts/`) reads it directly. Bands/lines stay o
 `pconfig` (both backends read them from there), so they are not part of the IR.
 """
 
-from typing import Any, Dict, Literal, Optional, Tuple
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -24,35 +24,35 @@ AxisType = Literal["linear", "log", "category"]
 class AxisIR(BaseModel):
     """One axis, in neutral terms. Empty `title`/`range` means "unset" (backend default)."""
 
-    title: Optional[str] = None
+    title: str | None = None
     type: AxisType = "linear"
     # Explicit [min, max]. Either bound may be None to leave that end auto-ranged.
-    range: Optional[Tuple[Optional[float], Optional[float]]] = None
+    range: tuple[float | None, float | None] | None = None
     # Plotly-style soft autorange bounds (`autorangeoptions.minallowed/maxallowed`):
     # the data is fitted but never shrinks past these. Distinct from `range`, which
     # pins the view exactly.
-    minallowed: Optional[float] = None
-    maxallowed: Optional[float] = None
+    minallowed: float | None = None
+    maxallowed: float | None = None
     ticksuffix: str = ""
     # d3-format tick-label spec (Plotly `tickformat`, e.g. ",.0f"). Converted to an ECharts
     # axisLabel formatter by `converter._convert_axis`. No module sets one today, so this is
     # usually None; it exists so a configured tickformat carries through to the ECharts axis.
-    tickformat: Optional[str] = None
+    tickformat: str | None = None
 
 
 class LayoutIR(BaseModel):
     """The neutral layout for one plot (shared across its datasets)."""
 
-    title: Optional[str] = None  # may hold HTML like <br>/<sup>; split downstream by each backend
-    height: Optional[int] = None
-    width: Optional[int] = None
+    title: str | None = None  # may hold HTML like <br>/<sup>; split downstream by each backend
+    height: int | None = None
+    width: int | None = None
     showlegend: bool = False
-    barmode: Optional[str] = None  # "stack" | "group" | "relative" | "overlay"
+    barmode: str | None = None  # "stack" | "group" | "relative" | "overlay"
     xaxis: AxisIR = AxisIR()
     yaxis: AxisIR = AxisIR()
 
     @classmethod
-    def from_dataset_layout(cls, d: Dict[str, Any]) -> "LayoutIR":
+    def from_dataset_layout(cls, d: dict[str, Any]) -> "LayoutIR":
         """
         Read the neutral slice out of a per-dataset layout fragment (`BaseDataset.layout`,
         a plain plotly-json-shaped dict). Pure dict access, no Plotly import, so both
@@ -61,7 +61,7 @@ class LayoutIR(BaseModel):
         do not clobber the base). Plotly-only keys in the fragment (hoverformat, rangemode,
         autorangeoptions.clipmin/clipmax, shapes) are ignored: they are not part of the IR.
         """
-        top: Dict[str, Any] = {}
+        top: dict[str, Any] = {}
         for key in ("height", "width", "showlegend", "barmode"):
             if key in d:
                 top[key] = d[key]
@@ -86,9 +86,9 @@ class LayoutIR(BaseModel):
         return LayoutIR(**merged)
 
 
-def _axis_ir_from_dict(d: Dict[str, Any]) -> Optional[AxisIR]:
+def _axis_ir_from_dict(d: dict[str, Any]) -> AxisIR | None:
     """Neutral slice of one plotly-json axis dict, or None if it carries nothing neutral."""
-    kwargs: Dict[str, Any] = {}
+    kwargs: dict[str, Any] = {}
     if isinstance(d.get("title"), dict) and d["title"].get("text"):
         kwargs["title"] = d["title"]["text"]
     if d.get("type") in ("linear", "log", "category"):
@@ -111,7 +111,7 @@ def _axis_ir_from_dict(d: Dict[str, Any]) -> Optional[AxisIR]:
     return AxisIR(**kwargs)
 
 
-def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> None:
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> None:
     """Recursively merge `override` into `base` in place (override wins on leaves)."""
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):

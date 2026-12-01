@@ -20,8 +20,9 @@ own even-spacing interpolation reproduce Plotly's uneven one to within the resam
 resolution.
 """
 
+import itertools
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from multiqc.plots.echarts.converter import convert_layout
 from multiqc.plots.heatmap import Dataset, HeatmapConfig, HeatmapPlot
@@ -36,7 +37,7 @@ _RESAMPLE_STEPS = 257
 
 _HEX_RE = re.compile(r"^#([0-9a-fA-F]{3,8})$")
 _RGB_RE = re.compile(r"^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$", re.IGNORECASE)
-RGBA = Tuple[float, float, float, float]
+RGBA = tuple[float, float, float, float]
 
 
 def _parse_color(color: str) -> RGBA:
@@ -83,13 +84,13 @@ def _interp(c0: RGBA, c1: RGBA, frac: float) -> RGBA:
     )
 
 
-def _color_at(stops: List[Tuple[float, RGBA]], t: float) -> RGBA:
+def _color_at(stops: list[tuple[float, RGBA]], t: float) -> RGBA:
     """Piecewise-linear interpolation at `t`, matching Plotly's own colorscale lookup."""
     if t <= stops[0][0]:
         return stops[0][1]
     if t >= stops[-1][0]:
         return stops[-1][1]
-    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+    for (p0, c0), (p1, c1) in itertools.pairwise(stops):
         if t > p1:
             continue
         if p1 == p0:
@@ -101,7 +102,7 @@ def _color_at(stops: List[Tuple[float, RGBA]], t: float) -> RGBA:
     return stops[-1][1]  # pragma: no cover (unreachable: covered by the bounds checks above)
 
 
-def _active_rows_and_cats(dataset: Dataset, cluster_active: bool) -> Tuple[List[List[Any]], List[str], List[str]]:
+def _active_rows_and_cats(dataset: Dataset, cluster_active: bool) -> tuple[list[list[Any]], list[str], list[str]]:
     """
     Resolve the clustered vs. unclustered rows/xcats/ycats for the current cluster-switch
     state, mirroring `EchartsHeatmapPlot.prepData`'s clustered-variant selection (minus the
@@ -118,7 +119,7 @@ def _active_rows_and_cats(dataset: Dataset, cluster_active: bool) -> Tuple[List[
     return rows, xcats, ycats
 
 
-def _colorscale_colors(dataset: Dataset) -> List[str]:
+def _colorscale_colors(dataset: Dataset) -> list[str]:
     """
     Resample `dataset.trace_params["colorscale"]` (Plotly's `[(stop_position, color), ...]`,
     positions in 0..1) into `_RESAMPLE_STEPS` evenly spaced colours, so ECharts'
@@ -144,7 +145,7 @@ def _colorscale_colors(dataset: Dataset) -> List[str]:
     return [_format_rgba(_color_at(stops, lo + span * i / (_RESAMPLE_STEPS - 1))) for i in range(_RESAMPLE_STEPS)]
 
 
-def layout_option(plot: "HeatmapPlot", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "HeatmapPlot", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one heatmap dataset, minus `series` and axis `data`
     arrays (both x and y categories are potentially sample names, toolbox-dependent; the
@@ -217,7 +218,7 @@ def layout_option(plot: "HeatmapPlot", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def series(dataset: Dataset, pconfig: HeatmapConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: HeatmapConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     One `{"type": "heatmap"}` series with `data: [[xi, yi, val], ...]`. This is the
     SSR/get_option (non-toolbox) path; the interactive path is
@@ -234,7 +235,7 @@ def series(dataset: Dataset, pconfig: HeatmapConfig, is_pct: bool) -> List[Dict[
     show_labels = "texttemplate" in dataset.trace_params
     decimals = pconfig.tt_decimals
 
-    data: List[Any] = []
+    data: list[Any] = []
     for yi, row in enumerate(rows):
         for xi in range(len(xcats)):
             val = row[xi] if xi < len(row) else None
@@ -253,7 +254,7 @@ def series(dataset: Dataset, pconfig: HeatmapConfig, is_pct: bool) -> List[Dict[
     return [{"type": "heatmap", "data": data}]
 
 
-def axis_data(dataset: Dataset, pconfig: HeatmapConfig) -> List[Tuple[str, List[str]]]:
+def axis_data(dataset: Dataset, pconfig: HeatmapConfig) -> list[tuple[str, list[str]]]:
     """`[("xAxis", xcats), ("yAxis", ycats)]` for the current cluster-switch state."""
     _, xcats, ycats = _active_rows_and_cats(dataset, pconfig.cluster_switch_clustered_active)
     return [("xAxis", xcats), ("yAxis", ycats)]

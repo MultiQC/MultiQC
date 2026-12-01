@@ -17,7 +17,7 @@ import json
 import logging
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 from multiqc import config
 from multiqc.core import tmp_dir
@@ -78,7 +78,7 @@ function render(optionJson, w, h) {
 }
 """
 
-_racer_instance: Optional[Any] = None
+_racer_instance: Any | None = None
 
 _PDF_INSTALL_MSG = "PDF export requires the pdf extra: pip install 'multiqc[pdf]'"
 
@@ -117,7 +117,7 @@ def _racer() -> Any:
     return ctx
 
 
-def render_svg(option: Dict[str, Any], width: int, height: int) -> str:
+def render_svg(option: dict[str, Any], width: int, height: int) -> str:
     """
     Render one ECharts option to an SVG string via the in-process SSR bundle.
 
@@ -197,13 +197,13 @@ def _dataset_height(plot: "Plot[Any, Any]", dataset: Any) -> int:
     return int(merged.height)
 
 
-def _write_export_formats(svg: str, file_name: str) -> Optional[bytes]:
+def _write_export_formats(svg: str, file_name: str) -> bytes | None:
     """
     When `config.export_plots`, write every format in `config.export_plot_formats` under
     `tmp_dir.plots_tmp_dir()`. Returns the rendered PNG bytes if a PNG was produced (so
     callers embedding a PNG in the HTML can reuse it instead of re-rendering).
     """
-    png_bytes: Optional[bytes] = None
+    png_bytes: bytes | None = None
     for file_ext in config.export_plot_formats:
         if file_ext == "pdf":
             content: bytes = _svg_to_pdf(svg)
@@ -231,7 +231,7 @@ def _render_variant(
     file_name: str,
     width: int,
     embed_in_html: bool,
-    plots_dir_name: Optional[str],
+    plots_dir_name: str | None,
 ) -> str:
     from multiqc.plots import echarts as echarts_pkg  # lazy: avoids a circular import
 
@@ -240,7 +240,7 @@ def _render_variant(
     option = echarts_pkg.get_option(plot, ds_idx, is_log=is_log, is_pct=is_pct)
     svg = render_svg(option, width, height)
 
-    png_bytes: Optional[bytes] = None
+    png_bytes: bytes | None = None
     if config.export_plots:
         png_bytes = _write_export_formats(svg, file_name)
 
@@ -270,7 +270,7 @@ def _render_variant(
     )
 
 
-def flat_plot_html(plot: "Plot[Any, Any]", embed_in_html: bool, plots_dir_name: Optional[str]) -> str:
+def flat_plot_html(plot: "Plot[Any, Any]", embed_in_html: bool, plots_dir_name: str | None) -> str:
     """
     Mirrors the `figures_to_export` loop of `Plot.flat_plot`: per dataset, the same
     `-cnt` / `-pct` / `-log` / `-pct-log` variants, with identical div ids and active-flag
@@ -286,24 +286,34 @@ def flat_plot_html(plot: "Plot[Any, Any]", embed_in_html: bool, plots_dir_name: 
     width = 600 if config.simple_output else 1100
 
     # (ds_idx, is_pct, is_log, active, file_name), same variant logic as Plot.flat_plot.
-    variants: List[Any] = []
+    variants: list[Any] = []
     for ds_idx, dataset in enumerate(plot.datasets):
         variants.append(
             (
                 ds_idx,
                 False,
                 False,
-                ds_idx == 0 and not plot.p_active and not plot.l_active,
+                ds_idx == plot.active_dataset_idx and not plot.p_active and not plot.l_active,
                 dataset.uid if not plot.add_log_tab and not plot.add_pct_tab else f"{dataset.uid}-cnt",
             )
         )
         if plot.add_pct_tab:
-            variants.append((ds_idx, True, False, ds_idx == 0 and plot.p_active, f"{dataset.uid}-pct"))
+            variants.append(
+                (ds_idx, True, False, ds_idx == plot.active_dataset_idx and plot.p_active, f"{dataset.uid}-pct")
+            )
         if plot.add_log_tab:
-            variants.append((ds_idx, False, True, ds_idx == 0 and plot.l_active, f"{dataset.uid}-log"))
+            variants.append(
+                (ds_idx, False, True, ds_idx == plot.active_dataset_idx and plot.l_active, f"{dataset.uid}-log")
+            )
         if plot.add_pct_tab and plot.add_log_tab:
             variants.append(
-                (ds_idx, True, True, ds_idx == 0 and plot.p_active and plot.l_active, f"{dataset.uid}-pct-log")
+                (
+                    ds_idx,
+                    True,
+                    True,
+                    ds_idx == plot.active_dataset_idx and plot.p_active and plot.l_active,
+                    f"{dataset.uid}-pct-log",
+                )
             )
 
     return "".join(
@@ -356,8 +366,10 @@ def interactive_html(plot: "Plot[Any, Any]", ds_idx: int) -> str:
             _FN_WALKER_JS,
             f"var __mqcOption = JSON.parse({json.dumps(dump_json(option))});",
             "__mqcApplySentinels(__mqcOption);",
-            f'echarts.init(document.getElementById("{div_id}"), "multiqc-light", '
-            f"{{width: {width}, height: {height}}}).setOption(__mqcOption);",
+            (
+                f'echarts.init(document.getElementById("{div_id}"), "multiqc-light", '
+                f"{{width: {width}, height: {height}}}).setOption(__mqcOption);"
+            ),
             "</script>",
         ]
     )

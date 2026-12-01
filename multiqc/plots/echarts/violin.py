@@ -79,7 +79,8 @@ the comment at `static_export._FN_WALKER_JS`).
 
 import json
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 from multiqc.plots.echarts.box import _quantile
 from multiqc.plots.echarts.converter import _clean_title_segment, _si_axis_formatter_body, convert_layout
@@ -155,7 +156,7 @@ BOTTOM_PX = 10.0  # breathing room below the last row's x-axis tick labels
 ROW_GRID_FRACTION = 0.86
 
 
-def _row_geometry(row_idx: int, n: int) -> Tuple[str, str]:
+def _row_geometry(row_idx: int, n: int) -> tuple[str, str]:
     """`(top, height)` as ECharts percentage strings for grid row `row_idx` of `n`."""
     total = ROW_PX * n + EXTRA_PX + BOTTOM_PX
     top_pct = EXTRA_PX / total * 100
@@ -198,7 +199,7 @@ def _rgba(rgb: str, alpha: float) -> str:
 #   values = [1.0, 2.0, 3.0, 4.0, 5.0]
 #   xs     = [1.0, 3.0, 5.0]
 #   kde(values, xs) == [0.15916497933387785, 0.1802710624663249, 0.15916497933387785]
-def kde(values: Sequence[float], xs: Sequence[float]) -> List[float]:
+def kde(values: Sequence[float], xs: Sequence[float]) -> list[float]:
     """
     Epanechnikov-kernel density estimate with Silverman's rule-of-thumb bandwidth.
 
@@ -225,7 +226,7 @@ def kde(values: Sequence[float], xs: Sequence[float]) -> List[float]:
     return out
 
 
-def _visible_metrics(dataset: Dataset) -> List[ColumnAnchor]:
+def _visible_metrics(dataset: Dataset) -> list[ColumnAnchor]:
     """
     Metrics to actually draw a row for: not hidden (a hidden table column stays hidden in
     the violin too, mirroring `Dataset.create_figure`'s `metrics = [m for m in self.metrics
@@ -243,11 +244,11 @@ def _visible_metrics(dataset: Dataset) -> List[ColumnAnchor]:
     return result
 
 
-def _numeric_values(dataset: Dataset, metric: ColumnAnchor) -> List[float]:
+def _numeric_values(dataset: Dataset, metric: ColumnAnchor) -> list[float]:
     return [float(v) for v in dataset.violin_value_by_sample_by_metric[metric].values() if isinstance(v, (int, float))]
 
 
-def _metric_range(header: ViolinColumn, values: List[float]) -> Tuple[float, float]:
+def _metric_range(header: ViolinColumn, values: list[float]) -> tuple[float, float]:
     """
     Per-metric row's real x-axis range. Prefers the column's own configured axis range
     (`header.xaxis.range`, the exact `[dmin, dmax]` Plotly's per-row x-axis uses, see
@@ -288,7 +289,7 @@ def _metric_title(header: ViolinColumn) -> str:
     return _clean_title_segment(title)
 
 
-def _violin_polygon(values: List[float], lo: float, hi: float) -> List[List[float]]:
+def _violin_polygon(values: list[float], lo: float, hi: float) -> list[list[float]]:
     """
     The KDE polygon for one row, in REAL x-space (each row draws on its own real-valued
     x-axis, POLISH.md #6) and a small y-space symmetric around 0 (the violin's density
@@ -315,14 +316,14 @@ def _violin_polygon(values: List[float], lo: float, hi: float) -> List[List[floa
     return top + bottom
 
 
-def violin_polygons(dataset: Dataset) -> Dict[str, Dict[str, Any]]:
+def violin_polygons(dataset: Dataset) -> dict[str, dict[str, Any]]:
     """
     `{metric: {"poly": [[x, y], ...], "range": [lo, hi]}}`, computed from ALL samples in
     the dataset (not toolbox-filtered): the VIOLIN EXCEPTION described in the module
     docstring. `range` is the `[lo, hi]` real-value domain used for that metric's x-axis
     (the same pair `_violin_polygon` used to build `poly`'s real x coordinates).
     """
-    result: Dict[str, Dict[str, Any]] = {}
+    result: dict[str, dict[str, Any]] = {}
     for metric in _visible_metrics(dataset):
         header = dataset.header_by_metric[metric]
         values = _numeric_values(dataset, metric)
@@ -332,7 +333,7 @@ def violin_polygons(dataset: Dataset) -> Dict[str, Dict[str, Any]]:
     return result
 
 
-def _row_quartiles(values: List[float]) -> Tuple[float, float, float]:
+def _row_quartiles(values: list[float]) -> tuple[float, float, float]:
     """
     Q1/median/Q3 for one metric row's raw values, via the same linear-interpolation
     quantile method `multiqc/plots/echarts/box.py` uses for box plots (reused directly,
@@ -343,7 +344,7 @@ def _row_quartiles(values: List[float]) -> Tuple[float, float, float]:
     return _quantile(sorted_values, 0.25), _quantile(sorted_values, 0.5), _quantile(sorted_values, 0.75)
 
 
-def _violin_colors(header: ViolinColumn) -> Tuple[str, str]:
+def _violin_colors(header: ViolinColumn) -> tuple[str, str]:
     """`[fill, stroke]` for one metric row's violin: `fill` is the violin body's own
     semi-transparent color (`FILL_ALPHA`), used for the body AND the inner Q1-Q3 box
     (Plotly's own violin draws its box with the exact same `fillcolor` as the body, see
@@ -366,14 +367,14 @@ def _violin_colors(header: ViolinColumn) -> Tuple[str, str]:
 
 
 def _violin_render_series(
-    poly: List[List[float]],
+    poly: list[list[float]],
     q1: float,
     median: float,
     q3: float,
     row_idx: int,
     fill: str,
     stroke: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     One `custom` series per row whose `renderItem` draws the KDE polygon computed in
     Python, plus an inner Q1-Q3 box and median line (POLISH.md #10b), matching Plotly's
@@ -433,7 +434,7 @@ def _scatter_base_color(dataset: Dataset) -> str:
     return _SCATTER_COLOR_PLAIN
 
 
-def _scatter_series_for_metric(dataset: Dataset, metric: ColumnAnchor, row_idx: int, base_color: str) -> Dict[str, Any]:
+def _scatter_series_for_metric(dataset: Dataset, metric: ColumnAnchor, row_idx: int, base_color: str) -> dict[str, Any]:
     """
     ONE beeswarm `scatter` series for this metric (not one shared series across all
     metrics, unlike the reference script): `jitter`/`jitterOverlap` gives ECharts 6's
@@ -450,7 +451,7 @@ def _scatter_series_for_metric(dataset: Dataset, metric: ColumnAnchor, row_idx: 
     it.
     """
     header = dataset.header_by_metric[metric]
-    data: List[Dict[str, Any]] = []
+    data: list[dict[str, Any]] = []
     if header.show_points:
         if header.show_only_outliers:
             values_by_sample = dataset.scatter_value_by_sample_by_metric.get(metric, {})
@@ -509,7 +510,7 @@ _TITLE_TEXT_COLOR = "#333333"
 _AXIS_LABEL_COLOR = "rgba(80,80,80,1)"
 
 
-def _grid_left(titles: List[str]) -> int:
+def _grid_left(titles: list[str]) -> int:
     """
     Shared left inset (px) for every row's grid, reserved for the row title text (drawn
     by `_title_option`, not the yAxis any more, see the module docstring's point 1),
@@ -527,7 +528,7 @@ def _grid_left(titles: List[str]) -> int:
 
 def _row_axes(
     row_idx: int, n: int, header: ViolinColumn, lo: float, hi: float, grid_left: int
-) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """
     `(grid, xAxis, yAxis)` for one metric row: a real-valued, SI-formatted x-axis
     (POLISH.md #6) and a fully hidden value y-axis (just a `[-0.5, 0.5]` coordinate range
@@ -590,7 +591,7 @@ def _row_axes(
     return grid, x_axis, y_axis
 
 
-def _title_option(row_idx: int, n: int, title: str, grid_left: int) -> Dict[str, Any]:
+def _title_option(row_idx: int, n: int, title: str, grid_left: int) -> dict[str, Any]:
     """
     One entry in ECharts' native `title` component array (`option["title"]`) drawing the
     row's metric TITLE, fixed at `grid_left - _TITLE_GUTTER_PAD` px from the container's
@@ -622,7 +623,7 @@ def _title_option(row_idx: int, n: int, title: str, grid_left: int) -> Dict[str,
     }
 
 
-def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one violin dataset, minus the KDE/title/scatter
     `series` (built by `series()` below for the SSR/get_option path). `grid`/
@@ -639,9 +640,9 @@ def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
     titles = [_metric_title(dataset.header_by_metric[m]) for m in metrics]
     grid_left = _grid_left(titles)
 
-    grids: List[Dict[str, Any]] = []
-    x_axes: List[Dict[str, Any]] = []
-    y_axes: List[Dict[str, Any]] = []
+    grids: list[dict[str, Any]] = []
+    x_axes: list[dict[str, Any]] = []
+    y_axes: list[dict[str, Any]] = []
     for row_idx, metric in enumerate(metrics):
         header = dataset.header_by_metric[metric]
         values = _numeric_values(dataset, metric)
@@ -706,7 +707,7 @@ def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def series(dataset: Dataset, pconfig: TableConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: TableConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     `n_metric` violin (KDE polygon + inner box + median) `custom` series, then `n_metric`
     beeswarm `scatter` series (one per metric; see `_scatter_series_for_metric`), each
@@ -743,7 +744,7 @@ def series(dataset: Dataset, pconfig: TableConfig, is_pct: bool) -> List[Dict[st
     return violin_series + scatter_series
 
 
-def axis_data(dataset: Dataset, pconfig: TableConfig) -> Optional[List[Tuple[str, List[str]]]]:
+def axis_data(dataset: Dataset, pconfig: TableConfig) -> list[tuple[str, list[str]]] | None:
     """
     Always `None`: every row's x/y axis is `type: "value"` (a real-valued x-axis, a
     fully hidden y-axis), so there is no category `data` array for the toolbox to fill in.

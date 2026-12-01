@@ -2,8 +2,8 @@ import logging
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 
-from .err_spl import parse_glimpse_err_spl
 from .err_grp import parse_glimpse_err_grp
+from .err_spl import parse_glimpse_err_spl
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ class MultiqcModule(BaseMultiqcModule):
             extra="""
             The program `GLIMPSE2` is based on the GLIMPSE model and designed for reference panels containing
             hundreds of thousands of reference samples, with a special focus on rare variants.
-        
+
             The concordance rates values are displayed in a scatter plot, with the option to switch between
             the different concordance metrics.
             """,

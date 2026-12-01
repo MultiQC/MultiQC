@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import date, datetime
+from html import escape
 
 import yaml
 
@@ -33,7 +34,7 @@ class MultiqcModule(BaseMultiqcModule):
             license_url="https://github.com/FelixKrueger/SNPsplit/blob/master/LICENSE",
         )
 
-        self.snpsplit_data = dict()
+        self.snpsplit_data = {}
 
         # Parse log files generated with newer versions of SNPsplit (YAML)
         for f in self.find_log_files("snpsplit/new", filehandles=True):
@@ -88,7 +89,7 @@ class MultiqcModule(BaseMultiqcModule):
 
     def parse_old_snpsplit_log(self, f):
         input_fn = None
-        d = dict()
+        d = {}
 
         for line in f["f"].splitlines():
             # Parse the sample name
@@ -160,7 +161,8 @@ class MultiqcModule(BaseMultiqcModule):
                 "title": "SNP annotation",
                 "description": "Annotation file used for differentiating genomes",
                 "scale": False,
-                "modify": lambda x: f"<code>{x}</code>",
+                # Annotation filename is parsed from the report, so escape it
+                "format": lambda x: f"<code>{escape(str(x))}</code>",
                 "hidden": True,
             },
             "tagging_percent_N_was_known_SNP": {

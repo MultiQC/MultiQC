@@ -6,7 +6,7 @@ category values on the value axis (x). See `templates/default/src/js/plots/bar.j
 for the Plotly-JS equivalent this mirrors.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from multiqc.plots.bargraph import BarPlotConfig, Dataset
 from multiqc.plots.echarts.converter import bands_and_lines, convert_layout, trailing_bands_lines_series, zoom_option
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from multiqc.plots.plot import Plot
 
 
-def _group_axis_labels(dataset: Dataset) -> List[str]:
+def _group_axis_labels(dataset: Dataset) -> list[str]:
     """
     Unique `dataset.group_labels` values, in order of first appearance. `group_labels`
     (from `pconfig.sample_groups`, see `bargraph.py::_reorder_by_groups`) is one entry
@@ -24,13 +24,13 @@ def _group_axis_labels(dataset: Dataset) -> List[str]:
     yAxis categories for grouped bars, one per group instead of one per row.
     """
     assert dataset.group_labels is not None
-    seen: Dict[str, None] = {}
+    seen: dict[str, None] = {}
     for label in dataset.group_labels:
         seen.setdefault(label, None)
     return list(seen.keys())
 
 
-def _grouped_series(dataset: Dataset, is_pct: bool) -> List[Dict[str, Any]]:
+def _grouped_series(dataset: Dataset, is_pct: bool) -> list[dict[str, Any]]:
     """
     Grouped ("sample groups" / multicategory) bars. Plotly has a native multicategory
     axis and groups bars via a shared `offsetgroup` per sample (see the default
@@ -50,16 +50,16 @@ def _grouped_series(dataset: Dataset, is_pct: bool) -> List[Dict[str, Any]]:
     group_axis = _group_axis_labels(dataset)
     group_index = {g: i for i, g in enumerate(group_axis)}
 
-    rows_by_sample: Dict[str, List[int]] = {}
+    rows_by_sample: dict[str, list[int]] = {}
     for row_idx, sample_name in enumerate(samples):
         rows_by_sample.setdefault(sample_name, []).append(row_idx)
 
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for sample_name, row_indices in rows_by_sample.items():
         stack_id = offset_groups.get(sample_name, sample_name)
         for cat in dataset.cats:
             values = cat.data_pct if is_pct else cat.data
-            data: List[Optional[float]] = [None] * len(group_axis)
+            data: list[float | None] = [None] * len(group_axis)
             for row_idx in row_indices:
                 data[group_index[group_labels[row_idx]]] = values[row_idx]
             result.append(
@@ -75,7 +75,7 @@ def _grouped_series(dataset: Dataset, is_pct: bool) -> List[Dict[str, Any]]:
     return result
 
 
-def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
+def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> dict[str, Any]:
     """
     Full ECharts option skeleton for one bar-plot dataset, minus `series` and axis
     `data` arrays (samples are toolbox-dependent; the JS renderer fills `yAxis.data`).
@@ -111,7 +111,7 @@ def layout_option(plot: "Plot[Any, Any]", dataset: Dataset) -> Dict[str, Any]:
     return option
 
 
-def series(dataset: Dataset, pconfig: BarPlotConfig, is_pct: bool) -> List[Dict[str, Any]]:
+def series(dataset: Dataset, pconfig: BarPlotConfig, is_pct: bool) -> list[dict[str, Any]]:
     """
     One `{"type": "bar"}` series per category, or (grouped bars) per sample x category,
     plus (if configured) a trailing silent series carrying the static bands/lines
@@ -131,7 +131,7 @@ def series(dataset: Dataset, pconfig: BarPlotConfig, is_pct: bool) -> List[Dict[
         result = []
         for cat in dataset.cats:
             data = cat.data_pct if is_pct else cat.data
-            s: Dict[str, Any] = {
+            s: dict[str, Any] = {
                 "type": "bar",
                 "name": cat.name,
                 "data": list(data),
@@ -151,7 +151,7 @@ def series(dataset: Dataset, pconfig: BarPlotConfig, is_pct: bool) -> List[Dict[
     return result
 
 
-def axis_data(dataset: Dataset, pconfig: BarPlotConfig) -> List[Tuple[str, List[str]]]:
+def axis_data(dataset: Dataset, pconfig: BarPlotConfig) -> list[tuple[str, list[str]]]:
     """
     `[("yAxis", categories)]`: bar plots are always horizontal, samples on `yAxis`
     (or, for grouped bars, the unique group labels instead of raw sample rows).

@@ -1,9 +1,12 @@
 """MultiQC functions to plot a per-base sequence content heatmap"""
 
+import json
 import logging
 import math
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Tuple, Union, cast
+from collections.abc import Mapping
+from html.parser import HTMLParser
+from typing import TYPE_CHECKING, Any, Union, cast
 
 import numpy as np
 import polars as pl
@@ -33,10 +36,10 @@ logger = logging.getLogger(__name__)
 # range ("10-14").
 _BIN_LABEL_RE = re.compile(r"^(\d+)(?:-(\d+))?$")
 
-_BASES: Tuple[str, str, str, str] = ("a", "c", "g", "t")
+_BASES: tuple[str, str, str, str] = ("a", "c", "g", "t")
 
 
-def _parse_bin_label(label: str) -> Tuple[int, int]:
+def _parse_bin_label(label: str) -> tuple[int, int]:
     """
     Parse a sequence-content bin label into a (start, end) 1-based, inclusive range.
     "7" -> (7, 7); "10-14" -> (10, 14). Crashes loudly on anything else.
@@ -60,7 +63,7 @@ def _make_bin(label: str, start: int, end: int, values: Mapping[str, float]) -> 
        all four values to percentages of their sum.
     3. Round to 2 decimal places.
     """
-    raw: Dict[str, float] = {}
+    raw: dict[str, float] = {}
     for base in _BASES:
         if base not in values:
             raw[base] = 0.0
@@ -85,7 +88,7 @@ def _make_bin(label: str, start: int, end: int, values: Mapping[str, float]) -> 
     )
 
 
-def bin_rgb(b: "SeqContentBin") -> Tuple[int, int, int]:
+def bin_rgb(b: "SeqContentBin") -> tuple[int, int, int]:
     """
     Golden RGB contract, must stay identical to its JS twins in
     templates/default/src/js/plots/seqcontent.js and
@@ -98,7 +101,7 @@ def bin_rgb(b: "SeqContentBin") -> Tuple[int, int, int]:
     return r, g, bl
 
 
-def _static_scaleratio(layout: "go.Layout", x_range: float, y_range: float) -> Optional[float]:
+def _static_scaleratio(layout: "go.Layout", x_range: float, y_range: float) -> float | None:
     """
     Static-export (flat) twin of templates/default/src/js/plots/seqcontent.js
     ::fixAspectRatio(). A go.Image trace forces an equal-aspect y axis via
@@ -126,7 +129,7 @@ class SeqContentConfig(PConfig):
 
     xlab: str = "Position (bp)"
 
-    def __init__(self, path_in_cfg: Optional[Tuple[str, ...]] = None, **data: Any):
+    def __init__(self, path_in_cfg: tuple[str, ...] | None = None, **data: Any):
         super().__init__(path_in_cfg=path_in_cfg or ("seqcontent",), **data)
 
 
@@ -149,7 +152,7 @@ class SeqContentNormalizedInputData(NormalizedPlotInputData[SeqContentConfig]):
     Represents normalized input data for a seqcontent plot.
     """
 
-    data: Dict[str, List[SeqContentBin]]
+    data: dict[str, list[SeqContentBin]]
 
     def is_empty(self) -> bool:
         return len(self.data) == 0 or all(len(bins) == 0 for bins in self.data.values())
@@ -159,7 +162,7 @@ class SeqContentNormalizedInputData(NormalizedPlotInputData[SeqContentConfig]):
         Convert the seqcontent data to a long-format polars DataFrame for storage
         and reloading: one row per (sample, bin).
         """
-        records: List[Dict[str, Any]] = []
+        records: list[dict[str, Any]] = []
         for s_name, bins in self.data.items():
             for idx, b in enumerate(bins):
                 records.append(
@@ -180,7 +183,7 @@ class SeqContentNormalizedInputData(NormalizedPlotInputData[SeqContentConfig]):
 
     @classmethod
     def from_df(
-        cls, df: pl.DataFrame, pconfig: Union[Dict[str, Any], SeqContentConfig], anchor: Anchor
+        cls, df: pl.DataFrame, pconfig: dict[str, Any] | SeqContentConfig, anchor: Anchor
     ) -> "SeqContentNormalizedInputData":
         """
         Create a SeqContentNormalizedInputData object from a polars DataFrame.
@@ -204,7 +207,7 @@ class SeqContentNormalizedInputData(NormalizedPlotInputData[SeqContentConfig]):
 
         pconf = cast(SeqContentConfig, SeqContentConfig.from_df(df))
 
-        data: Dict[str, List[SeqContentBin]] = {}
+        data: dict[str, list[SeqContentBin]] = {}
         for r in df.sort(["sample", "bin_idx"]).iter_rows(named=True):
             s_name = str(r["sample"])
             data.setdefault(s_name, []).append(
@@ -240,7 +243,7 @@ class SeqContentNormalizedInputData(NormalizedPlotInputData[SeqContentConfig]):
         if new_data.is_empty():
             return old_data
 
-        merged_data: Dict[str, List[SeqContentBin]] = dict(old_data.data)
+        merged_data: dict[str, list[SeqContentBin]] = dict(old_data.data)
         merged_data.update(new_data.data)
 
         return SeqContentNormalizedInputData(
@@ -254,31 +257,35 @@ class SeqContentNormalizedInputData(NormalizedPlotInputData[SeqContentConfig]):
     @staticmethod
     def create(
         data_by_sample: Mapping[str, Mapping[str, Mapping[str, float]]],
-        pconfig: Union[Dict[str, Any], SeqContentConfig, None] = None,
+        pconfig: dict[str, Any] | SeqContentConfig | None = None,
     ) -> "SeqContentNormalizedInputData":
         pconf = cast(SeqContentConfig, SeqContentConfig.from_pconfig_dict(pconfig))
-
-        data: Dict[str, List[SeqContentBin]] = {}
-        for s_name in natsorted(data_by_sample.keys()):
-            bins: List[SeqContentBin] = []
-            for label, values in data_by_sample[s_name].items():
-                start, end = _parse_bin_label(str(label))
-                bins.append(_make_bin(str(label), start, end, values))
-            bins.sort(key=lambda b: b.start)
-            data[str(s_name)] = bins
-
         return SeqContentNormalizedInputData(
             anchor=plot_anchor(pconf),
             plot_type=PlotType.SEQCONTENT,
-            data=data,
+            data=_bins_by_sample(data_by_sample),
             pconfig=pconf,
             creation_date=report.creation_date,
         )
 
 
+def _bins_by_sample(
+    data_by_sample: Mapping[str, Mapping[str, Mapping[str, float]]],
+) -> dict[str, list[SeqContentBin]]:
+    data: dict[str, list[SeqContentBin]] = {}
+    for s_name in natsorted(data_by_sample.keys()):
+        bins: list[SeqContentBin] = []
+        for label, values in data_by_sample[s_name].items():
+            start, end = _parse_bin_label(str(label))
+            bins.append(_make_bin(str(label), start, end, values))
+        bins.sort(key=lambda b: b.start)
+        data[str(s_name)] = bins
+    return data
+
+
 def plot(
     data_by_sample: Mapping[str, Mapping[str, Mapping[str, float]]],
-    pconfig: Union[Dict[str, Any], SeqContentConfig, None] = None,
+    pconfig: dict[str, Any] | SeqContentConfig | None = None,
 ) -> Union["SeqContentPlot", str, None]:
     """
     Plot a per-base sequence content heatmap.
@@ -297,18 +304,18 @@ def plot(
 
 
 class Dataset(BaseDataset):
-    samples: List[str]
-    rows: List[List[SeqContentBin]]  # parallel to samples
+    samples: list[str]
+    rows: list[list[SeqContentBin]]  # parallel to samples
     max_bp: int
 
-    def sample_names(self) -> List[SampleName]:
+    def sample_names(self) -> list[SampleName]:
         return [SampleName(s) for s in self.samples]
 
     @staticmethod
     def create(
         dataset: BaseDataset,
-        samples: List[str],
-        rows: List[List[SeqContentBin]],
+        samples: list[str],
+        rows: list[list[SeqContentBin]],
     ) -> "Dataset":
         max_bp = max((b.end for bins in rows for b in bins), default=0)
         return Dataset(
@@ -320,7 +327,7 @@ class Dataset(BaseDataset):
 
     def create_figure(
         self,
-        layout: Optional["go.Layout"] = None,
+        layout: "go.Layout | None" = None,
         is_log: bool = False,
         is_pct: bool = False,
         **kwargs: Any,
@@ -359,7 +366,7 @@ class Dataset(BaseDataset):
         )
 
     def save_data_file(self) -> None:
-        data: Dict[str, Dict[str, Dict[str, float]]] = {
+        data: dict[str, dict[str, dict[str, float]]] = {
             sample: {b.label: {"a": b.a, "c": b.c, "g": b.g, "t": b.t} for b in bins}
             for sample, bins in zip(self.samples, self.rows)
         }
@@ -379,7 +386,7 @@ class Dataset(BaseDataset):
 
 # Drilldown colorway (BUILD_PLAN.md section 1.6, option B), the old canvas drilldown's
 # exact colors (multiqc_fastqc.js:433): (series name, SeqContentBin field, color).
-_DRILLDOWN_SERIES: Tuple[Tuple[str, str, str], ...] = (
+_DRILLDOWN_SERIES: tuple[tuple[str, str, str], ...] = (
     ("% T", "t", "#dc0000"),
     ("% C", "c", "#0000dc"),
     ("% A", "a", "#00dc00"),
@@ -387,7 +394,7 @@ _DRILLDOWN_SERIES: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
-def _build_drilldown_plot(anchor: Anchor, samples: List[str], rows: List[List[SeqContentBin]]) -> LinePlot:
+def _build_drilldown_plot(anchor: Anchor, samples: list[str], rows: list[list[SeqContentBin]]) -> LinePlot:
     """
     Build the ONE auxiliary line plot shared by the click-to-drilldown feature
     (BUILD_PLAN.md section 1.6, option B): one dataset, four series (%T/%C/%A/%G),
@@ -401,7 +408,9 @@ def _build_drilldown_plot(anchor: Anchor, samples: List[str], rows: List[List[Se
         Series(name=name, pairs=[(b.start, getattr(b, field)) for b in first_bins], color=color)
         for name, field, color in _DRILLDOWN_SERIES
     ]
-    dd_anchor = Anchor(report.save_htmlid(f"{anchor}_single"))
+    # Unique through the parent anchor. save_htmlid would add "-1" when the plot is rebuilt
+    # after loading a parquet file, which strict mode reports as a duplicate.
+    dd_anchor = Anchor(f"{anchor}_single")
     pconf = LinePlotConfig(
         id=f"{anchor}_single",
         title=samples[0] if samples else "",
@@ -423,15 +432,15 @@ def _build_drilldown_plot(anchor: Anchor, samples: List[str], rows: List[List[Se
 
 
 class SeqContentPlot(Plot[Dataset, SeqContentConfig]):
-    datasets: List[Dataset]
+    datasets: list[Dataset]
     # Included in model_dump() so the client JS can look up the aux plot in report.plot_data.
-    drilldown_anchor: Optional[str] = None
+    drilldown_anchor: str | None = None
     # The aux LinePlot object itself: excluded from the dump (pydantic private attrs never
     # serialize), only used internally by add_to_report() below.
-    _drilldown_plot: Optional[LinePlot] = PrivateAttr(default=None)
+    _drilldown_plot: LinePlot | None = PrivateAttr(default=None)
 
-    def sample_names(self) -> List[SampleName]:
-        names: List[SampleName] = []
+    def sample_names(self) -> list[SampleName]:
+        names: list[SampleName] = []
         for ds in self.datasets:
             names.extend(SampleName(s) for s in ds.samples)
         return names
@@ -440,7 +449,7 @@ class SeqContentPlot(Plot[Dataset, SeqContentConfig]):
         self,
         module_anchor: Anchor,
         section_anchor: Anchor,
-        plots_dir_name: Optional[str] = None,
+        plots_dir_name: str | None = None,
     ) -> str:
         html = super().add_to_report(module_anchor, section_anchor, plots_dir_name)
         if self.flat:
@@ -487,7 +496,7 @@ class SeqContentPlot(Plot[Dataset, SeqContentConfig]):
 
     @staticmethod
     def create(
-        data: Dict[str, List[SeqContentBin]],
+        data: dict[str, list[SeqContentBin]],
         pconfig: SeqContentConfig,
         anchor: Anchor,
     ) -> "SeqContentPlot":
@@ -505,18 +514,18 @@ class SeqContentPlot(Plot[Dataset, SeqContentConfig]):
         )
 
         model.set_plotly_layout(
-            xaxis=dict(
+            xaxis={
                 # Positions start at 1 (image trace x0=1, dx=1): block box-zoom/pan from
                 # showing negative x (Item 3). Unlike autorangeoptions.minallowed (which
                 # only clamps the autorange calculation), a top-level minallowed is a
                 # hard pan/zoom limit (plotly.js 2.18+).
-                minallowed=0,
-            ),
-            yaxis=dict(
-                tickmode="array",
-                tickvals=list(range(n_samples)),
-                ticktext=samples,
-            ),
+                "minallowed": 0,
+            },
+            yaxis={
+                "tickmode": "array",
+                "tickvals": list(range(n_samples)),
+                "ticktext": samples,
+            },
         )
 
         # Number of samples to a reasonable row height in pixels, similar spirit
@@ -549,3 +558,89 @@ class SeqContentPlot(Plot[Dataset, SeqContentConfig]):
         if self.pconfig.xlab:
             result += f"X axis: {self.pconfig.xlab}\n"
         return result
+
+
+# Reports from before the seqcontent plot type saved FastQC and DRAGEN-FastQC heatmaps as
+# custom HTML with the data in a JSON script tag. Values: (plot id, title); "{anchor}" is the module anchor.
+_LEGACY_CONTAINERS = {
+    "fastqc_per_base_sequence_content_plot_div": (
+        "{anchor}_per_base_sequence_content_plot",
+        "FastQC: Per Base Sequence Content",
+    ),
+    "dragen_fastqc_per_base_sequence_content_plot_div": (
+        "dragen_fastqc_per_base_sequence_content_plot",
+        "DRAGEN-QC: Per-Position Sequence Content",
+    ),
+}
+
+
+class _LegacyContentParser(HTMLParser):
+    def reset(self) -> None:
+        super().reset()
+        self.payloads: list[Any] = []
+        self.container: str | None = None
+        self._json: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "script" and "fastqc_seq_content" in (attributes.get("class") or "").split():
+            self._json = []
+        elif tag == "div" and attributes.get("id") in _LEGACY_CONTAINERS and self.container is None:
+            self.container = attributes.get("id")
+
+    def handle_data(self, data: str) -> None:
+        if self._json is not None:
+            self._json.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._json is not None:
+            self.payloads.append(json.loads("".join(self._json)))
+            self._json = None
+
+
+def _legacy_bin_label(key: str, values: Mapping[str, Any]) -> str:
+    # The JSON key is the bin start for FastQC, so prefer the original "base" label.
+    # The report parser casts single positions to float: 7.0 -> "7".
+    base = values.get("base", key)
+    if isinstance(base, float) or re.fullmatch(r"\d+\.0", str(base)):
+        return str(int(float(base)))
+    return str(base)
+
+
+def convert_legacy_sections(module: Any) -> None:
+    """Turn sequence content heatmaps saved as custom HTML into seqcontent plots."""
+    for section in module.sections:
+        if "fastqc_seq_content" not in section.content:
+            continue
+        parser = _LegacyContentParser()
+        parser.feed(section.content)
+        parser.close()
+        if not parser.payloads or parser.container is None:
+            continue
+
+        samples: dict[str, Any] = {}
+        # Sections merged from several reports hold the newest payload first.
+        for payload in reversed(parser.payloads):
+            if not isinstance(payload, list) or len(payload) != 2 or not isinstance(payload[1], dict):
+                raise ValueError(f"Invalid sequence content in section {section.anchor!r} of module {module.anchor!r}")
+            samples.update(payload[1])
+        data_by_sample = {
+            s_name: {_legacy_bin_label(key, values): values for key, values in bins.items()}
+            for s_name, bins in samples.items()
+        }
+
+        plot_id, title = _LEGACY_CONTAINERS[parser.container]
+        plot_id = plot_id.format(anchor=module.anchor)
+        pconf = cast(SeqContentConfig, SeqContentConfig.from_pconfig_dict({"id": plot_id, "title": title}))
+        # Build the inputs directly: plot_anchor() would reserve the id, so that a module run
+        # later on raw data would get a "-1" anchor and not merge with this data.
+        inputs = SeqContentNormalizedInputData(
+            anchor=Anchor(plot_id),
+            plot_type=PlotType.SEQCONTENT,
+            data=_bins_by_sample(data_by_sample),
+            pconfig=pconf,
+            creation_date=report.creation_date,
+        )
+        report.plot_input_data[inputs.anchor] = SeqContentNormalizedInputData.merge_with_previous(inputs)
+        section.plot_anchor = inputs.anchor
+        section.content = ""
