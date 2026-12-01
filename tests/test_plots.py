@@ -1,3 +1,5 @@
+import multiprocessing
+import platform
 import tempfile
 from unittest.mock import patch
 
@@ -7,7 +9,14 @@ from multiqc import config, report
 from multiqc.core.exceptions import RunError
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
-from multiqc.plots.plot import BaseDataset, Plot, is_running_under_rosetta, process_batch_exports
+from multiqc.plots.plot import (
+    BaseDataset,
+    BatchExportProcess,
+    ExportProcess,
+    Plot,
+    is_running_under_rosetta,
+    process_batch_exports,
+)
 from multiqc.plots.table_object import ColumnDict, render_html
 from multiqc.types import Anchor
 from multiqc.validation import ModuleConfigValidationError
@@ -1601,3 +1610,9 @@ def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
             assert is_running_under_rosetta() is expected
     finally:
         is_running_under_rosetta.cache_clear()
+
+
+def test_export_processes_start_method():
+    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    assert ExportProcess.__bases__ == (expected,)
+    assert BatchExportProcess.__bases__ == (expected,)
