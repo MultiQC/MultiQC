@@ -20,6 +20,7 @@ from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, Section
 from multiqc.core import plot_data_store
 from multiqc.core.software_versions import parse_version, sort_versions
+from multiqc.modules.fastqc.sequence_content import restore_sequence_content
 from multiqc.plots.bargraph import BarPlotInputData
 from multiqc.plots.box import BoxPlotInputData
 from multiqc.plots.heatmap import HeatmapNormalizedInputData
@@ -319,6 +320,12 @@ class LoadMultiqcData(BaseMultiqcModule):
                     else:
                         log.debug(f"Loading module {mod.name} from parquet")
 
+                    try:
+                        restore_sequence_content(mod)
+                    except Exception as e:
+                        log.error(f"Error restoring FastQC sequence content from {path}: {e}")
+                        if config.strict:
+                            raise
                     report.modules.append(mod)
 
             # Load global software versions data
