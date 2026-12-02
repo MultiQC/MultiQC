@@ -410,12 +410,7 @@ class LoadMultiqcData(BaseMultiqcModule):
 
     def _replace_sample_names(self) -> None:
         """Rename saved sample fields once, before creating plots or parsing raw logs."""
-        known_names: set[str] = set()
-
-        @cache
-        def replace(name: str) -> str:
-            known_names.add(name)
-            return replace_sample_name(name)
+        replace = cache(replace_sample_name)
 
         for module_sources in report.data_sources.values():
             for section, sources in module_sources.items():
@@ -438,26 +433,42 @@ class LoadMultiqcData(BaseMultiqcModule):
                     for dataset in plot.list_of_data_by_sample
                 ]
             elif isinstance(plot, ScatterNormalizedInputData):
-                plot.datasets = [
-                    {replace(sample): points for sample, points in dataset.items()} for dataset in plot.datasets
-                ]
+                for idx, dataset in enumerate(plot.datasets):
+                    renamed = {}
+                    for sample, points in dataset.items():
+                        name = replace(sample)
+                        for point in points if isinstance(points, list) else [points]:
+                            if point.get("name") == sample:
+                                point["name"] = name
+                        renamed[name] = points
+                    plot.datasets[idx] = renamed
             elif isinstance(plot, LinePlotNormalizedInputData):
+                sample_names: dict[str, str] = {sample: replace(sample) for sample in plot.sample_names}
+                plot.sample_names = list(dict.fromkeys(SampleName(name) for name in sample_names.values()))
                 for lines in plot.data:
+                    # As with raw data, the last sample wins when two original names collide.
+                    winner = {sample_names[line.name]: line.name for line in lines if line.name in sample_names}
+                    lines[:] = [
+                        line
+                        for line in lines
+                        if line.name not in sample_names or winner[sample_names[line.name]] == line.name
+                    ]
                     for series in lines:
-                        series.name = replace(series.name)
+                        series.name = sample_names.get(series.name, series.name)
+            elif isinstance(plot, HeatmapNormalizedInputData):
+                for is_sample_axis, categories in (
+                    (plot.pconfig.xcats_samples, plot.xcats),
+                    (plot.pconfig.ycats_samples, plot.ycats),
+                ):
+                    if is_sample_axis:
+                        for idx, category in enumerate(categories):
+                            label = str(category)
+                            name = replace(label)
+                            if name != label:
+                                categories[idx] = name
 
         for module in report.modules:
             restore_sequence_content(module, rename_sample=replace)
-
-        for plot in report.plot_input_data.values():
-            if isinstance(plot, HeatmapNormalizedInputData):
-                # Heatmaps can have arbitrary axis labels, with no sample flag in the saved format.
-                plot.xcats = [
-                    replace(label) if isinstance(label, str) and label in known_names else label for label in plot.xcats
-                ]
-                plot.ycats = [
-                    replace(label) if isinstance(label, str) and label in known_names else label for label in plot.ycats
-                ]
 
     def _process_collected_software_versions(self):
         """
