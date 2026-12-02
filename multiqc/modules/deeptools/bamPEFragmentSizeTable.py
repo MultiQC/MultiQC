@@ -253,8 +253,7 @@ class bamPEFragmentSizeTableMixin:
                             # Don't store fragment metrics for SE datasets, they're just 0.
                             continue
                         try:
-                            # Most values are ac
-                            d[s_name][h] = self._int(cols[idx])
+                            d[s_name][h] = int(cols[idx])
                         except ValueError:
                             d[s_name][h] = float(cols[idx])
 
