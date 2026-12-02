@@ -127,6 +127,12 @@ def test_ccnv_module_discovers_all_three_stages_without_cross_matching(tmp_path:
     (tmp_path / "s_extract.ccnv.extract_qc.json").write_text(extract_json, encoding="utf-8")
     (tmp_path / "s_predict.ccnv.predict_qc.json").write_text(predict_json, encoding="utf-8")
     (tmp_path / "ref_demo.ccnv.ref_qc.json").write_text(ref_json, encoding="utf-8")
+    (tmp_path / "ref_build.ccnv.reference_qc.json").write_text(
+        ref_json.replace("qc/ref_demo.ccnv", "qc/ref_build.ccnv"), encoding="utf-8"
+    )
+    (tmp_path / "unrelated.json").write_text(
+        extract_json.replace('"s_extract"', '"unrelated_sample"'), encoding="utf-8"
+    )
 
     # Also test a shared sample name appearing in both extract and predict (standard pipeline layout)
     shared_extract = extract_json.replace('"s_extract"', '"shared_sample"')
@@ -142,7 +148,7 @@ def test_ccnv_module_discovers_all_three_stages_without_cross_matching(tmp_path:
     assert report.software_versions["ccnv"]["ccnv"] == ["1.2.0"]
     assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"s_extract", "shared_sample"}
     assert set(report.saved_raw_data["multiqc_ccnv_predict"].keys()) == {"s_predict", "shared_sample"}
-    assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {"ref_demo"}
+    assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {"ref_demo", "ref_build"}
 
     gs_namespaces = {col["namespace"] for hdrs in report.general_stats_headers.values() for col in hdrs.values()}
     assert gs_namespaces == {"ccnv: extract", "ccnv: predict"}

@@ -219,25 +219,12 @@ busco:
 bustools:
   fn: "*inspect.json"
 ccnv/extract:
-  fn: "*.json"
-  contents:
-    - '"effective_reads_examined"'
-    - '"mate_dedup_skipped"'
-    - '"num_bins"'
-  num_lines: 40
+  fn: "*.ccnv.extract_qc.json"
 ccnv/predict:
-  fn: "*.json"
-  contents:
-    - '"effective_reads_examined"'
-    - '"cnv_summary"'
-  num_lines: 40
+  fn: "*.ccnv.predict_qc.json"
 ccnv/reference:
-  fn: "*.json"
-  contents:
-    - '"overall_verdict"'
-    - '"worst_severity"'
-    - '"min_ref_bins"'
-  num_lines: 50
+  - fn: "*.ccnv.reference_qc.json"
+  - fn: "*.ccnv.ref_qc.json"
 ccs/v4:
   contents: "ZMWs generating CCS"
   num_lines: 2

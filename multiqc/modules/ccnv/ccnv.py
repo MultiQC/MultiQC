@@ -31,8 +31,7 @@ class MultiqcModule(BaseMultiqcModule):
       sex-inference signal fractions, and prenatal reference calibration metrics.
 
     Software versions are recorded automatically from the optional `run.version` provenance block
-    when present. Legacy `<prefix>_qc.json` files without stage tags remain supported via content
-    matching.
+    when present.
 
     #### Generating compatible output
 
