@@ -56,6 +56,13 @@ def _germline_payload(**overrides: Any) -> dict[str, Any]:
             "warnings": ["WARN_HIGH_LEUKOCYTE_DNA"],
         },
         "prenatal": None,
+        "run": {
+            "tool": "ccnv",
+            "version": "1.2.0",
+            "core_version": "1.2.0",
+            "schema_version": "2.0.0",
+            "command": "predict",
+        },
     }
     payload.update(overrides)
     return payload
@@ -160,6 +167,13 @@ def test_parse_germline_full() -> None:
     assert metrics["frag_warnings"] == "High leukocyte DNA (>5% HMW)"
     assert parsed["has_fragmentomics"] is True
     assert parsed["has_prenatal"] is False
+    assert parsed["version"] == "1.2.0"
+
+    without_run = _germline_payload()
+    del without_run["run"]
+    parsed_no_run = parse_predict_report(without_run, "no_run.json")
+    assert parsed_no_run is not None
+    assert parsed_no_run["version"] is None
 
 
 def test_parse_prenatal_singleton_with_twin_block() -> None:
@@ -324,7 +338,7 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
     prenatal_twin["prenatal"]["twin"]["is_twin"] = True
 
     files = [
-        _make_log_file(zero_germline, "fallback_sample_qc.json", "fallback_sample_qc"),
+        _make_log_file(zero_germline, "fallback_sample.ccnv.predict_qc.json", "fallback_sample.ccnv.predict_qc"),
         _make_log_file(single_end_germline, "se_sample.json", "se_sample"),
         _make_log_file(dup_first, "dup1.json", "dup1"),
         _make_log_file(dup_second, "dup2.json", "dup2"),
@@ -335,8 +349,9 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
     count = parse_ccnv_predict(module)
 
     assert count == 5
+    assert report.software_versions["ccnv"]["ccnv"] == ["1.2.0"]
     assert set(report.saved_raw_data["multiqc_ccnv_predict"].keys()) == {
-        "fallback_sample_qc",
+        "fallback_sample",
         "se_sample",
         "dup_sample",
         "patient_<img src=x>",
@@ -351,7 +366,7 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
         assert all(v is not None for v in row.values())
 
     gs_headers = report.general_stats_headers[SectionKey("ccnv")]
-    assert all(col["namespace"] == "ccnv" for col in gs_headers.values())
+    assert all(col["namespace"] == "ccnv: predict" for col in gs_headers.values())
 
     gs_rows = report.general_stats_data[SectionKey("ccnv")]
     ff_col = ColumnKey("prenatal_active_ff")
@@ -359,7 +374,7 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
     assert ff_col in gs_rows[SampleGroup("twin_s1")][0].data
     assert ff_col not in gs_rows[SampleGroup("se_sample")][0].data
     assert ff_col not in gs_rows[SampleGroup("dup_sample")][0].data
-    assert ff_col not in gs_rows[SampleGroup("fallback_sample_qc")][0].data
+    assert ff_col not in gs_rows[SampleGroup("fallback_sample")][0].data
 
     sections_by_anchor = {str(s.anchor): s for s in module.sections}
     expected_anchors = {
@@ -374,14 +389,14 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
     assert expected_anchors.issubset(sections_by_anchor.keys())
 
     drop_alerts = sections_by_anchor["ccnv-predict-filter-drops"].alerts
-    assert any("fallback_sample_qc" in a.affected_samples for a in drop_alerts)
+    assert any("fallback_sample" in a.affected_samples for a in drop_alerts)
 
     cnv_alerts = sections_by_anchor["ccnv-predict-cnv-calls"].alerts
-    assert any("fallback_sample_qc" in a.affected_samples for a in cnv_alerts)
+    assert any("fallback_sample" in a.affected_samples for a in cnv_alerts)
 
     frag_alerts = sections_by_anchor["ccnv-predict-fragmentomics"].alerts
     assert any(a.level == "warning" and "patient_<img src=x>" in a.affected_samples for a in frag_alerts)
-    assert any(a.level == "info" and "fallback_sample_qc" in a.affected_samples for a in frag_alerts)
+    assert any(a.level == "info" and "fallback_sample" in a.affected_samples for a in frag_alerts)
 
     prenatal_alerts = sections_by_anchor["ccnv-predict-prenatal"].alerts
     assert any(a.level == "danger" and "patient_<img src=x>" in a.affected_samples for a in prenatal_alerts)

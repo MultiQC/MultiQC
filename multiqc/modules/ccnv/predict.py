@@ -1,33 +1,34 @@
 """MultiQC submodule to parse QC JSON output from ccnv predict."""
 
-import json
 import logging
 from typing import Any
 
-from multiqc import BaseMultiqcModule, config
+from multiqc import BaseMultiqcModule
 from multiqc.plots import bargraph, table
-from multiqc.plots.table_object import ColumnDict, ValueT
+from multiqc.plots.table_object import ColumnDict
 from multiqc.types import SectionAlert
 
-log = logging.getLogger(__name__)
+from .common import (
+    FILTER_DROP_CATEGORIES,
+    add_filter_drops_section,
+    add_fragmentomics_section,
+    count_alert,
+    drop_none,
+    extract_run_version,
+    int_col,
+    iter_json_reports,
+    parse_fragmentomics,
+    pct_col,
+    proportion_pct_col,
+    read_count_col,
+    resolve_sample_name,
+)
 
-FILTER_DROP_CATEGORIES: dict[str, dict[str, str]] = {
-    "unmapped": {"name": "Unmapped", "color": "#d73027"},
-    "mapq": {"name": "Low MAPQ", "color": "#f46d43"},
-    "duplicate": {"name": "Duplicate", "color": "#fdae61"},
-    "secondary": {"name": "Secondary", "color": "#74add1"},
-    "supplementary": {"name": "Supplementary", "color": "#4575b4"},
-    "improper_pair": {"name": "Improper Pair", "color": "#8073ac"},
-    "no_start": {"name": "No Start", "color": "#999999"},
-}
+log = logging.getLogger(__name__)
 
 CNV_CALL_CATEGORIES: dict[str, dict[str, str]] = {
     "gain_calls": {"name": "Gains", "color": "#377eb8"},
     "loss_calls": {"name": "Losses", "color": "#e41a1c"},
-}
-
-FRAGMENTOMICS_WARNING_LABELS: dict[str, str] = {
-    "WARN_HIGH_LEUKOCYTE_DNA": "High leukocyte DNA (>5% HMW)",
 }
 
 FF_ESTIMATOR_CATEGORIES: dict[str, dict[str, str]] = {
@@ -42,68 +43,11 @@ FF_ESTIMATOR_CATEGORIES: dict[str, dict[str, str]] = {
 ORIGIN_LABELS: dict[str, str] = {
     "FETAL_CONSTITUTIONAL": "Fetal Constitutional",
     "MATERNAL_MOSAIC": "Maternal Mosaic",
+    "MATERNAL_UNINHERITED": "Maternal Uninherited",
     "MATERNAL_AND_FETAL_INHERITED": "Maternal & Fetal Inherited",
     "PLACENTAL_MOSAIC": "Placental Mosaic",
     "INDETERMINATE": "Indeterminate",
 }
-
-
-def _to_pct(val: ValueT) -> ValueT:
-    if isinstance(val, (int, float)) and not isinstance(val, bool):
-        return float(val) * 100.0
-    return val
-
-
-def _drop_none(mapping: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in mapping.items() if v is not None}
-
-
-def _proportion_pct_col(
-    title: str,
-    description: str,
-    scale: str,
-    *,
-    fmt: str = "{:.2f}",
-    max_val: float | None = 100,
-    min_val: float | None = 0,
-    hidden: bool = False,
-) -> ColumnDict:
-    col: ColumnDict = {
-        "title": title,
-        "description": description,
-        "suffix": "%",
-        "format": fmt,
-        "scale": scale,
-        "modify": _to_pct,
-    }
-    if min_val is not None:
-        col["min"] = min_val
-    if max_val is not None:
-        col["max"] = max_val
-    if hidden:
-        col["hidden"] = True
-    return col
-
-
-def _int_col(title: str, description: str, scale: str, *, hidden: bool = False) -> ColumnDict:
-    col: ColumnDict = {
-        "title": title,
-        "description": description,
-        "min": 0,
-        "format": "{:,.0f}",
-        "scale": scale,
-    }
-    if hidden:
-        col["hidden"] = True
-    return col
-
-
-def _samples_alert(samples: list[str], singular_tail: str, plural_tail: str, level: str = "info") -> SectionAlert:
-    if len(samples) == 1:
-        message = f"**1 sample** {singular_tail}"
-    else:
-        message = f"**{len(samples)} samples** {plural_tail}"
-    return SectionAlert(message=message, level=level, affected_samples=samples)
 
 
 def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any] | None:
@@ -167,31 +111,12 @@ def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any] |
     for drop_key, drop_count in filter_drops.items():
         metrics[f"filter_drop_{drop_key}"] = drop_count
 
+    frag_parsed = parse_fragmentomics(fragmentomics, "predict", filename)
+    has_fragmentomics = frag_parsed is not None
     frag_warnings: list[str] = []
-    has_fragmentomics = fragmentomics is not None
-    if has_fragmentomics:
-        if not isinstance(fragmentomics, dict):
-            raise KeyError(f"Invalid 'fragmentomics' object in ccnv predict QC report {filename}")
-        try:
-            raw_frag_warnings = fragmentomics["warnings"]
-            frag_warnings = [FRAGMENTOMICS_WARNING_LABELS.get(w, w) for w in raw_frag_warnings]
-            metrics.update(
-                {
-                    "frag_paired_end": "Yes" if fragmentomics["paired_end"] else "No",
-                    "frag_total_paired_fragments": fragmentomics["total_paired_fragments"],
-                    "frag_chromatosome_mode_bp": fragmentomics["chromatosome_mode_bp"],
-                    "frag_core_shoulder_bp": fragmentomics["core_shoulder_bp"],
-                    "frag_sizing_shift_bp": fragmentomics["sizing_shift_bp"],
-                    "frag_self_referenced_peak_ratio": fragmentomics["self_referenced_peak_ratio"],
-                    "frag_dinucleosome_fraction": fragmentomics["dinucleosome_fraction"],
-                    "frag_high_mw_fraction": fragmentomics["high_mw_fraction"],
-                    "frag_helical_10bp_amplitude": fragmentomics["helical_10bp_amplitude"],
-                    "frag_motif_diversity_score": fragmentomics["motif_diversity_score"],
-                    "frag_warnings": "; ".join(frag_warnings) if frag_warnings else None,
-                }
-            )
-        except KeyError as err:
-            raise KeyError(f"Missing required field {err} in ccnv predict QC report {filename}") from err
+    if frag_parsed is not None:
+        frag_metrics, frag_warnings = frag_parsed
+        metrics.update(frag_metrics)
 
     has_prenatal = prenatal is not None
     ff_estimators: dict[str, float | None] = {}
@@ -303,6 +228,7 @@ def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any] |
 
     return {
         "sample": sample,
+        "version": extract_run_version(raw),
         "metrics": metrics,
         "filter_drops": filter_drops,
         "has_fragmentomics": has_fragmentomics,
@@ -320,35 +246,25 @@ def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
     """Find ccnv predict QC JSON files, populate General Stats and sections, and export TSV data."""
     records: dict[str, dict[str, Any]] = {}
 
-    for f in module.find_log_files("ccnv/predict"):
-        if not f["f"]:
-            continue
-        try:
-            raw = json.loads(f["f"])
-        except json.JSONDecodeError as err:
-            log.warning(f"Could not parse JSON in {f['fn']}: {err}")
-            continue
-
-        if not isinstance(raw, dict):
-            log.warning(f"Skipping {f['fn']}: expected a JSON object")
-            continue
-
+    for f, raw in iter_json_reports(module, "ccnv/predict"):
         parsed = parse_predict_report(raw, f["fn"])
         if parsed is None:
             log.debug(f"Skipping {f['fn']}: not a ccnv predict QC report")
             continue
 
-        sample = parsed["sample"]
-        if isinstance(sample, str) and sample and sample != "SAMPLE":
-            s_name = module.clean_s_name(sample, f)
-        else:
-            s_name = f["s_name"]
+        s_name = resolve_sample_name(
+            module,
+            f,
+            parsed["sample"],
+            (".ccnv.predict_qc.json", ".ccnv.predict_qc", "_qc.json", "_qc"),
+            placeholder="SAMPLE",
+        )
 
         if s_name in records:
             log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
 
         module.add_data_source(f, s_name=s_name, section="predict")
-        module.add_software_version(None, s_name)
+        module.add_software_version(parsed["version"], s_name)
         records[s_name] = parsed
 
     records = module.ignore_samples(records)
@@ -357,12 +273,27 @@ def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
 
     _add_general_stats(module, records)
     _add_summary_section(module, records)
-    _add_filter_drops_section(module, records)
+    add_filter_drops_section(
+        module,
+        records,
+        anchor="ccnv-predict-filter-drops",
+        plot_id="ccnv-predict-filter-drops-plot",
+        section_name="Prediction Read Filter Drops",
+        plot_title="ccnv: Prediction Read Filter Drops",
+    )
     _add_cnv_calls_section(module, records)
-    _add_fragmentomics_section(module, records)
+    add_fragmentomics_section(
+        module,
+        records,
+        anchor="ccnv-predict-fragmentomics",
+        table_id="ccnv-predict-fragmentomics-table",
+        section_name="Prediction Fragmentomics",
+        plot_title="ccnv: Prediction Fragmentomics",
+        command_label="ccnv predict",
+    )
     _add_prenatal_sections(module, records)
 
-    export_data = {s_name: _drop_none(rec["metrics"]) for s_name, rec in records.items()}
+    export_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in records.items()}
     module.write_data_file(export_data, "multiqc_ccnv_predict")
 
     return len(records)
@@ -377,21 +308,8 @@ def _add_general_stats(module: BaseMultiqcModule, records: dict[str, dict[str, A
             "hidden": True,
         },
         "sex": {"title": "Sex", "description": "Predicted sample or fetal sex", "scale": False},
-        "effective_reads_kept": {
-            "title": "Kept Reads",
-            "description": f"Effective target-contig reads kept ({config.read_count_desc})",
-            "shared_key": "read_count",
-            "scale": "Blues",
-        },
-        "pct_reads_kept": {
-            "title": "% Kept",
-            "description": "Percentage of examined target-contig reads kept",
-            "min": 0,
-            "max": 100,
-            "suffix": "%",
-            "scale": "RdYlGn",
-            "hidden": True,
-        },
+        "effective_reads_kept": read_count_col("Kept Reads", "Effective target-contig reads kept"),
+        "pct_reads_kept": pct_col("% Kept", "Percentage of examined target-contig reads kept", "RdYlGn", hidden=True),
         "mean_bin_count": {
             "title": "Mean Bin Count",
             "description": "Mean read count per genomic bin",
@@ -406,66 +324,30 @@ def _add_general_stats(module: BaseMultiqcModule, records: dict[str, dict[str, A
             "scale": "YlOrRd",
             "format": "{:.3f}",
         },
-        "cnv_calls": _int_col("CNV Calls", "Total called gain and loss segments", "OrRd"),
-        "prenatal_active_ff": _proportion_pct_col(
+        "cnv_calls": int_col("CNV Calls", "Total called gain and loss segments", "OrRd"),
+        "prenatal_active_ff": proportion_pct_col(
             "Fetal Fraction", "Active prenatal fetal fraction estimate (%)", "Purples"
         ),
     }
     gs_headers = module.get_general_stats_headers(all_headers=headers)
     if gs_headers:
-        gs_data = {s_name: _drop_none(rec["metrics"]) for s_name, rec in records.items()}
-        module.general_stats_addcols(gs_data, gs_headers)
+        gs_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in records.items()}
+        module.general_stats_addcols(gs_data, gs_headers, namespace="predict")
 
 
 def _add_summary_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
     headers: dict[str, ColumnDict] = {
         "mode": {"title": "Mode", "description": "Analysis mode", "scale": False},
         "sex": {"title": "Sex", "description": "Predicted sex", "scale": False},
-        "effective_reads_examined": {
-            "title": "Examined Reads",
-            "description": f"Effective target-contig reads examined ({config.read_count_desc})",
-            "shared_key": "read_count",
-            "scale": "Blues",
-        },
-        "effective_reads_kept": {
-            "title": "Kept Reads",
-            "description": f"Effective target-contig reads kept ({config.read_count_desc})",
-            "shared_key": "read_count",
-            "scale": "Blues",
-        },
-        "pct_reads_kept": {
-            "title": "% Kept",
-            "description": "Percentage of examined reads kept",
-            "min": 0,
-            "max": 100,
-            "suffix": "%",
-            "scale": "RdYlGn",
-        },
-        "autosomal_reads_kept": {
-            "title": "Autosomal Reads",
-            "description": f"Autosomal reads kept ({config.read_count_desc})",
-            "shared_key": "read_count",
-            "scale": "Blues",
-            "hidden": True,
-        },
-        "sex_reads_kept": {
-            "title": "Sex Chr Reads",
-            "description": f"Sex chromosome reads kept ({config.read_count_desc})",
-            "shared_key": "read_count",
-            "scale": "Purples",
-            "hidden": True,
-        },
-        "total_bins": _int_col("Total Bins", "Total genomic bins evaluated", "Greens", hidden=True),
-        "usable_bins": _int_col("Usable Bins", "Unmasked bins used for normalization and segmentation", "Greens"),
-        "masked_bins": _int_col("Masked Bins", "Bins excluded by reference or sample masking", "OrRd", hidden=True),
-        "pct_usable_bins": {
-            "title": "% Usable Bins",
-            "description": "Percentage of total bins that are usable",
-            "min": 0,
-            "max": 100,
-            "suffix": "%",
-            "scale": "RdYlGn",
-        },
+        "effective_reads_examined": read_count_col("Examined Reads", "Effective target-contig reads examined"),
+        "effective_reads_kept": read_count_col("Kept Reads", "Effective target-contig reads kept"),
+        "pct_reads_kept": pct_col("% Kept", "Percentage of examined reads kept", "RdYlGn"),
+        "autosomal_reads_kept": read_count_col("Autosomal Reads", "Autosomal reads kept", hidden=True),
+        "sex_reads_kept": read_count_col("Sex Chr Reads", "Sex chromosome reads kept", "Purples", hidden=True),
+        "total_bins": int_col("Total Bins", "Total genomic bins evaluated", "Greens", hidden=True),
+        "usable_bins": int_col("Usable Bins", "Unmasked bins used for normalization and segmentation", "Greens"),
+        "masked_bins": int_col("Masked Bins", "Bins excluded by reference or sample masking", "OrRd", hidden=True),
+        "pct_usable_bins": pct_col("% Usable Bins", "Percentage of total bins that are usable", "RdYlGn"),
         "mean_bin_count": {
             "title": "Mean Bin Count",
             "description": "Mean read count per genomic bin",
@@ -488,14 +370,14 @@ def _add_summary_section(module: BaseMultiqcModule, records: dict[str, dict[str,
             "format": "{:.3f}",
             "scale": "YlOrRd",
         },
-        "total_segments": _int_col("Total Segments", "Total genomic segments produced by PELT segmentation", "Blues"),
-        "gain_calls": _int_col("Gain Calls", "Segments called as copy-number gains", "Blues"),
-        "loss_calls": _int_col("Loss Calls", "Segments called as copy-number losses", "Reds"),
-        "discordant_segments": _int_col(
+        "total_segments": int_col("Total Segments", "Total genomic segments produced by PELT segmentation", "Blues"),
+        "gain_calls": int_col("Gain Calls", "Segments called as copy-number gains", "Blues"),
+        "loss_calls": int_col("Loss Calls", "Segments called as copy-number losses", "Reds"),
+        "discordant_segments": int_col(
             "Discordant Segments", "Segments flagged as discordant with expected ratio", "OrRd"
         ),
     }
-    table_data = {s_name: _drop_none(rec["metrics"]) for s_name, rec in records.items()}
+    table_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in records.items()}
     module.add_section(
         name="Prediction Summary",
         anchor="ccnv-predict-summary",
@@ -508,42 +390,6 @@ def _add_summary_section(module: BaseMultiqcModule, records: dict[str, dict[str,
     )
 
 
-def _add_filter_drops_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
-    plot_data = {
-        s_name: rec["filter_drops"] for s_name, rec in records.items() if sum(rec["filter_drops"].values()) > 0
-    }
-    zero_samples = sorted(set(records) - set(plot_data))
-    alert = (
-        _samples_alert(
-            zero_samples,
-            "had zero filtered reads and is hidden from this plot.",
-            "had zero filtered reads and are hidden from this plot.",
-        )
-        if zero_samples
-        else None
-    )
-    module.add_section(
-        name="Read Filter Drops",
-        anchor="ccnv-predict-filter-drops",
-        description="Target-contig reads excluded during alignment scanning by filter reason.",
-        plot=(
-            bargraph.plot(
-                plot_data,
-                FILTER_DROP_CATEGORIES,
-                pconfig={
-                    "id": "ccnv-predict-filter-drops-plot",
-                    "title": "ccnv: Read Filter Drops",
-                    "ylab": "Dropped Reads",
-                    "cpswitch": True,
-                },
-            )
-            if plot_data
-            else None
-        ),
-        alerts=alert,
-    )
-
-
 def _add_cnv_calls_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
     plot_data = {
         s_name: {"gain_calls": rec["metrics"]["gain_calls"], "loss_calls": rec["metrics"]["loss_calls"]}
@@ -552,8 +398,10 @@ def _add_cnv_calls_section(module: BaseMultiqcModule, records: dict[str, dict[st
     }
     zero_samples = sorted(set(records) - set(plot_data))
     alert = (
-        _samples_alert(
+        count_alert(
             zero_samples,
+            "sample",
+            "samples",
             "had zero CNV gain or loss calls and is hidden from this plot.",
             "had zero CNV gain or loss calls and are hidden from this plot.",
         )
@@ -582,111 +430,6 @@ def _add_cnv_calls_section(module: BaseMultiqcModule, records: dict[str, dict[st
     )
 
 
-def _add_fragmentomics_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
-    frag_records = {s_name: rec for s_name, rec in records.items() if rec["has_fragmentomics"]}
-    if not frag_records:
-        return
-
-    headers: dict[str, ColumnDict] = {
-        "frag_paired_end": {
-            "title": "Paired-End",
-            "description": "Whether paired-end fragment metrics were recorded",
-            "scale": False,
-        },
-        "frag_total_paired_fragments": {
-            "title": "Paired Fragments",
-            "description": f"Total paired fragments analyzed ({config.read_count_desc})",
-            "shared_key": "read_count",
-            "scale": "Blues",
-        },
-        "frag_chromatosome_mode_bp": {
-            "title": "Chromatosome Mode",
-            "description": "Modal fragment length around the chromatosome peak",
-            "suffix": " bp",
-            "format": "{:.1f}",
-            "scale": "Blues",
-        },
-        "frag_core_shoulder_bp": {
-            "title": "Core Shoulder",
-            "description": "Nucleosome core shoulder position",
-            "suffix": " bp",
-            "format": "{:.1f}",
-            "scale": "Blues",
-        },
-        "frag_sizing_shift_bp": {
-            "title": "Sizing Shift",
-            "description": "Fragment length shift relative to expected reference peak",
-            "suffix": " bp",
-            "format": "{:+.2f}",
-            "scale": "RdBu",
-        },
-        "frag_self_referenced_peak_ratio": {
-            "title": "Peak Ratio",
-            "description": "Self-referenced short-to-mononucleosome peak ratio",
-            "min": 0,
-            "format": "{:.3f}",
-            "scale": "Purples",
-        },
-        "frag_dinucleosome_fraction": _proportion_pct_col(
-            "Dinucleosome %", "Percentage of fragments in the dinucleosome size range", "Blues"
-        ),
-        "frag_high_mw_fraction": _proportion_pct_col(
-            "High MW %", "Percentage of high molecular weight fragments (>5% triggers leukocyte DNA warning)", "OrRd"
-        ),
-        "frag_helical_10bp_amplitude": {
-            "title": "Helical 10bp Amp",
-            "description": "10 bp helical periodicity amplitude",
-            "min": 0,
-            "format": "{:.6f}",
-            "scale": "Greens",
-            "hidden": True,
-        },
-        "frag_motif_diversity_score": {
-            "title": "Motif Diversity",
-            "description": "Normalized 4-mer fragment end-motif diversity score (0 to 1)",
-            "min": 0,
-            "max": 1,
-            "format": "{:.4f}",
-            "scale": "RdYlGn",
-        },
-        "frag_warnings": {"title": "Warnings", "description": "Pre-analytical fragmentomics warnings", "scale": False},
-    }
-
-    alerts: list[SectionAlert] = []
-    warned = sorted(s_name for s_name, rec in frag_records.items() if rec["fragmentomics_warnings"])
-    if warned:
-        alerts.append(
-            _samples_alert(
-                warned,
-                "triggered fragmentomics warnings (see Warnings column).",
-                "triggered fragmentomics warnings (see Warnings column).",
-                level="warning",
-            )
-        )
-    missing = sorted(set(records) - set(frag_records))
-    if missing:
-        alerts.append(
-            _samples_alert(
-                missing,
-                "did not include fragmentomics metadata.",
-                "did not include fragmentomics metadata.",
-            )
-        )
-
-    table_data = {s_name: _drop_none(rec["metrics"]) for s_name, rec in frag_records.items()}
-    module.add_section(
-        name="Fragmentomics",
-        anchor="ccnv-predict-fragmentomics",
-        description="Pre-analytical fragment size, nucleosome periodicity, and end-motif diversity metrics from <code>ccnv predict</code>.",
-        plot=table.plot(
-            table_data,
-            headers,
-            pconfig={"id": "ccnv-predict-fragmentomics-table", "title": "ccnv: Fragmentomics", "namespace": "ccnv"},
-        ),
-        alerts=alerts or None,
-    )
-
-
 def _add_prenatal_sections(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
     prenatal_records = {s_name: rec for s_name, rec in records.items() if rec["has_prenatal"]}
     if not prenatal_records:
@@ -709,13 +452,13 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             "description": "Classified gestation type (singleton or twin)",
             "scale": False,
         },
-        "prenatal_active_ff": _proportion_pct_col(
+        "prenatal_active_ff": proportion_pct_col(
             "Active FF", "Active fetal fraction estimate used for calling", "Purples"
         ),
-        "prenatal_effective_ff": _proportion_pct_col(
+        "prenatal_effective_ff": proportion_pct_col(
             "Effective FF", "Fragment-weighted effective fetal fraction", "Purples"
         ),
-        "prenatal_active_ff_se": _proportion_pct_col(
+        "prenatal_active_ff_se": proportion_pct_col(
             "Active FF SE", "Standard error of active fetal fraction estimate", "OrRd", max_val=None, hidden=True
         ),
         "prenatal_active_ff_source": {
@@ -747,7 +490,7 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             "format": "{:.2f}",
             "scale": "RdBu",
         },
-        "prenatal_sca_ff_delta": _proportion_pct_col(
+        "prenatal_sca_ff_delta": proportion_pct_col(
             "FF Delta",
             "Difference between chrX and chrY fetal fraction estimates",
             "RdBu",
@@ -785,16 +528,16 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             "scale": "RdYlGn",
             "hidden": True,
         },
-        "prenatal_male_ff": _proportion_pct_col(
+        "prenatal_male_ff": proportion_pct_col(
             "Male FF", "Estimated male fetus fraction in twin pregnancies", "Blues", hidden=True
         ),
-        "prenatal_female_ff": _proportion_pct_col(
+        "prenatal_female_ff": proportion_pct_col(
             "Female FF", "Estimated female fetus fraction in twin pregnancies", "Purples", hidden=True
         ),
-        "prenatal_lod_ff_35mb": _proportion_pct_col(
+        "prenatal_lod_ff_35mb": proportion_pct_col(
             "LoD 35Mb", "Analytical limit of detection fetal fraction for 35 Mb events", "YlOrRd"
         ),
-        "prenatal_lod_ff_3mb": _proportion_pct_col(
+        "prenatal_lod_ff_3mb": proportion_pct_col(
             "LoD 3Mb", "Analytical limit of detection fetal fraction for 3 Mb events", "YlOrRd"
         ),
         "prenatal_chrx_ratio": {
@@ -834,7 +577,7 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
 
     table_data: dict[str, dict[str, Any]] = {}
     for s_name, rec in prenatal_records.items():
-        row = _drop_none(rec["metrics"])
+        row = drop_none(rec["metrics"])
         row["prenatal_sca_is_aneuploid_label"] = "Yes" if rec["sca_is_aneuploid"] else "No"
         row["prenatal_is_twin_label"] = "Yes" if rec["metrics"]["prenatal_is_twin"] else "No"
         row["prenatal_low_ff_warning_label"] = "Yes" if rec["low_ff_warning"] else "No"
@@ -844,8 +587,10 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
     aneuploid = sorted(s_name for s_name, rec in prenatal_records.items() if rec["sca_is_aneuploid"])
     if aneuploid:
         alerts.append(
-            _samples_alert(
+            count_alert(
                 aneuploid,
+                "sample",
+                "samples",
                 "flagged with a sex chromosome aneuploidy (SCA) call.",
                 "flagged with sex chromosome aneuploidy (SCA) calls.",
                 level="danger",
@@ -856,8 +601,10 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
     )
     if warned:
         alerts.append(
-            _samples_alert(
+            count_alert(
                 warned,
+                "sample",
+                "samples",
                 "triggered prenatal QC warnings (see Warnings column).",
                 "triggered prenatal QC warnings (see Warnings column).",
                 level="warning",
@@ -886,8 +633,10 @@ def _add_prenatal_ff_plot(module: BaseMultiqcModule, prenatal_records: dict[str,
 
     missing = sorted(set(prenatal_records) - set(plot_data))
     alert = (
-        _samples_alert(
+        count_alert(
             missing,
+            "sample",
+            "samples",
             "had no non-zero fetal fraction estimates to plot.",
             "had no non-zero fetal fraction estimates to plot.",
         )
@@ -935,8 +684,10 @@ def _add_prenatal_origin_plot(module: BaseMultiqcModule, prenatal_records: dict[
     }
     zero_samples = sorted(set(prenatal_records) - set(plot_data))
     alert = (
-        _samples_alert(
+        count_alert(
             zero_samples,
+            "sample",
+            "samples",
             "had no prenatal segment origin calls and is hidden from this plot.",
             "had no prenatal segment origin calls and are hidden from this plot.",
         )

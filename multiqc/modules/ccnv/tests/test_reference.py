@@ -10,6 +10,7 @@ from multiqc.modules.ccnv.reference import parse_ccnv_reference, parse_reference
 
 def _flat_ref_payload(**overrides: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {
+        "schema_version": "2.0.0",
         "overall_verdict": "WARN",
         "worst_severity": 1,
         "messages": [
@@ -25,7 +26,7 @@ def _flat_ref_payload(**overrides: Any) -> dict[str, Any]:
             "flat": True,
             "autosomal_contigs": ["chr1", "chr2", "chrX"],
             "sex_contigs": [],
-            "sex_signal_contig": None,
+            "sex_signal_contig": "chrY",
             "sex_cutoff": None,
             "sex_source": "none",
             "gc_corrected": True,
@@ -34,7 +35,7 @@ def _flat_ref_payload(**overrides: Any) -> dict[str, Any]:
             "min_mappability": 0.5,
         },
         "cohort": {
-            "sample_count": 1,
+            "sample_count": 0,
             "sample_sexes": None,
             "sex_inference": None,
         },
@@ -55,6 +56,13 @@ def _flat_ref_payload(**overrides: Any) -> dict[str, Any]:
             }
         },
         "reference_path": "flat_equCab.ccnv",
+        "run": {
+            "tool": "ccnv",
+            "version": "1.2.0",
+            "core_version": "1.2.0",
+            "schema_version": "2.0.0",
+            "command": "reference",
+        },
     }
     payload.update(overrides)
     return payload
@@ -201,12 +209,15 @@ def _make_module(files: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_parse_flat_reference() -> None:
-    parsed = parse_reference_report(_flat_ref_payload(), "flat_equCab_qc.json")
+    parsed = parse_reference_report(_flat_ref_payload(), "flat_equCab.ccnv.reference_qc.json")
     assert parsed is not None
     ov = parsed["overview"]
 
+    assert parsed["version"] == "1.2.0"
+    assert ov["schema_version"] == "2.0.0"
     assert ov["overall_verdict"] == "WARN"
     assert ov["flat"] == "Yes"
+    assert ov["sample_count"] == 0
     assert ov["n_female"] is None
     assert ov["n_male"] is None
     assert ov["n_quarantined"] is None
@@ -316,26 +327,38 @@ def test_reference_naming_and_fullnames(monkeypatch: pytest.MonkeyPatch) -> None
     config.fn_clean_sample_names = True
     mod_clean = _make_module(
         [
-            _make_log_file(with_path, "flat_equCab_qc.json", "flat_equCab_qc"),
-            _make_log_file(without_path, "custom_ref_qc.json", "custom_ref_qc"),
+            _make_log_file(with_path, "flat_equCab.ccnv.reference_qc.json", "flat_equCab.ccnv.reference_qc"),
+            _make_log_file(without_path, "cohort_ref.ccnv.reference_qc.json", "cohort_ref.ccnv.reference_qc"),
+            _make_log_file(without_path, "audited_ref.ccnv.ref_qc.json", "audited_ref.ccnv.ref_qc"),
+            _make_log_file(without_path, "legacy_ref_qc.json", "legacy_ref_qc"),
+            _make_log_file(without_path, "_qc.json", "_qc"),
         ],
         monkeypatch,
     )
-    assert parse_ccnv_reference(mod_clean) == 2
-    assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {"flat_equCab", "custom_ref"}
+    assert parse_ccnv_reference(mod_clean) == 5
+    assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {
+        "flat_equCab",
+        "cohort_ref",
+        "audited_ref",
+        "legacy_ref",
+        "qc",
+    }
 
     report.reset()
     config.preserve_module_raw_data = True
     config.fn_clean_sample_names = False
     mod_full = _make_module(
         [
-            _make_log_file(with_path, "flat_equCab_qc.json", "flat_equCab_qc.json"),
-            _make_log_file(without_path, "custom_ref_qc.json", "custom_ref_qc"),
+            _make_log_file(with_path, "flat_equCab.ccnv.reference_qc.json", "flat_equCab.ccnv.reference_qc.json"),
+            _make_log_file(without_path, "custom_ref.ccnv.ref_qc.json", "custom_ref.ccnv.ref_qc.json"),
         ],
         monkeypatch,
     )
     assert parse_ccnv_reference(mod_full) == 2
-    assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {"flat_equCab.ccnv", "custom_ref_qc"}
+    assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {
+        "flat_equCab.ccnv",
+        "custom_ref.ccnv.ref_qc.json",
+    }
 
 
 def test_render_reference_sections_alerts_and_escaping(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -363,6 +386,7 @@ def test_render_reference_sections_alerts_and_escaping(monkeypatch: pytest.Monke
 
     assert count == 3
     assert report.general_stats_data == {}
+    assert report.software_versions["ccnv"]["ccnv"] == ["1.2.0"]
 
     sections_by_anchor = {str(s.anchor): s for s in module.sections}
     expected_anchors = {

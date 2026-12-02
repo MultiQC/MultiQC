@@ -2,6 +2,7 @@ import logging
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 
+from .extract import parse_ccnv_extract
 from .predict import parse_ccnv_predict
 from .reference import parse_ccnv_reference
 
@@ -14,37 +15,49 @@ class MultiqcModule(BaseMultiqcModule):
     sequencing across germline and prenatal (NIPT/cfDNA) workflows. Full documentation is
     available at [matthdsm.github.io/ccnv](https://matthdsm.github.io/ccnv/).
 
-    This module parses the structured QC JSON files written by:
+    This module parses the stage-tagged structured QC JSON files written by:
 
-    - `ccnv predict` (`<prefix>_qc.json`, schema version `2.0.0`): read filtering drops, bin
-      usability, genomic inflation (`lambda_gc`), CNV gain/loss/discordant segment counts,
-      pre-analytical fragmentomics metrics and warnings, and prenatal fetal fraction estimators,
-      sex chromosome aneuploidy (SCA), twin classification, segment origin breakdown, and limits
-      of detection.
-    - `ccnv reference` and `ccnv ref-qc` (`<prefix>_qc.json`): overall and per-branch usability
-      verdicts (`PASS`, `WARN`, `FAIL`), bin masking and prototype distance dispersion, cohort
-      sex composition, sex-inference signal fractions, and prenatal reference calibration metrics.
+    - `ccnv extract` (`<prefix>.ccnv.extract_qc.json`, schema version `2.0.0`): binning layout,
+      paired-end status, target-contig read accounting (kept autosomal/sex reads, mate
+      deduplication, quality filter drops), and pre-analytical fragmentomics metrics and warnings.
+    - `ccnv predict` (`<prefix>.ccnv.predict_qc.json`, schema version `2.0.0`): read filtering
+      drops, bin usability, genomic inflation (`lambda_gc`), CNV gain/loss/discordant segment
+      counts, pre-analytical fragmentomics metrics and warnings, and prenatal fetal fraction
+      estimators, sex chromosome aneuploidy (SCA), twin classification, segment origin breakdown,
+      and limits of detection.
+    - `ccnv reference` and `ccnv ref-qc` (`<prefix>.ccnv.reference_qc.json` and
+      `<prefix>.ccnv.ref_qc.json`): overall and per-branch usability verdicts (`PASS`, `WARN`,
+      `FAIL`), bin masking and prototype distance dispersion, cohort sex composition,
+      sex-inference signal fractions, and prenatal reference calibration metrics.
+
+    Software versions are recorded automatically from the optional `run.version` provenance block
+    when present. Legacy `<prefix>_qc.json` files without stage tags remain supported via content
+    matching.
 
     #### Generating compatible output
 
     ```bash
-    # Build a cohort or flat FASTA reference (writes <prefix>.ccnv and <prefix>_qc.json)
+    # Extract a BAM or CRAM into binned sample Parquet (.ccnv and .ccnv.extract_qc.json)
+    ccnv extract sample.bam --prefix sample1 --bin-size 5000
+
+    # Build a cohort or flat FASTA reference (.ccnv and .ccnv.reference_qc.json)
     ccnv reference --samplesheet cohort.yaml --prefix ref_hg38 --mode germline
     ccnv reference --fasta genome.fa --prefix flat_ref --bin-size 100000
 
-    # Re-evaluate QC on an existing reference (writes <prefix>_qc.json)
+    # Re-evaluate QC on an existing reference (.ccnv.ref_qc.json)
     ccnv ref-qc ref_hg38.ccnv --prefix ref_hg38
 
-    # Call CNVs on a sample (writes <prefix>_qc.json alongside BED/VCF/HTML outputs)
-    ccnv predict sample.bam ref_hg38.ccnv --prefix sample1 --mode germline
-    ccnv predict sample.bam ref_prenatal.ccnv --prefix sample1 --mode prenatal
+    # Call CNVs on a sample (.ccnv.predict_qc.json alongside BED/VCF/HTML outputs)
+    ccnv predict sample1.ccnv ref_hg38.ccnv --prefix sample1 --mode germline
+    ccnv predict sample1.ccnv ref_prenatal.ccnv --prefix sample1 --mode prenatal
     ```
 
     #### Report layout
 
-    Per-sample `ccnv predict` metrics are added to the General Statistics table, while
-    `ccnv reference` and `ccnv ref-qc` outputs appear in dedicated reference sections so
-    reference models do not mix with sample rows when both are present in the same run.
+    Per-sample `ccnv extract` and `ccnv predict` metrics are added to the General Statistics table
+    under separate subtool namespaces (`ccnv: extract` and `ccnv: predict`), while
+    `ccnv reference` and `ccnv ref-qc` outputs appear in dedicated reference sections so reference
+    models do not mix with sample rows when both are present in the same run.
     """
 
     def __init__(self) -> None:
@@ -53,10 +66,14 @@ class MultiqcModule(BaseMultiqcModule):
             anchor="ccnv",
             href="https://github.com/matthdsm/ccnv",
             info="Copy-number analysis for whole-genome sequencing.",
-            doi=None,  # No publication DOI yet
+            doi="10.5281/zenodo.24390872",
             license="GNU Affero General Public License v3.0",
             license_url="https://github.com/matthdsm/ccnv/blob/master/LICENSE.md",
         )
+
+        n_extract = parse_ccnv_extract(self)
+        if n_extract > 0:
+            log.info(f"Found {n_extract} ccnv extract reports")
 
         n_predict = parse_ccnv_predict(self)
         if n_predict > 0:
@@ -66,5 +83,5 @@ class MultiqcModule(BaseMultiqcModule):
         if n_reference > 0:
             log.info(f"Found {n_reference} ccnv reference reports")
 
-        if n_predict + n_reference == 0:
+        if n_extract + n_predict + n_reference == 0:
             raise ModuleNoSamplesFound

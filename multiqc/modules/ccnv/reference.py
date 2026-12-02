@@ -1,15 +1,25 @@
 """MultiQC submodule to parse QC JSON output from ccnv reference and ccnv ref-qc."""
 
-import json
 import logging
 from html import escape
 from pathlib import Path
 from typing import Any
 
-from multiqc import BaseMultiqcModule, config
+from multiqc import BaseMultiqcModule
 from multiqc.plots import bargraph, box, table
 from multiqc.plots.table_object import ColumnDict
 from multiqc.types import SectionAlert
+
+from .common import (
+    count_alert,
+    drop_none,
+    extract_run_version,
+    int_col,
+    iter_json_reports,
+    pct_col,
+    resolve_sample_name,
+    strip_qc_suffix,
+)
 
 log = logging.getLogger(__name__)
 
@@ -30,55 +40,6 @@ COHORT_SEX_CATEGORIES: dict[str, dict[str, str]] = {
     "male": {"name": "Male", "color": "#377eb8"},
     "other": {"name": "Other", "color": "#999999"},
 }
-
-
-def _drop_none(mapping: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in mapping.items() if v is not None}
-
-
-def _int_col(
-    title: str,
-    description: str,
-    scale: str,
-    *,
-    suffix: str | None = None,
-    hidden: bool = False,
-) -> ColumnDict:
-    col: ColumnDict = {
-        "title": title,
-        "description": description,
-        "min": 0,
-        "format": "{:,.0f}",
-        "scale": scale,
-    }
-    if suffix is not None:
-        col["suffix"] = suffix
-    if hidden:
-        col["hidden"] = True
-    return col
-
-
-def _pct_col(title: str, description: str, scale: str, *, hidden: bool = False) -> ColumnDict:
-    col: ColumnDict = {
-        "title": title,
-        "description": description,
-        "min": 0,
-        "max": 100,
-        "suffix": "%",
-        "format": "{:.2f}",
-        "scale": scale,
-    }
-    if hidden:
-        col["hidden"] = True
-    return col
-
-
-def _ref_alert(refs: list[str], singular_tail: str, plural_tail: str, level: str = "info") -> SectionAlert:
-    if len(refs) == 1:
-        message = f"**1 reference** {singular_tail}"
-    else:
-        message = f"**{len(refs)} references** {plural_tail}"
-    return SectionAlert(message=message, level=level, affected_samples=refs)
 
 
 def _branch_label(branch_name: str) -> str:
@@ -253,6 +214,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
             raise KeyError(f"Missing required field {err} in ccnv reference QC report {filename}") from err
 
     overview: dict[str, Any] = {
+        "schema_version": raw.get("schema_version"),
         "overall_verdict": overall_verdict,
         "worst_severity": worst_severity,
         "mode": mode,
@@ -289,6 +251,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
 
     return {
         "reference_path": raw.get("reference_path"),
+        "version": extract_run_version(raw),
         "overall_verdict": overall_verdict,
         "overview": overview,
         "branches": branches,
@@ -305,40 +268,26 @@ def parse_ccnv_reference(module: BaseMultiqcModule) -> int:
     """Find ccnv reference / ref-qc QC JSON files, add sections, and export TSV data."""
     records: dict[str, dict[str, Any]] = {}
 
-    for f in module.find_log_files("ccnv/reference"):
-        if not f["f"]:
-            continue
-        try:
-            raw = json.loads(f["f"])
-        except json.JSONDecodeError as err:
-            log.warning(f"Could not parse JSON in {f['fn']}: {err}")
-            continue
-
-        if not isinstance(raw, dict):
-            log.warning(f"Skipping {f['fn']}: expected a JSON object")
-            continue
-
+    for f, raw in iter_json_reports(module, "ccnv/reference"):
         parsed = parse_reference_report(raw, f["fn"])
         if parsed is None:
             log.debug(f"Skipping {f['fn']}: not a ccnv reference QC report")
             continue
 
         ref_path = parsed["reference_path"]
-        if isinstance(ref_path, str) and ref_path:
-            base = Path(ref_path).name
-            if config.fn_clean_sample_names and base.endswith(".ccnv"):
-                base = base.removesuffix(".ccnv")
-            ref_name = module.clean_s_name(base, f)
-        else:
-            ref_name = f["s_name"]
-            if config.fn_clean_sample_names and ref_name.endswith("_qc"):
-                ref_name = ref_name.removesuffix("_qc")
+        preferred = strip_qc_suffix(Path(ref_path).name, (".ccnv",)) if isinstance(ref_path, str) and ref_path else None
+        ref_name = resolve_sample_name(
+            module,
+            f,
+            preferred,
+            (".ccnv.reference_qc.json", ".ccnv.reference_qc", ".ccnv.ref_qc.json", ".ccnv.ref_qc", "_qc.json", "_qc"),
+        )
 
         if ref_name in records:
             log.debug(f"Duplicate reference name found! Overwriting: {ref_name}")
 
         module.add_data_source(f, s_name=ref_name, section="reference")
-        module.add_software_version(None, ref_name)
+        module.add_software_version(parsed["version"], ref_name)
         records[ref_name] = parsed
 
     records = module.ignore_samples(records)
@@ -351,10 +300,10 @@ def parse_ccnv_reference(module: BaseMultiqcModule) -> int:
     _add_sex_inference_section(module, records)
     _add_prenatal_section(module, records)
 
-    overview_export = {ref_name: _drop_none(rec["overview"]) for ref_name, rec in records.items()}
+    overview_export = {ref_name: drop_none(rec["overview"]) for ref_name, rec in records.items()}
     module.write_data_file(overview_export, "multiqc_ccnv_reference")
     if branch_export:
-        module.write_data_file({k: _drop_none(v) for k, v in branch_export.items()}, "multiqc_ccnv_reference_branches")
+        module.write_data_file({k: drop_none(v) for k, v in branch_export.items()}, "multiqc_ccnv_reference_branches")
 
     return len(records)
 
@@ -372,25 +321,25 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
             "description": "Whether reference was built from a flat FASTA without a control cohort",
             "scale": False,
         },
-        "bin_size": _int_col("Bin Size", "Genomic bin size in base pairs", "Blues", suffix=" bp"),
-        "prenatal_bin_size": _int_col(
+        "bin_size": int_col("Bin Size", "Genomic bin size in base pairs", "Blues", suffix=" bp"),
+        "prenatal_bin_size": int_col(
             "Prenatal Bin Size", "Coarsened bin size for prenatal FFA/FFX models", "Purples", suffix=" bp", hidden=True
         ),
-        "sample_count": _int_col("Cohort Samples", "Number of control samples in reference cohort", "Blues"),
-        "n_female": _int_col("Female", "Number of female samples in reference cohort", "RdPu"),
-        "n_male": _int_col("Male", "Number of male samples in reference cohort", "Blues"),
+        "sample_count": int_col("Cohort Samples", "Number of control samples in reference cohort", "Blues"),
+        "n_female": int_col("Female", "Number of female samples in reference cohort", "RdPu"),
+        "n_male": int_col("Male", "Number of male samples in reference cohort", "Blues"),
         "sex_source": {"title": "Sex Source", "description": "Source of cohort sex labels", "scale": False},
-        "n_quarantined": _int_col("Quarantined", "Cohort samples quarantined as sex-inference outliers", "OrRd"),
-        "pca_components": _int_col(
+        "n_quarantined": int_col("Quarantined", "Cohort samples quarantined as sex-inference outliers", "OrRd"),
+        "pca_components": int_col(
             "PCA Components", "Number of PCA components retained in the reference model", "Greens"
         ),
-        "min_ref_bins": _int_col(
+        "min_ref_bins": int_col(
             "Min Ref Bins", "Minimum within-sample prototype reference bins required", "Greys", hidden=True
         ),
-        "n_autosomal_contigs": _int_col(
+        "n_autosomal_contigs": int_col(
             "Autosomal Contigs", "Count of autosomal contigs in reference", "Greens", hidden=True
         ),
-        "n_sex_contigs": _int_col("Sex Contigs", "Count of sex contigs in reference", "Purples", hidden=True),
+        "n_sex_contigs": int_col("Sex Contigs", "Count of sex contigs in reference", "Purples", hidden=True),
         "gc_corrected": {
             "title": "GC Corrected",
             "description": "Whether GC covariate correction was enabled",
@@ -425,8 +374,10 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
     failed = sorted(ref_name for ref_name, rec in records.items() if rec["overall_verdict"] == "FAIL")
     if failed:
         alerts.append(
-            _ref_alert(
+            count_alert(
                 failed,
+                "reference",
+                "references",
                 "failed reference usability QC (`FAIL`; see Messages column).",
                 "failed reference usability QC (`FAIL`; see Messages column).",
                 level="danger",
@@ -435,15 +386,17 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
     warned = sorted(ref_name for ref_name, rec in records.items() if rec["overall_verdict"] == "WARN")
     if warned:
         alerts.append(
-            _ref_alert(
+            count_alert(
                 warned,
+                "reference",
+                "references",
                 "completed reference QC with warnings (`WARN`; see Messages column).",
                 "completed reference QC with warnings (`WARN`; see Messages column).",
                 level="warning",
             )
         )
 
-    table_data = {ref_name: _drop_none(rec["overview"]) for ref_name, rec in records.items()}
+    table_data = {ref_name: drop_none(rec["overview"]) for ref_name, rec in records.items()}
     module.add_section(
         name="Reference Overview",
         anchor="ccnv-reference-overview",
@@ -474,10 +427,10 @@ def _add_branch_sections(module: BaseMultiqcModule, records: dict[str, dict[str,
 
     headers: dict[str, ColumnDict] = {
         "verdict": {"title": "Verdict", "description": "Branch usability verdict", "scale": False},
-        "n_bins": _int_col("Total Bins", "Total bins in branch", "Blues"),
-        "n_valid": _int_col("Valid Bins", "Unmasked bins with finite prototype distances", "Greens"),
-        "n_masked": _int_col("Masked Bins", "Masked bins excluded from branch", "OrRd"),
-        "mask_pct": _pct_col("Masked %", "Percentage of branch bins masked", "OrRd"),
+        "n_bins": int_col("Total Bins", "Total bins in branch", "Blues"),
+        "n_valid": int_col("Valid Bins", "Unmasked bins with finite prototype distances", "Greens"),
+        "n_masked": int_col("Masked Bins", "Masked bins excluded from branch", "OrRd"),
+        "mask_pct": pct_col("Masked %", "Percentage of branch bins masked", "OrRd"),
         "mean_of_means": {
             "title": "Mean Dist",
             "description": "Mean of per-bin mean prototype distances",
@@ -492,22 +445,22 @@ def _add_branch_sections(module: BaseMultiqcModule, records: dict[str, dict[str,
             "format": "{:.3f}",
             "scale": "YlOrRd",
         },
-        "n_mean_outlier": _int_col("Outlier Bins", "Bins exceeding 3 sigma above mean prototype distance", "OrRd"),
-        "outlier_pct": _pct_col("Outlier %", "Percentage of valid bins flagged as distance outliers", "OrRd"),
-        "n_low_refs": _int_col("Low-Ref Bins", "Bins with fewer than min_ref_bins prototype neighbors", "YlOrRd"),
+        "n_mean_outlier": int_col("Outlier Bins", "Bins exceeding 3 sigma above mean prototype distance", "OrRd"),
+        "outlier_pct": pct_col("Outlier %", "Percentage of valid bins flagged as distance outliers", "OrRd"),
+        "n_low_refs": int_col("Low-Ref Bins", "Bins with fewer than min_ref_bins prototype neighbors", "YlOrRd"),
         "signal_contig": {
             "title": "Signal Contig",
             "description": "Sex-signal contig evaluated in male branch (e.g. chrY)",
             "scale": False,
         },
-        "signal_unmasked_pct": _pct_col("Signal Unmasked %", "Percentage of signal contig bins unmasked", "RdYlGn"),
-        "signal_usable_pct": _pct_col(
+        "signal_unmasked_pct": pct_col("Signal Unmasked %", "Percentage of signal contig bins unmasked", "RdYlGn"),
+        "signal_usable_pct": pct_col(
             "Signal Usable %", "Percentage of signal contig bins usable with sufficient prototypes", "RdYlGn"
         ),
         "message": {"title": "Message", "description": "Branch QC diagnostic message", "scale": False},
     }
 
-    table_data = {row_key: _drop_none(row) for row_key, row in branch_rows.items()}
+    table_data = {row_key: drop_none(row) for row_key, row in branch_rows.items()}
     module.add_section(
         name="Reference Branch QC",
         anchor="ccnv-reference-branches",
@@ -534,14 +487,17 @@ def _add_branch_sections(module: BaseMultiqcModule, records: dict[str, dict[str,
         if row["n_bins"] > 0
     }
     empty_branches = sorted(set(branch_rows) - set(bin_plot_data))
-    bin_alert: SectionAlert | None = None
-    if empty_branches:
-        noun = "branch" if len(empty_branches) == 1 else "branches"
-        bin_alert = SectionAlert(
-            message=f"**{len(empty_branches)} {noun}** had zero bins and {'is' if len(empty_branches) == 1 else 'are'} hidden from this plot.",
-            level="info",
-            affected_samples=empty_branches,
+    bin_alert = (
+        count_alert(
+            empty_branches,
+            "branch",
+            "branches",
+            "had zero bins and is hidden from this plot.",
+            "had zero bins and are hidden from this plot.",
         )
+        if empty_branches
+        else None
+    )
 
     module.add_section(
         name="Reference Branch Bin Status",
@@ -584,8 +540,10 @@ def _add_cohort_sex_section(module: BaseMultiqcModule, records: dict[str, dict[s
     }
     missing = sorted(set(records) - set(plot_data))
     alert = (
-        _ref_alert(
+        count_alert(
             missing,
+            "reference",
+            "references",
             "did not report cohort sample sex counts (for example, flat FASTA references).",
             "did not report cohort sample sex counts (for example, flat FASTA references).",
         )
@@ -656,10 +614,10 @@ def _add_prenatal_section(module: BaseMultiqcModule, records: dict[str, dict[str
         return
 
     headers: dict[str, ColumnDict] = {
-        "usable_autosomal_bins": _int_col(
+        "usable_autosomal_bins": int_col(
             "Usable Autosomal Bins", "Unmasked autosomal bins in prenatal reference model", "Blues"
         ),
-        "informative_ffy_bins": _int_col(
+        "informative_ffy_bins": int_col(
             "Informative FFY Bins", "Informative chrY MSY bins for prenatal FFY estimation", "Purples"
         ),
         "yfrac_threshold": {

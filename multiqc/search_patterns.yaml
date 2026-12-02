@@ -218,6 +218,13 @@ busco:
   num_lines: 1
 bustools:
   fn: "*inspect.json"
+ccnv/extract:
+  fn: "*.json"
+  contents:
+    - '"effective_reads_examined"'
+    - '"mate_dedup_skipped"'
+    - '"num_bins"'
+  num_lines: 40
 ccnv/predict:
   fn: "*.json"
   contents:
