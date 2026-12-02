@@ -261,9 +261,8 @@ def parse_insert_size(module) -> tuple[dict, dict]:
                 continue
             insertsize, count = line.split(None, 1)
             insertsize = round(float(insertsize))
-            count = float(count) / 1000000
             if insertsize != 0:
-                d[insertsize] = count
+                d[insertsize] = float(count)
 
         # Find median without importing anything to do it for us
         num_counts = sum(d.values())
@@ -278,8 +277,8 @@ def parse_insert_size(module) -> tuple[dict, dict]:
         # Add the median insert size to the general stats table
         general_stats[s_name] = {"median_insert_size": median_insert_size}
 
-        # Save results
-        data_by_sample[s_name] = d
+        # Plot the fraction of observations at each nonzero insert size.
+        data_by_sample[s_name] = {size: count / num_counts for size, count in d.items()} if num_counts else d
 
     data_by_sample = module.ignore_samples(data_by_sample)
     general_stats = module.ignore_samples(general_stats)
@@ -534,7 +533,7 @@ def report_sections(
         module.add_section(
             name="Insert size histogram",
             anchor="qualimap-insert-size-histogram",
-            description="Distribution of estimated insert sizes of mapped reads.",
+            description="Fraction of nonzero insert-size observations in each bin.",
             helptext=insert_size_helptext,
             plot=linegraph.plot(
                 insert_size_hist,
