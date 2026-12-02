@@ -806,9 +806,6 @@ def render_html(
     group_to_sample_to_anchor_to_td: dict[SampleGroup, dict[SampleName, dict[ColumnAnchor, str]]] = defaultdict(
         lambda: defaultdict(dict)
     )
-    group_to_sample_to_anchor_to_val: dict[SampleGroup, dict[SampleName, dict[ColumnAnchor, ValueT]]] = defaultdict(
-        lambda: defaultdict(dict)
-    )
     group_to_sample_to_nice_name_to_val: dict[SampleGroup, dict[SampleName, dict[str, ValueT]]] = defaultdict(
         lambda: defaultdict(dict)
     )
@@ -819,6 +816,7 @@ def render_html(
     # empty_cells: Dict[ColumnKeyT, str] = dict()
     hidden_cols = 1
     table_title = dt.pconfig.title
+    sections = list(dt.section_by_id.values())
 
     for idx, col_key, header in dt.get_headers_in_order(keep_hidden=not config.simple_output):
         col_anchor: ColumnAnchor = header.clean_rid
@@ -888,7 +886,7 @@ def render_html(
         cond_formatting_colours.extend(config.table_cond_formatting_colours)
 
         # Add the data table cells
-        section = list(dt.section_by_id.values())[idx]
+        section = sections[idx]
         for group_name, group_rows in section.rows_by_sgroup.items():
             for row_idx, row in enumerate(group_rows):
                 if col_key not in row.data:
@@ -897,7 +895,6 @@ def render_html(
                 val: ValueT = row.data[col_key].mod
                 valstr: str = row.data[col_key].fmt
 
-                group_to_sample_to_anchor_to_val[group_name][row.sample][col_anchor] = val
                 group_to_sample_to_nice_name_to_val[group_name][row.sample][col_key] = val
 
                 if c_scale and c_scale.name not in c_scale.qualitative_scales:
@@ -1266,8 +1263,18 @@ def render_html(
         )
     html += "</div>"
 
-    # Save the raw values to a file if requested
+    # Export all columns, including those omitted from simple HTML.
     if dt.pconfig.save_file:
+        group_to_sample_to_anchor_to_val: dict[SampleGroup, dict[SampleName, dict[ColumnAnchor, ValueT]]] = defaultdict(
+            lambda: defaultdict(dict)
+        )
+        for idx, col_key, header in dt.get_headers_in_order():
+            for group_name, group_rows in sections[idx].rows_by_sgroup.items():
+                for row in group_rows:
+                    if col_key in row.data:
+                        val = row.data[col_key].mod
+                        group_to_sample_to_anchor_to_val[group_name][row.sample][header.clean_rid] = val
+
         fname = dt.pconfig.raw_data_fn or f"multiqc_{dt.anchor}"
         flatten_raw_vals: dict[str, dict[str, ValueT]] = {}
         for g_name, g_data in group_to_sample_to_anchor_to_val.items():
