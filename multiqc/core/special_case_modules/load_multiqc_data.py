@@ -9,7 +9,9 @@ __lazy_modules__ = ["polars"]
 
 import json
 import logging
+from collections import defaultdict
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,7 +19,7 @@ import packaging.version
 import polars as pl
 
 from multiqc import config, report
-from multiqc.base_module import BaseMultiqcModule, Section
+from multiqc.base_module import BaseMultiqcModule, Section, replace_sample_name
 from multiqc.core import plot_data_store
 from multiqc.core.software_versions import parse_version, sort_versions
 from multiqc.modules.fastqc.sequence_content import restore_sequence_content
@@ -28,7 +30,7 @@ from multiqc.plots.linegraph import LinePlotNormalizedInputData
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, PlotType
+from multiqc.types import Anchor, PlotType, SampleGroup, SampleName
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +138,9 @@ class LoadMultiqcData(BaseMultiqcModule):
         if parquet_files:
             for f in parquet_files:
                 self.load_parquet_file(Path(f["root"]) / f["fn"])
+
+            if config.sample_names_replace:
+                self._replace_sample_names()
 
             # After loading all files, process and deduplicate software versions
             self._process_collected_software_versions()
@@ -402,6 +407,57 @@ class LoadMultiqcData(BaseMultiqcModule):
             log.error(f"Error loading data from parquet file: {e}")
             if config.strict:
                 raise
+
+    def _replace_sample_names(self) -> None:
+        """Rename saved sample fields once, before creating plots or parsing raw logs."""
+        known_names: set[str] = set()
+
+        @cache
+        def replace(name: str) -> str:
+            known_names.add(name)
+            return replace_sample_name(name)
+
+        for module_sources in report.data_sources.values():
+            for section, sources in module_sources.items():
+                module_sources[section] = {replace(sample): path for sample, path in sources.items()}
+
+        for plot in report.plot_input_data.values():
+            if isinstance(plot, ViolinPlotInputData):
+                for section in plot.dt.section_by_id.values():
+                    groups = defaultdict(list)
+                    for group, rows in section.rows_by_sgroup.items():
+                        for row in rows:
+                            row.sample = SampleName(replace(row.sample))
+                        groups[SampleGroup(replace(group))].extend(rows)
+                    section.rows_by_sgroup = groups
+            elif isinstance(plot, BarPlotInputData):
+                plot.data = [{replace(sample): values for sample, values in dataset.items()} for dataset in plot.data]
+            elif isinstance(plot, BoxPlotInputData):
+                plot.list_of_data_by_sample = [
+                    {replace(sample): values for sample, values in dataset.items()}
+                    for dataset in plot.list_of_data_by_sample
+                ]
+            elif isinstance(plot, ScatterNormalizedInputData):
+                plot.datasets = [
+                    {replace(sample): points for sample, points in dataset.items()} for dataset in plot.datasets
+                ]
+            elif isinstance(plot, LinePlotNormalizedInputData):
+                for lines in plot.data:
+                    for series in lines:
+                        series.name = replace(series.name)
+
+        for module in report.modules:
+            restore_sequence_content(module, rename_sample=replace)
+
+        for plot in report.plot_input_data.values():
+            if isinstance(plot, HeatmapNormalizedInputData):
+                # Heatmaps can have arbitrary axis labels, with no sample flag in the saved format.
+                plot.xcats = [
+                    replace(label) if isinstance(label, str) and label in known_names else label for label in plot.xcats
+                ]
+                plot.ycats = [
+                    replace(label) if isinstance(label, str) and label in known_names else label for label in plot.ycats
+                ]
 
     def _process_collected_software_versions(self):
         """
