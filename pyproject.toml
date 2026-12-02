@@ -318,6 +318,10 @@ disco = "multiqc.templates.disco"
 packages = ["multiqc"]
 package-data = { multiqc = ["**/*"] }
 
+[tool.setuptools.exclude-package-data]
+# The "**/*" above also picks up untracked build leftovers in a dev checkout
+multiqc = ["templates/*/node_modules/*", "*/__pycache__/*", "*.py[cod]", "*.DS_Store"]
+
 [tool.ruff]
 line-length = 120
 # Past release notes are a historical record, so ruff should not reformat the
