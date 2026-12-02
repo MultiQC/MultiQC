@@ -820,7 +820,7 @@ def render_html(
     hidden_cols = 1
     table_title = dt.pconfig.title
 
-    for idx, col_key, header in dt.get_headers_in_order():
+    for idx, col_key, header in dt.get_headers_in_order(keep_hidden=not config.simple_output):
         col_anchor: ColumnAnchor = header.clean_rid
 
         # Build the table header cell

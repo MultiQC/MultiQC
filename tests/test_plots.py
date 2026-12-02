@@ -137,6 +137,36 @@ def test_table():
     )
 
 
+def test_static_table_omits_hidden_columns(monkeypatch):
+    monkeypatch.setattr(config, "table_columns_visible", {"y": False})
+    plot = table.plot(
+        data={"sample1": {"x": "visible-value", "y": "hidden-value"}},
+        headers={"x": {"title": "Visible title"}, "y": {"title": "Hidden title"}},
+        pconfig=table.TableConfig(id="static_columns", title="Table"),
+    )
+    assert isinstance(plot, Plot)
+    dt = plot.datasets[0].dt
+    assert dt is not None
+    anchors = dict(
+        violin_anchor=Anchor("static_columns_violin"),
+        module_anchor=Anchor("test"),
+        section_anchor=Anchor("test"),
+    )
+
+    monkeypatch.setattr(config, "simple_output", True)
+    static_html, static_modal = render_html(dt, **anchors)
+    assert "visible-value" in static_html
+    assert "hidden-value" not in static_html
+    assert "Hidden title" not in static_html + static_modal
+
+    monkeypatch.setattr(config, "simple_output", False)
+    interactive_html, interactive_modal = render_html(dt, **anchors)
+    assert "visible-value" in interactive_html
+    assert "hidden-value" in interactive_html
+    assert "column-hidden" in interactive_html
+    assert "Hidden title" in interactive_modal
+
+
 def test_table_escapes_sample_names_and_values():
     """Sample names and cell values come from tool output, so must not inject HTML."""
     payload = "<img src=x onerror=alert(1)>"
