@@ -285,9 +285,12 @@ def _collect_metrics(metrics, level, sample, tables, general):
         for part, suffix, value, formatting in _metric_values(metric):
             column = json.dumps([*identity, len(values), part], ensure_ascii=True, separators=(",", ":"))
             group_label = f" ({group_header}: {group})" if group is not None else ""
+            title_group_label = (
+                "" if title == group_header and group_header in {"Probe barcode ID", "CMO Name"} else group_label
+            )
             disambiguator = f" [{len(values)}]" if len(values) > 1 else ""
             header = {
-                "title": f"{title}{suffix}{group_label}{disambiguator}",
+                "title": f"{title}{suffix}{title_group_label}{disambiguator}",
                 "description": f"{level.title()} / {modality} / {metric['category']}{group_label}",
                 "hidden": title.lower() not in VISIBLE_METRICS and group_header not in {"Probe barcode ID", "CMO Name"},
                 **formatting,
