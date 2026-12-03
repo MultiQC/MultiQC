@@ -1,0 +1,686 @@
+"""MultiQC submodule to parse QC JSON output from ccnv predict."""
+
+import logging
+from typing import Any
+
+from multiqc import BaseMultiqcModule
+from multiqc.plots import bargraph, table
+from multiqc.plots.table_object import ColumnDict
+from multiqc.types import SectionAlert
+
+from .common import (
+    FILTER_DROP_CATEGORIES,
+    add_filter_drops_section,
+    add_fragmentomics_section,
+    count_alert,
+    drop_none,
+    extract_run_version,
+    int_col,
+    iter_json_reports,
+    parse_fragmentomics,
+    pct_col,
+    proportion_pct_col,
+    read_count_col,
+)
+
+log = logging.getLogger(__name__)
+
+CNV_CALL_CATEGORIES: dict[str, dict[str, str]] = {
+    "gain_calls": {"name": "Gains", "color": "#377eb8"},
+    "loss_calls": {"name": "Losses", "color": "#e41a1c"},
+}
+
+FF_ESTIMATOR_CATEGORIES: dict[str, dict[str, str]] = {
+    "active_ff": {"name": "Active FF", "color": "#1b9e77"},
+    "effective_ff": {"name": "Effective FF", "color": "#d95f02"},
+    "ffy": {"name": "FFY (chrY)", "color": "#7570b3"},
+    "ffx": {"name": "FFX (chrX)", "color": "#e7298a"},
+    "ffa": {"name": "FFA (Autosomal)", "color": "#66a61e"},
+    "ff_size": {"name": "FF Size (Fragmentomics)", "color": "#e6ab02"},
+}
+
+ORIGIN_LABELS: dict[str, str] = {
+    "FETAL_CONSTITUTIONAL": "Fetal Constitutional",
+    "MATERNAL_MOSAIC": "Maternal Mosaic",
+    "MATERNAL_UNINHERITED": "Maternal Uninherited",
+    "MATERNAL_AND_FETAL_INHERITED": "Maternal & Fetal Inherited",
+    "PLACENTAL_MOSAIC": "Placental Mosaic",
+    "INDETERMINATE": "Indeterminate",
+}
+
+
+def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
+    """Parse a decoded ccnv predict QC JSON dict into structured metrics."""
+    try:
+        schema_version = raw["schema_version"]
+        mode = raw["mode"]
+        sample = raw["sample"]
+        sex = raw["sex"]
+        read_metrics = raw["read_metrics"]
+        cnv_summary = raw["cnv_summary"]
+        if not isinstance(read_metrics, dict):
+            raise TypeError(f"Invalid 'read_metrics' object in ccnv predict QC report {filename}")
+        if not isinstance(cnv_summary, dict):
+            raise TypeError(f"Invalid 'cnv_summary' object in ccnv predict QC report {filename}")
+
+        reads_examined = read_metrics["effective_reads_examined"]
+        reads_kept = read_metrics["effective_reads_kept"]
+        autosomal_reads_kept = read_metrics["autosomal_reads_kept"]
+        sex_reads_kept = read_metrics["sex_reads_kept"]
+        raw_drops = read_metrics["filter_drops"]
+        if not isinstance(raw_drops, dict):
+            raise TypeError(f"Invalid 'filter_drops' object in ccnv predict QC report {filename}")
+        filter_drops: dict[str, int] = {key: raw_drops[key] for key in FILTER_DROP_CATEGORIES}
+        total_bins = read_metrics["total_bins"]
+        usable_bins = read_metrics["usable_bins"]
+        masked_bins = read_metrics["masked_bins"]
+        mean_bin_count = read_metrics["mean_bin_count"]
+        median_bin_count = read_metrics["median_bin_count"]
+        lambda_gc = read_metrics["lambda_gc"]
+
+        total_segments = cnv_summary["total_segments"]
+        gain_calls = cnv_summary["gain_calls"]
+        loss_calls = cnv_summary["loss_calls"]
+        discordant_segments = cnv_summary["discordant_segments"]
+
+        fragmentomics = raw["fragmentomics"]
+        prenatal = raw["prenatal"]
+    except KeyError as err:
+        raise KeyError(f"Missing required field {err} in ccnv predict QC report {filename}") from err
+
+    metrics: dict[str, Any] = {
+        "schema_version": schema_version,
+        "mode": mode,
+        "sex": sex,
+        "effective_reads_examined": reads_examined,
+        "effective_reads_kept": reads_kept,
+        "pct_reads_kept": (100.0 * reads_kept / reads_examined) if reads_examined > 0 else None,
+        "autosomal_reads_kept": autosomal_reads_kept,
+        "sex_reads_kept": sex_reads_kept,
+        "total_bins": total_bins,
+        "usable_bins": usable_bins,
+        "masked_bins": masked_bins,
+        "pct_usable_bins": (100.0 * usable_bins / total_bins) if total_bins > 0 else None,
+        "mean_bin_count": mean_bin_count,
+        "median_bin_count": median_bin_count,
+        "lambda_gc": lambda_gc,
+        "total_segments": total_segments,
+        "gain_calls": gain_calls,
+        "loss_calls": loss_calls,
+        "cnv_calls": gain_calls + loss_calls,
+        "discordant_segments": discordant_segments,
+    }
+    for drop_key, drop_count in filter_drops.items():
+        metrics[f"filter_drop_{drop_key}"] = drop_count
+
+    frag_parsed = parse_fragmentomics(fragmentomics, "predict", filename)
+    has_fragmentomics = frag_parsed is not None
+    frag_warnings: list[str] = []
+    if frag_parsed is not None:
+        frag_metrics, frag_warnings = frag_parsed
+        metrics.update(frag_metrics)
+
+    has_prenatal = prenatal is not None
+    ff_estimators: dict[str, float | None] = {}
+    origin_summary: dict[str, int] = {}
+    prenatal_warnings: list[str] = []
+    sca_is_aneuploid = False
+    low_ff_warning = False
+    if has_prenatal:
+        if not isinstance(prenatal, dict):
+            raise KeyError(f"Invalid 'prenatal' object in ccnv predict QC report {filename}")
+        try:
+            gestation = prenatal["gestation"]
+            fetal_sex = prenatal["fetal_sex"]
+            fetal_sexes = prenatal["fetal_sexes"]
+            sca = prenatal["sca"]
+            twin = prenatal["twin"]
+
+            sca_call = sca["call"]
+            sca_is_aneuploid = bool(sca["is_aneuploid"])
+            sca_confidence = sca["confidence"]
+            sca_chrx_zscore = sca["chrx_zscore"]
+            sca_ff_delta = sca["ff_delta"]
+
+            if twin is not None:
+                is_twin = bool(twin["is_twin"])
+                twin_prob = twin["twin_probability"]
+                twin_posteriors = twin["posteriors"]
+                raw_twin_call = twin["call"]
+            else:
+                is_twin = gestation == "twin"
+                twin_prob = None
+                twin_posteriors = None
+                raw_twin_call = None
+
+            is_twin_gestation = gestation == "twin"
+            fetal_sex_display = "/".join(fetal_sexes) if is_twin_gestation and fetal_sexes else fetal_sex
+            twin_call = (
+                (raw_twin_call or ("".join(fetal_sexes) if fetal_sexes else None)) if is_twin_gestation else None
+            )
+            twin_confidence = prenatal["twin_confidence"] if is_twin_gestation else None
+            male_ff = prenatal["male_ff"] if is_twin_gestation else None
+            female_ff = prenatal["female_ff"] if is_twin_gestation else None
+
+            active_ff = prenatal["active_ff"]
+            effective_ff = prenatal["effective_ff"]
+            active_ff_se = prenatal["active_ff_se"]
+            active_ff_source = prenatal["active_ff_source"]
+            ffy = prenatal["ffy"]
+            ffx = prenatal["ffx"]
+            ffa = prenatal["ffa"]
+            ff_size = prenatal["ff_size"]
+            chrx_ratio = prenatal["chrx_ratio"]
+            chry_score = prenatal["chry_score"]
+            yfrac_threshold = prenatal["yfrac_threshold"]
+            low_ff_warning = bool(prenatal["low_ff_warning"])
+            prenatal_warnings = list(prenatal["warnings"])
+            origin_summary = dict(prenatal["origin_summary"])
+            lod_ff_35mb = prenatal["lod_ff_35mb"]
+            lod_ff_3mb = prenatal["lod_ff_3mb"]
+        except KeyError as err:
+            raise KeyError(f"Missing required field {err} in ccnv predict QC report {filename}") from err
+
+        ff_estimators = {
+            "active_ff": active_ff,
+            "effective_ff": effective_ff,
+            "ffy": ffy,
+            "ffx": ffx,
+            "ffa": ffa,
+            "ff_size": ff_size,
+        }
+        metrics.update(
+            {
+                "prenatal_fetal_sex": fetal_sex_display,
+                "prenatal_gestation": gestation,
+                "prenatal_active_ff": active_ff,
+                "prenatal_effective_ff": effective_ff,
+                "prenatal_active_ff_se": active_ff_se,
+                "prenatal_active_ff_source": active_ff_source,
+                "prenatal_ffy": ffy,
+                "prenatal_ffx": ffx,
+                "prenatal_ffa": ffa,
+                "prenatal_ff_size": ff_size,
+                "prenatal_chrx_ratio": chrx_ratio,
+                "prenatal_chry_score": chry_score,
+                "prenatal_yfrac_threshold": yfrac_threshold,
+                "prenatal_sca_call": sca_call,
+                "prenatal_sca_is_aneuploid": sca_is_aneuploid,
+                "prenatal_sca_confidence": sca_confidence,
+                "prenatal_sca_chrx_zscore": sca_chrx_zscore,
+                "prenatal_sca_ff_delta": sca_ff_delta,
+                "prenatal_is_twin": is_twin,
+                "prenatal_twin_call": twin_call,
+                "prenatal_twin_probability": twin_prob,
+                "prenatal_twin_confidence": twin_confidence,
+                "prenatal_male_ff": male_ff,
+                "prenatal_female_ff": female_ff,
+                "prenatal_low_ff_warning": low_ff_warning,
+                "prenatal_warnings": "; ".join(prenatal_warnings) if prenatal_warnings else None,
+                "prenatal_lod_ff_35mb": lod_ff_35mb,
+                "prenatal_lod_ff_3mb": lod_ff_3mb,
+            }
+        )
+        if twin_posteriors is not None:
+            for post_key, post_val in twin_posteriors.items():
+                metrics[f"prenatal_twin_posterior_{str(post_key).lower()}"] = post_val
+        for orig_key, orig_count in origin_summary.items():
+            metrics[f"prenatal_origin_{str(orig_key).lower()}"] = orig_count
+
+    return {
+        "sample": sample,
+        "version": extract_run_version(raw),
+        "metrics": metrics,
+        "filter_drops": filter_drops,
+        "has_fragmentomics": has_fragmentomics,
+        "fragmentomics_warnings": frag_warnings,
+        "has_prenatal": has_prenatal,
+        "ff_estimators": ff_estimators,
+        "origin_summary": origin_summary,
+        "prenatal_warnings": prenatal_warnings,
+        "sca_is_aneuploid": sca_is_aneuploid,
+        "low_ff_warning": low_ff_warning,
+    }
+
+
+def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
+    """Find ccnv predict QC JSON files, populate General Stats and sections, and export TSV data."""
+    records: dict[str, dict[str, Any]] = {}
+
+    for f, raw in iter_json_reports(module, "ccnv/predict"):
+        parsed = parse_predict_report(raw, f["fn"])
+
+        sample = parsed["sample"]
+        s_name = (
+            module.clean_s_name(sample, f) if isinstance(sample, str) and sample and sample != "SAMPLE" else f["s_name"]
+        )
+
+        if s_name in records:
+            log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
+
+        module.add_data_source(f, s_name=s_name, section="predict")
+        module.add_software_version(parsed["version"], s_name)
+        records[s_name] = parsed
+
+    records = module.ignore_samples(records)
+    if not records:
+        return 0
+
+    _add_general_stats(module, records)
+    _add_summary_section(module, records)
+    add_filter_drops_section(
+        module,
+        records,
+        anchor="ccnv-predict-filter-drops",
+        plot_id="ccnv-predict-filter-drops-plot",
+        section_name="Prediction Read Filter Drops",
+        plot_title="ccnv: Prediction Read Filter Drops",
+    )
+    _add_cnv_calls_section(module, records)
+    add_fragmentomics_section(
+        module,
+        records,
+        anchor="ccnv-predict-fragmentomics",
+        table_id="ccnv-predict-fragmentomics-table",
+        section_name="Prediction Fragmentomics",
+        plot_title="ccnv: Prediction Fragmentomics",
+        command_label="ccnv predict",
+    )
+    _add_prenatal_sections(module, records)
+
+    export_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in records.items()}
+    module.write_data_file(export_data, "multiqc_ccnv_predict")
+
+    return len(records)
+
+
+def _add_general_stats(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
+    headers: dict[str, ColumnDict] = {
+        "mode": {
+            "title": "Mode",
+            "description": "ccnv prediction mode (germline or prenatal)",
+            "scale": False,
+            "hidden": True,
+        },
+        "sex": {"title": "Sex", "description": "Predicted sample or fetal sex", "scale": False},
+        "effective_reads_kept": read_count_col("Kept Reads", "Effective target-contig reads kept"),
+        "pct_reads_kept": pct_col("% Kept", "Percentage of examined target-contig reads kept", "RdYlGn", hidden=True),
+        "mean_bin_count": {
+            "title": "Mean Bin Count",
+            "description": "Mean read count per genomic bin",
+            "min": 0,
+            "scale": "Greens",
+            "format": "{:,.1f}",
+        },
+        "lambda_gc": {
+            "title": "Lambda GC",
+            "description": "Genomic inflation factor of usable bin Z-scores (ideal ~1.0)",
+            "min": 0,
+            "scale": "RdYlBu-rev",
+            "format": "{:.3f}",
+        },
+        "cnv_calls": int_col("CNV Calls", "Total called gain and loss segments", "OrRd"),
+        "prenatal_active_ff": proportion_pct_col(
+            "Fetal Fraction", "Active prenatal fetal fraction estimate (%)", "Purples"
+        ),
+    }
+    gs_headers = module.get_general_stats_headers(all_headers=headers)
+    if gs_headers:
+        gs_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in records.items()}
+        module.general_stats_addcols(gs_data, gs_headers, namespace="predict")
+
+
+def _add_summary_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
+    headers: dict[str, ColumnDict] = {
+        "mode": {"title": "Mode", "description": "Analysis mode", "scale": False},
+        "sex": {"title": "Sex", "description": "Predicted sex", "scale": False},
+        "effective_reads_examined": read_count_col("Examined Reads", "Effective target-contig reads examined"),
+        "effective_reads_kept": read_count_col("Kept Reads", "Effective target-contig reads kept"),
+        "pct_reads_kept": pct_col("% Kept", "Percentage of examined reads kept", "RdYlGn"),
+        "autosomal_reads_kept": read_count_col("Autosomal Reads", "Autosomal reads kept", hidden=True),
+        "sex_reads_kept": read_count_col("Sex Chr Reads", "Sex chromosome reads kept", "Purples", hidden=True),
+        "total_bins": int_col("Total Bins", "Total genomic bins evaluated", "Greens", hidden=True),
+        "usable_bins": int_col("Usable Bins", "Unmasked bins used for normalization and segmentation", "Greens"),
+        "masked_bins": int_col("Masked Bins", "Bins excluded by reference or sample masking", "OrRd", hidden=True),
+        "pct_usable_bins": pct_col("% Usable Bins", "Percentage of total bins that are usable", "RdYlGn"),
+        "mean_bin_count": {
+            "title": "Mean Bin Count",
+            "description": "Mean read count per genomic bin",
+            "min": 0,
+            "format": "{:,.1f}",
+            "scale": "Greens",
+        },
+        "median_bin_count": {
+            "title": "Median Bin Count",
+            "description": "Median read count per genomic bin",
+            "min": 0,
+            "format": "{:,.1f}",
+            "scale": "Greens",
+            "hidden": True,
+        },
+        "lambda_gc": {
+            "title": "Lambda GC",
+            "description": "Genomic inflation factor of usable bin Z-scores",
+            "min": 0,
+            "format": "{:.3f}",
+            "scale": "RdYlBu-rev",
+        },
+        "total_segments": int_col("Total Segments", "Total genomic segments produced by PELT segmentation", "Blues"),
+        "gain_calls": int_col("Gain Calls", "Segments called as copy-number gains", "Blues"),
+        "loss_calls": int_col("Loss Calls", "Segments called as copy-number losses", "Reds"),
+        "discordant_segments": int_col(
+            "Discordant Segments", "Segments flagged as discordant with expected ratio", "OrRd"
+        ),
+    }
+    table_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in records.items()}
+    module.add_section(
+        name="Prediction Summary",
+        anchor="ccnv-predict-summary",
+        description="Read depth, bin usability, genomic inflation, and segment call metrics from <code>ccnv predict</code>.",
+        plot=table.plot(
+            table_data,
+            headers,
+            pconfig={"id": "ccnv-predict-summary-table", "title": "ccnv: Prediction Summary", "namespace": "ccnv"},
+        ),
+    )
+
+
+def _add_cnv_calls_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
+    plot_data = {
+        s_name: {"gain_calls": rec["metrics"]["gain_calls"], "loss_calls": rec["metrics"]["loss_calls"]}
+        for s_name, rec in records.items()
+        if rec["metrics"]["cnv_calls"] > 0
+    }
+    zero_samples = sorted(set(records) - set(plot_data))
+    alert = (
+        count_alert(
+            zero_samples,
+            "had zero CNV gain or loss calls and is hidden from this plot.",
+            "had zero CNV gain or loss calls and are hidden from this plot.",
+        )
+        if zero_samples
+        else None
+    )
+    module.add_section(
+        name="CNV Calls",
+        anchor="ccnv-predict-cnv-calls",
+        description="Called copy-number gain and loss segments per sample.",
+        plot=(
+            bargraph.plot(
+                plot_data,
+                CNV_CALL_CATEGORIES,
+                pconfig={
+                    "id": "ccnv-predict-cnv-calls-plot",
+                    "title": "ccnv: CNV Calls",
+                    "ylab": "Segments",
+                    "cpswitch": True,
+                },
+            )
+            if plot_data
+            else None
+        ),
+        alerts=alert,
+    )
+
+
+def _add_prenatal_sections(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
+    prenatal_records = {s_name: rec for s_name, rec in records.items() if rec["has_prenatal"]}
+    if not prenatal_records:
+        return
+
+    _add_prenatal_summary_table(module, prenatal_records)
+    _add_prenatal_ff_plot(module, prenatal_records)
+    _add_prenatal_origin_plot(module, prenatal_records)
+
+
+def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dict[str, dict[str, Any]]) -> None:
+    headers: dict[str, ColumnDict] = {
+        "prenatal_fetal_sex": {
+            "title": "Fetal Sex",
+            "description": "Predicted fetal sex (or sex pair for twin pregnancies)",
+            "scale": False,
+        },
+        "prenatal_gestation": {
+            "title": "Gestation",
+            "description": "Classified gestation type (singleton or twin)",
+            "scale": False,
+        },
+        "prenatal_active_ff": proportion_pct_col(
+            "Active FF", "Active fetal fraction estimate used for calling", "Purples"
+        ),
+        "prenatal_effective_ff": proportion_pct_col(
+            "Effective FF", "Fragment-weighted effective fetal fraction", "Purples"
+        ),
+        "prenatal_active_ff_se": proportion_pct_col(
+            "Active FF SE", "Standard error of active fetal fraction estimate", "OrRd", max_val=None, hidden=True
+        ),
+        "prenatal_active_ff_source": {
+            "title": "FF Source",
+            "description": "Estimator source selected for active fetal fraction",
+            "scale": False,
+        },
+        "prenatal_sca_call": {
+            "title": "SCA Call",
+            "description": "Sex chromosome aneuploidy classification",
+            "scale": False,
+        },
+        "prenatal_sca_is_aneuploid_label": {
+            "title": "SCA Aneuploid",
+            "description": "Whether sex chromosome aneuploidy was detected",
+            "scale": False,
+        },
+        "prenatal_sca_confidence": {
+            "title": "SCA Confidence",
+            "description": "Posterior confidence of SCA classification",
+            "min": 0,
+            "max": 1,
+            "format": "{:.3f}",
+            "scale": "RdYlGn",
+        },
+        "prenatal_sca_chrx_zscore": {
+            "title": "ChrX Z-score",
+            "description": "Chromosome X Z-score used in SCA classification",
+            "format": "{:.2f}",
+            "scale": "RdBu",
+        },
+        "prenatal_sca_ff_delta": proportion_pct_col(
+            "FF Delta",
+            "Difference between chrX and chrY fetal fraction estimates",
+            "RdBu",
+            fmt="{:+.2f}",
+            min_val=None,
+            max_val=None,
+            hidden=True,
+        ),
+        "prenatal_is_twin_label": {
+            "title": "Is Twin",
+            "description": "Whether sample was classified as a twin pregnancy",
+            "scale": False,
+        },
+        "prenatal_twin_call": {
+            "title": "Twin Call",
+            "description": "Predicted twin sex pair (populated for twin pregnancies)",
+            "scale": False,
+            "hidden": True,
+        },
+        "prenatal_twin_probability": {
+            "title": "Twin Prob",
+            "description": "Twin model diagnostic probability",
+            "min": 0,
+            "max": 1,
+            "format": "{:.3f}",
+            "scale": "Blues",
+            "hidden": True,
+        },
+        "prenatal_twin_confidence": {
+            "title": "Twin Confidence",
+            "description": "Posterior confidence of twin sex-pair call",
+            "min": 0,
+            "max": 1,
+            "format": "{:.3f}",
+            "scale": "RdYlGn",
+            "hidden": True,
+        },
+        "prenatal_male_ff": proportion_pct_col(
+            "Male FF", "Estimated male fetus fraction in twin pregnancies", "Blues", hidden=True
+        ),
+        "prenatal_female_ff": proportion_pct_col(
+            "Female FF", "Estimated female fetus fraction in twin pregnancies", "Purples", hidden=True
+        ),
+        "prenatal_lod_ff_35mb": proportion_pct_col(
+            "LoD 35Mb", "Analytical limit of detection fetal fraction for 35 Mb events", "YlOrRd"
+        ),
+        "prenatal_lod_ff_3mb": proportion_pct_col(
+            "LoD 3Mb", "Analytical limit of detection fetal fraction for 3 Mb events", "YlOrRd"
+        ),
+        "prenatal_chrx_ratio": {
+            "title": "ChrX Ratio",
+            "description": "Normalized chromosome X coverage ratio",
+            "format": "{:.4f}",
+            "scale": "RdBu",
+            "hidden": True,
+        },
+        "prenatal_chry_score": {
+            "title": "ChrY Score",
+            "description": "Chromosome Y MSY signal fraction",
+            "min": 0,
+            "format": "{:.6f}",
+            "scale": "Blues",
+            "hidden": True,
+        },
+        "prenatal_yfrac_threshold": {
+            "title": "Y-Frac Threshold",
+            "description": "Reference chrY fraction threshold for male fetal sex calling",
+            "min": 0,
+            "format": "{:.6f}",
+            "scale": "Greys",
+            "hidden": True,
+        },
+        "prenatal_low_ff_warning_label": {
+            "title": "Low FF Warning",
+            "description": "Whether fetal fraction fell below the warning threshold",
+            "scale": False,
+        },
+        "prenatal_warnings": {
+            "title": "Warnings",
+            "description": "Prenatal QC warnings emitted by ccnv",
+            "scale": False,
+        },
+    }
+
+    table_data: dict[str, dict[str, Any]] = {}
+    for s_name, rec in prenatal_records.items():
+        row = drop_none(rec["metrics"])
+        row["prenatal_sca_is_aneuploid_label"] = "Yes" if rec["sca_is_aneuploid"] else "No"
+        row["prenatal_is_twin_label"] = "Yes" if rec["metrics"]["prenatal_is_twin"] else "No"
+        row["prenatal_low_ff_warning_label"] = "Yes" if rec["low_ff_warning"] else "No"
+        table_data[s_name] = row
+
+    alerts: list[SectionAlert] = []
+    aneuploid = sorted(s_name for s_name, rec in prenatal_records.items() if rec["sca_is_aneuploid"])
+    if aneuploid:
+        alerts.append(
+            count_alert(
+                aneuploid,
+                "flagged with a sex chromosome aneuploidy (SCA) call.",
+                "flagged with sex chromosome aneuploidy (SCA) calls.",
+                level="danger",
+            )
+        )
+    warned = sorted(
+        s_name for s_name, rec in prenatal_records.items() if rec["low_ff_warning"] or rec["prenatal_warnings"]
+    )
+    if warned:
+        alerts.append(count_alert(warned, "triggered prenatal QC warnings (see Warnings column).", level="warning"))
+
+    module.add_section(
+        name="Prenatal Summary",
+        anchor="ccnv-predict-prenatal",
+        description="Fetal fraction, sex chromosome aneuploidy (SCA), twin classification, and analytical limit-of-detection metrics from <code>ccnv predict --mode prenatal</code>.",
+        plot=table.plot(
+            table_data,
+            headers,
+            pconfig={"id": "ccnv-predict-prenatal-table", "title": "ccnv: Prenatal QC", "namespace": "ccnv"},
+        ),
+        alerts=alerts or None,
+    )
+
+
+def _add_prenatal_ff_plot(module: BaseMultiqcModule, prenatal_records: dict[str, dict[str, Any]]) -> None:
+    plot_data: dict[str, dict[str, float]] = {}
+    for s_name, rec in prenatal_records.items():
+        sample_ff = {key: float(val) * 100.0 for key, val in rec["ff_estimators"].items() if val is not None}
+        if any(val != 0.0 for val in sample_ff.values()):
+            plot_data[s_name] = sample_ff
+
+    missing = sorted(set(prenatal_records) - set(plot_data))
+    alert = count_alert(missing, "had no non-zero fetal fraction estimates to plot.") if missing else None
+    module.add_section(
+        name="Prenatal Fetal Fraction Estimators",
+        anchor="ccnv-predict-prenatal-ff",
+        description="Comparison of fetal fraction estimates across active, effective, chrY, chrX, autosomal, and fragment-size channels.",
+        plot=(
+            bargraph.plot(
+                plot_data,
+                FF_ESTIMATOR_CATEGORIES,
+                pconfig={
+                    "id": "ccnv-predict-prenatal-ff-plot",
+                    "title": "ccnv: Fetal Fraction Estimators",
+                    "ylab": "Fetal Fraction (%)",
+                    "stacking": "group",
+                    "cpswitch": False,
+                    "ymin": 0,
+                    "tt_suffix": "%",
+                },
+            )
+            if plot_data
+            else None
+        ),
+        alerts=alert,
+    )
+
+
+def _add_prenatal_origin_plot(module: BaseMultiqcModule, prenatal_records: dict[str, dict[str, Any]]) -> None:
+    plot_data: dict[str, dict[str, int]] = {}
+    seen_keys: list[str] = []
+    for s_name, rec in prenatal_records.items():
+        counts = {k: v for k, v in rec["origin_summary"].items() if v > 0}
+        if counts:
+            plot_data[s_name] = counts
+            for k in counts:
+                if k not in seen_keys:
+                    seen_keys.append(k)
+
+    categories: dict[str, dict[str, str]] = {
+        key: {"name": ORIGIN_LABELS.get(key, key.replace("_", " ").title())} for key in seen_keys
+    }
+    zero_samples = sorted(set(prenatal_records) - set(plot_data))
+    alert = (
+        count_alert(
+            zero_samples,
+            "had no prenatal segment origin calls and is hidden from this plot.",
+            "had no prenatal segment origin calls and are hidden from this plot.",
+        )
+        if zero_samples
+        else None
+    )
+    module.add_section(
+        name="Prenatal Segment Origin",
+        anchor="ccnv-predict-prenatal-origin",
+        description="Breakdown of called prenatal CNV segments by predicted biological origin.",
+        plot=(
+            bargraph.plot(
+                plot_data,
+                categories,
+                pconfig={
+                    "id": "ccnv-predict-prenatal-origin-plot",
+                    "title": "ccnv: Prenatal Segment Origin",
+                    "ylab": "Segments",
+                    "cpswitch": True,
+                },
+            )
+            if plot_data
+            else None
+        ),
+        alerts=alert,
+    )

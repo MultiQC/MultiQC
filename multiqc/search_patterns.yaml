@@ -218,6 +218,13 @@ busco:
   num_lines: 1
 bustools:
   fn: "*inspect.json"
+ccnv/extract:
+  fn: "*.ccnv.extract_qc.json"
+ccnv/predict:
+  fn: "*.ccnv.predict_qc.json"
+ccnv/reference:
+  - fn: "*.ccnv.reference_qc.json"
+  - fn: "*.ccnv.ref_qc.json"
 ccs/v4:
   contents: "ZMWs generating CCS"
   num_lines: 2
