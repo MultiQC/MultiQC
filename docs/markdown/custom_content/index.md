@@ -467,10 +467,80 @@ You can alternatively enable the strict mode by setting the environment variable
 
 # Examples
 
-Probably the best way to get to grips with Custom Content is to see some examples.
-The MultiQC automated testing runs with a
-[number of different files](https://github.com/MultiQC/test-data/tree/main/data/custom_content)
-which you can look through for inspiration.
+The [custom content test data](https://github.com/MultiQC/test-data/tree/main/data/custom_content)
+contains examples for other plots and input formats.
 
-For example, to see a file which generates a table in a report by itself, you can
-have a look at `embedded_config/table_headers_txt_mqc.txt` ([link](https://github.com/MultiQC/test-data/blob/main/data/custom_content/embedded_config/table_headers_txt_mqc.txt)).
+## Bar chart
+
+These three alternatives create the same chart of passed and failed checks.
+Use one alternative per run so that the section ID is unique.
+
+### Standalone data file
+
+Save this as `checks_mqc.yaml` and run `multiqc .`. The `_mqc.yaml` suffix
+lets MultiQC discover the file automatically.
+
+```yaml
+id: "check_counts"
+section_name: "Check counts"
+plot_type: "bargraph"
+pconfig:
+  id: "check_counts_plot"
+  title: "Check counts"
+  ylab: "Checks"
+data:
+  sample_a: {Passed: 12, Failed: 3}
+  sample_b: {Passed: 9, Failed: 4}
+```
+
+### Data in the MultiQC config file
+
+Save this as `multiqc_config.yaml` and run `multiqc . -c multiqc_config.yaml`.
+The values are stored under `custom_data`, so no input files or search patterns
+are needed.
+
+```yaml
+custom_data:
+  check_counts:
+    section_name: "Check counts"
+    plot_type: "bargraph"
+    pconfig:
+      id: "check_counts_plot"
+      title: "Check counts"
+      ylab: "Checks"
+    data:
+      sample_a: {Passed: 12, Failed: 3}
+      sample_b: {Passed: 9, Failed: 4}
+```
+
+### Separate configuration and TSV data
+
+Save the first block as `multiqc_config.yaml` and the second as `checks.tsv`,
+with tabs between the columns. Run `multiqc . -c multiqc_config.yaml`.
+The key under `sp` matches the section ID under `custom_data`.
+
+```yaml
+custom_data:
+  check_counts:
+    section_name: "Check counts"
+    file_format: "tsv"
+    plot_type: "bargraph"
+    pconfig:
+      id: "check_counts_plot"
+      title: "Check counts"
+      ylab: "Checks"
+sp:
+  check_counts:
+    fn: "checks.tsv"
+```
+
+```tsv
+Sample	Passed	Failed
+sample_a	12	3
+sample_b	9	4
+```
+
+## Table
+
+For an example that creates a table from a file with an embedded header, see
+[`embedded_config/table_headers_txt_mqc.txt`](https://github.com/MultiQC/test-data/blob/main/data/custom_content/embedded_config/table_headers_txt_mqc.txt).
