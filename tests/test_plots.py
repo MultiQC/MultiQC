@@ -1,3 +1,5 @@
+import multiprocessing
+import platform
 import tempfile
 from unittest.mock import patch
 
@@ -7,7 +9,14 @@ from multiqc import config, report
 from multiqc.core.exceptions import RunError
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
-from multiqc.plots.plot import BaseDataset, Plot, is_running_under_rosetta, process_batch_exports
+from multiqc.plots.plot import (
+    BaseDataset,
+    BatchExportProcess,
+    ExportProcess,
+    Plot,
+    is_running_under_rosetta,
+    process_batch_exports,
+)
 from multiqc.plots.table_object import ColumnDict, render_html
 from multiqc.types import Anchor
 from multiqc.validation import ModuleConfigValidationError
@@ -324,6 +333,51 @@ def test_heatmap_clustering_cols_only():
         for cj, xcat in enumerate(ds["xcats_clustered"]):
             orig_col_idx = xcats.index(xcat)
             assert ds["rows_clustered"][ci][cj] == data[ci][orig_col_idx]
+
+
+@pytest.mark.parametrize(
+    "method, expected_order",
+    [
+        ("single", [7, 4, 1, 6, 0, 2, 3, 5]),
+        ("complete", [6, 0, 2, 3, 5, 7, 1, 4]),
+        ("average", [7, 6, 0, 2, 3, 5, 1, 4]),
+        ("weighted", [1, 6, 0, 2, 3, 5, 4, 7]),
+    ],
+)
+def test_heatmap_clustering_tie_order(method, expected_order):
+    """
+    Discrete values such as pass/warn/fail statuses give many exactly tied distances, so the
+    clustered row order depends on how ties are broken: the earliest rows merge first.
+    """
+    data = [
+        [0.25, 0.25, 0.25, 0.25],
+        [1.0, 0.25, 0.25, 0.5],
+        [0.25, 0.25, 0.25, 0.25],
+        [0.25, 0.25, 0.25, 0.25],
+        [1.0, 0.25, 1.0, 0.5],
+        [0.25, 0.25, 0.25, 0.25],
+        [0.5, 0.25, 0.5, 0.25],
+        [1.0, 1.0, 1.0, 0.25],
+    ]
+    ycats = [f"S{i}" for i in range(len(data))]
+
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=data,
+            xcats=["X1", "X2", "X3", "X4"],
+            ycats=ycats,
+            pconfig=heatmap.HeatmapConfig(
+                id=f"heatmap_cluster_ties_{method}",
+                title="Heatmap Cluster Ties",
+                cluster_rows=True,
+                cluster_cols=False,
+                cluster_method=method,
+            ),
+        )
+    )
+
+    ds = report.plot_data[plot.anchor]["datasets"][0]
+    assert ds["ycats_clustered"] == [ycats[i] for i in expected_order]
 
 
 def test_scatter():
@@ -1601,3 +1655,9 @@ def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
             assert is_running_under_rosetta() is expected
     finally:
         is_running_under_rosetta.cache_clear()
+
+
+def test_export_processes_start_method():
+    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    assert ExportProcess.__bases__ == (expected,)
+    assert BatchExportProcess.__bases__ == (expected,)
