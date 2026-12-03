@@ -79,7 +79,12 @@ def parse_bcftools_stats(module: BaseMultiqcModule) -> int:
             s = line.split("\t")
             # Get the sample names - one per 'set'
             if s[0] == "ID":
-                s_name = module.clean_s_name(s[2], f)
+                split_set = re.fullmatch(r"(.+):(known|novel) \(sites .+\)", s[2].rstrip())
+                if split_set:
+                    # Filename cleaning would discard the split-by-ID suffix.
+                    s_name = f"{module.clean_s_name(split_set[1], f)} ({split_set[2]})"
+                else:
+                    s_name = module.clean_s_name(s[2], f)
                 s_names.append(s_name)
                 if s_name in bcftools_stats:
                     log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
