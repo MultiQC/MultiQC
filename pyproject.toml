@@ -313,13 +313,16 @@ disco = "multiqc.templates.disco"
 #before_report_generation = "myplugin.hooks:before_report_generation"
 #execution_finish = "myplugin.hooks:execution_finish"
 
-[tool.setuptools]
-packages = ["multiqc"]
-package-data = { multiqc = ["**/*"] }
+[tool.setuptools.packages.find]
+include = ["multiqc*"]
+# Untracked build leftovers in a dev checkout
+exclude = ["*.__pycache__", "*.node_modules", "*.node_modules.*"]
+
+[tool.setuptools.package-data]
+"*" = ["*"]
 
 [tool.setuptools.exclude-package-data]
-# The "**/*" above also picks up untracked build leftovers in a dev checkout
-multiqc = ["templates/*/node_modules/*", "*/__pycache__/*", "*.py[cod]", "*.DS_Store"]
+"*" = ["*.py[cod]", ".DS_Store"]
 
 [tool.ruff]
 line-length = 120
