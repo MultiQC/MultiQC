@@ -9,10 +9,9 @@ import logging
 import math
 from collections import OrderedDict, defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, NewType, TypedDict, Union, cast
+from typing import TYPE_CHECKING, Any, Literal, NewType, TypedDict, Union, cast
 
 import numpy as np
-import plotly.graph_objects as go  # type: ignore
 import polars as pl
 from natsort import natsorted
 from pydantic import BaseModel, Field
@@ -33,6 +32,9 @@ from multiqc.types import Anchor, SampleName
 from multiqc.utils import mqc_colour
 from multiqc.utils.util_functions import scipy_hierarchy_leaves_list, scipy_hierarchy_linkage, scipy_pdist
 from multiqc.validation import ValidatedConfig
+
+if TYPE_CHECKING:
+    import plotly.graph_objects as go  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -694,14 +696,16 @@ class Dataset(BaseDataset):
 
     def create_figure(
         self,
-        layout: go.Layout,
+        layout: "go.Layout",
         is_log=False,
         is_pct=False,
         **kwargs,
-    ) -> go.Figure:
+    ) -> "go.Figure":
         """
         Create a Plotly figure for a dataset
         """
+        import plotly.graph_objects as go  # lazy: Plotly is an optional dependency
+
         fig = go.Figure(layout=layout)
 
         for cat in self.cats:
@@ -909,13 +913,14 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
         uses_multicategory = any(ds.group_labels for ds in model.datasets)
 
         # Configure yaxis based on whether we're using multicategory
+        yaxis_config: dict[str, Any]
         if uses_multicategory:
             yaxis_config = {
                 "showgrid": False,
                 "automargin": True,  # to make sure there is enough space for ticks labels
                 "title": None,
-                "hoverformat": model.layout.xaxis.hoverformat,
-                "ticksuffix": model.layout.xaxis.ticksuffix,
+                "hoverformat": None,
+                "ticksuffix": None,
                 # For multicategory, don't set type or categoryorder - let Plotly auto-detect
             }
         else:
@@ -924,33 +929,33 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
                 "categoryorder": "trace",  # keep sample order
                 "automargin": True,  # to make sure there is enough space for ticks labels
                 "title": None,
-                "hoverformat": model.layout.xaxis.hoverformat,
-                "ticksuffix": model.layout.xaxis.ticksuffix,
+                "hoverformat": None,
+                "ticksuffix": None,
                 # Prevent JavaScript from automatically parsing categorical values as numbers:
                 "type": "category",
             }
 
-        model.layout.update(
+        model.set_plotly_layout(
             height=height,
             barmode=barmode,
             bargroupgap=0,
             bargap=0.2,
             yaxis=yaxis_config,
             xaxis={
-                "title": {"text": model.layout.yaxis.title.text},
-                "hoverformat": model.layout.yaxis.hoverformat,
-                "ticksuffix": model.layout.yaxis.ticksuffix,
+                "title": {"text": model.layout.yaxis.title},
+                "hoverformat": None,
+                "ticksuffix": None,
             },
             # Re-initiate legend to reset to default legend location on the top right
-            legend=go.layout.Legend(
+            legend={
                 # We use legend groups with subplots to simulate standard legend interactivity
                 # like we had a standard bar graph without subplots. We need to remove the space
                 # between the legend groups to make it look like a single legend.
-                tracegroupgap=0,
+                "tracegroupgap": 0,
                 # Plotly plots the grouped bar graph in a reversed order in respect to
                 # the legend, so reversing the legend to match it:
-                traceorder="normal" if barmode != "group" else "reversed",
-            ),
+                "traceorder": "normal" if barmode != "group" else "reversed",
+            },
             # Use "closest" for multicategory to show only the hovered bar, otherwise "y unified"
             hovermode="closest" if uses_multicategory else "y unified",
             hoverlabel={
@@ -961,14 +966,14 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
         )
 
         if getattr(config, "barplot_legend_on_bottom", False):
-            model.layout.update(
-                legend=go.layout.Legend(
-                    orientation="h",
-                    x=0.5,
-                    xanchor="center",
-                    y=-0.5,
-                    yanchor="top",
-                ),
+            model.set_plotly_layout(
+                legend={
+                    "orientation": "h",
+                    "x": 0.5,
+                    "xanchor": "center",
+                    "y": -0.5,
+                    "yanchor": "top",
+                },
             )
 
         for dataset in model.datasets:
@@ -1077,7 +1082,7 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
             for dataset in model.datasets:
                 dataset.cats.sort(key=lambda cat: sum(cat.data))
                 # But reversing the legend so the largest bars are still on the top
-                model.layout.legend.traceorder = "reversed"
+                model.set_plotly_layout(legend={"traceorder": "reversed"})
 
         return BarPlot(
             **model.__dict__,

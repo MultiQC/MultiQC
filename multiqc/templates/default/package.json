@@ -1,18 +1,21 @@
 {
   "name": "multiqc-default-template",
   "version": "1.30.0",
-  "description": "Default template for MultiQC reports",
+  "description": "Default template for MultiQC reports (Apache ECharts plotting engine)",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build --emptyOutDir",
     "watch": "vite build --emptyOutDir --watch",
-    "dev": "vite build --emptyOutDir --watch"
+    "dev": "vite build --emptyOutDir --watch",
+    "build:echarts": "node build-echarts.mjs"
   },
   "devDependencies": {
     "@popperjs/core": "^2.11.8",
     "bootstrap": "^5.3.9",
     "dompurify": "^3.4.17",
+    "echarts": "6.1.0",
+    "esbuild": "^0.27.0",
     "sass": "^1.108.2",
     "terser": "^5.51.2",
     "vite": "^8.3.8"

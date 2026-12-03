@@ -9,9 +9,8 @@ import math
 import os
 import random
 from collections.abc import Mapping, Sequence
-from typing import Any, Generic, Literal, TypeVar, Union, cast
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, Union, cast
 
-import plotly.graph_objects as go  # type: ignore
 import polars as pl
 from natsort import natsorted
 from pydantic import Field
@@ -31,6 +30,9 @@ from multiqc.types import Anchor, SampleName
 from multiqc.utils import mqc_colour
 from multiqc.utils.util_functions import update_dict
 from multiqc.validation import ValidatedConfig, add_validation_warning
+
+if TYPE_CHECKING:
+    import plotly.graph_objects as go  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -212,14 +214,16 @@ class Dataset(BaseDataset, Generic[KeyT, ValT]):
 
     def create_figure(
         self,
-        layout: go.Layout,
+        layout: "go.Layout",
         is_log: bool = False,
         is_pct: bool = False,
         **kwargs,
-    ) -> go.Figure:
+    ) -> "go.Figure":
         """
         Create a Plotly figure for a dataset
         """
+        import plotly.graph_objects as go  # lazy: Plotly is an optional dependency
+
         if layout.showlegend is True:
             # Extra space for legend
             if hasattr(layout, "height") and isinstance(layout.height, int):
@@ -645,7 +649,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
         model.datasets = [Dataset.create(d, lines, pconfig) for d, lines in zip(model.datasets, lists_of_lines)]
 
         # Make a tooltip always show on hover over any point on plot
-        model.layout.hoverdistance = -1
+        model.set_plotly_layout(hoverdistance=-1)
 
         return LinePlot(**model.__dict__, sample_names=sample_names)
 

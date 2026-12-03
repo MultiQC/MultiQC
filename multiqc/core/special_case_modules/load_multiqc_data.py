@@ -20,13 +20,13 @@ from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, Section
 from multiqc.core import plot_data_store
 from multiqc.core.software_versions import parse_version, sort_versions
-from multiqc.modules.fastqc.sequence_content import restore_sequence_content
 from multiqc.plots.bargraph import BarPlotInputData
 from multiqc.plots.box import BoxPlotInputData
 from multiqc.plots.heatmap import HeatmapNormalizedInputData
 from multiqc.plots.linegraph import LinePlotNormalizedInputData
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.scatter import ScatterNormalizedInputData
+from multiqc.plots.seqcontent import SeqContentNormalizedInputData, convert_legacy_sections
 from multiqc.plots.violin import ViolinPlotInputData
 from multiqc.types import Anchor, PlotType
 
@@ -67,6 +67,8 @@ def create_plot_input_data_only(plot_input_data_dict: dict) -> NormalizedPlotInp
         plot_input = BoxPlotInputData(**processed_dict)
     elif plot_type == PlotType.HEATMAP:
         plot_input = HeatmapNormalizedInputData(**processed_dict)
+    elif plot_type == PlotType.SEQCONTENT:
+        plot_input = SeqContentNormalizedInputData(**processed_dict)
     elif plot_type == PlotType.VIOLIN or plot_type == PlotType.TABLE:
         plot_input = ViolinPlotInputData(**processed_dict)
     elif plot_type == PlotType.SCATTER:
@@ -105,6 +107,10 @@ def create_plot_from_input_data(plot_input: NormalizedPlotInputData) -> Plot | s
         from multiqc.plots.heatmap import HeatmapPlot
 
         return HeatmapPlot.from_inputs(cast(HeatmapNormalizedInputData, plot_input))
+    elif plot_input.plot_type == PlotType.SEQCONTENT:
+        from multiqc.plots.seqcontent import SeqContentPlot
+
+        return SeqContentPlot.from_inputs(cast(SeqContentNormalizedInputData, plot_input))
     else:
         log.warning(f"Unknown plot type {plot_input.plot_type}, cannot create plot object")
         return None
@@ -321,9 +327,9 @@ class LoadMultiqcData(BaseMultiqcModule):
                         log.debug(f"Loading module {mod.name} from parquet")
 
                     try:
-                        restore_sequence_content(mod)
+                        convert_legacy_sections(mod)
                     except Exception as e:
-                        log.error(f"Error restoring FastQC sequence content from {path}: {e}")
+                        log.error(f"Error converting sequence content from {path}: {e}")
                         if config.strict:
                             raise
                     report.modules.append(mod)
