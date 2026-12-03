@@ -1,3 +1,25 @@
+from typing import Any
+
+
+class SectionData:
+    data: dict[str, dict]
+    headers: dict[str, Any]
+
+    def __init__(self):
+        self.data = {}
+        self.headers = {}
+
+    def update(self, data: dict[str, dict], headers: dict[str, dict]):
+        self.data.update(data)
+        self.headers.update(headers)
+
+    def update_sample(self, data: dict[str, Any], headers: dict[str, dict], sample: str):
+        if sample not in self.data:
+            self.data[sample] = {}
+        self.data[sample].update(data)
+        self.headers.update(headers)
+
+
 def clean_title_case(col_id):
     title = col_id.title() if col_id[0:1].islower() else col_id
     for str in ["Bc", "bc", "Umi", "Igk", "Igh", "Igl", "Vj", "q30"]:
