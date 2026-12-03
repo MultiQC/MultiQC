@@ -21,7 +21,6 @@ from .common import (
     pct_col,
     proportion_pct_col,
     read_count_col,
-    resolve_sample_name,
 )
 
 log = logging.getLogger(__name__)
@@ -50,24 +49,27 @@ ORIGIN_LABELS: dict[str, str] = {
 }
 
 
-def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any] | None:
+def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv predict QC JSON dict into structured metrics."""
-    read_metrics = raw.get("read_metrics")
-    cnv_summary = raw.get("cnv_summary")
-    if not isinstance(read_metrics, dict) or not isinstance(cnv_summary, dict):
-        return None
-
     try:
         schema_version = raw["schema_version"]
         mode = raw["mode"]
         sample = raw["sample"]
         sex = raw["sex"]
+        read_metrics = raw["read_metrics"]
+        cnv_summary = raw["cnv_summary"]
+        if not isinstance(read_metrics, dict):
+            raise TypeError(f"Invalid 'read_metrics' object in ccnv predict QC report {filename}")
+        if not isinstance(cnv_summary, dict):
+            raise TypeError(f"Invalid 'cnv_summary' object in ccnv predict QC report {filename}")
 
         reads_examined = read_metrics["effective_reads_examined"]
         reads_kept = read_metrics["effective_reads_kept"]
         autosomal_reads_kept = read_metrics["autosomal_reads_kept"]
         sex_reads_kept = read_metrics["sex_reads_kept"]
         raw_drops = read_metrics["filter_drops"]
+        if not isinstance(raw_drops, dict):
+            raise TypeError(f"Invalid 'filter_drops' object in ccnv predict QC report {filename}")
         filter_drops: dict[str, int] = {key: raw_drops[key] for key in FILTER_DROP_CATEGORIES}
         total_bins = read_metrics["total_bins"]
         usable_bins = read_metrics["usable_bins"]
@@ -145,7 +147,6 @@ def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any] |
                 twin_prob = twin["twin_probability"]
                 twin_posteriors = twin["posteriors"]
                 raw_twin_call = twin["call"]
-                _ = (twin["fetal_sexes"], twin["confidence"], twin["male_ff"], twin["female_ff"])
             else:
                 is_twin = gestation == "twin"
                 twin_prob = None
@@ -248,16 +249,10 @@ def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
 
     for f, raw in iter_json_reports(module, "ccnv/predict"):
         parsed = parse_predict_report(raw, f["fn"])
-        if parsed is None:
-            log.debug(f"Skipping {f['fn']}: not a ccnv predict QC report")
-            continue
 
-        s_name = resolve_sample_name(
-            module,
-            f,
-            parsed["sample"],
-            (".ccnv.predict_qc.json", ".ccnv.predict_qc", "_qc.json", "_qc"),
-            placeholder="SAMPLE",
+        sample = parsed["sample"]
+        s_name = (
+            module.clean_s_name(sample, f) if isinstance(sample, str) and sample and sample != "SAMPLE" else f["s_name"]
         )
 
         if s_name in records:
@@ -320,8 +315,8 @@ def _add_general_stats(module: BaseMultiqcModule, records: dict[str, dict[str, A
         "lambda_gc": {
             "title": "Lambda GC",
             "description": "Genomic inflation factor of usable bin Z-scores (ideal ~1.0)",
-            "min": 1.0,
-            "scale": "YlOrRd",
+            "min": 0,
+            "scale": "RdYlBu-rev",
             "format": "{:.3f}",
         },
         "cnv_calls": int_col("CNV Calls", "Total called gain and loss segments", "OrRd"),
@@ -366,9 +361,9 @@ def _add_summary_section(module: BaseMultiqcModule, records: dict[str, dict[str,
         "lambda_gc": {
             "title": "Lambda GC",
             "description": "Genomic inflation factor of usable bin Z-scores",
-            "min": 1.0,
+            "min": 0,
             "format": "{:.3f}",
-            "scale": "YlOrRd",
+            "scale": "RdYlBu-rev",
         },
         "total_segments": int_col("Total Segments", "Total genomic segments produced by PELT segmentation", "Blues"),
         "gain_calls": int_col("Gain Calls", "Segments called as copy-number gains", "Blues"),
@@ -400,8 +395,6 @@ def _add_cnv_calls_section(module: BaseMultiqcModule, records: dict[str, dict[st
     alert = (
         count_alert(
             zero_samples,
-            "sample",
-            "samples",
             "had zero CNV gain or loss calls and is hidden from this plot.",
             "had zero CNV gain or loss calls and are hidden from this plot.",
         )
@@ -589,8 +582,6 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
         alerts.append(
             count_alert(
                 aneuploid,
-                "sample",
-                "samples",
                 "flagged with a sex chromosome aneuploidy (SCA) call.",
                 "flagged with sex chromosome aneuploidy (SCA) calls.",
                 level="danger",
@@ -600,16 +591,7 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
         s_name for s_name, rec in prenatal_records.items() if rec["low_ff_warning"] or rec["prenatal_warnings"]
     )
     if warned:
-        alerts.append(
-            count_alert(
-                warned,
-                "sample",
-                "samples",
-                "triggered prenatal QC warnings (see Warnings column).",
-                "triggered prenatal QC warnings (see Warnings column).",
-                level="warning",
-            )
-        )
+        alerts.append(count_alert(warned, "triggered prenatal QC warnings (see Warnings column).", level="warning"))
 
     module.add_section(
         name="Prenatal Summary",
@@ -632,17 +614,7 @@ def _add_prenatal_ff_plot(module: BaseMultiqcModule, prenatal_records: dict[str,
             plot_data[s_name] = sample_ff
 
     missing = sorted(set(prenatal_records) - set(plot_data))
-    alert = (
-        count_alert(
-            missing,
-            "sample",
-            "samples",
-            "had no non-zero fetal fraction estimates to plot.",
-            "had no non-zero fetal fraction estimates to plot.",
-        )
-        if missing
-        else None
-    )
+    alert = count_alert(missing, "had no non-zero fetal fraction estimates to plot.") if missing else None
     module.add_section(
         name="Prenatal Fetal Fraction Estimators",
         anchor="ccnv-predict-prenatal-ff",
@@ -686,8 +658,6 @@ def _add_prenatal_origin_plot(module: BaseMultiqcModule, prenatal_records: dict[
     alert = (
         count_alert(
             zero_samples,
-            "sample",
-            "samples",
             "had no prenatal segment origin calls and is hidden from this plot.",
             "had no prenatal segment origin calls and are hidden from this plot.",
         )

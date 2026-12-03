@@ -6,7 +6,7 @@ import pytest
 
 from multiqc import BaseMultiqcModule, config, report
 from multiqc.modules.ccnv.extract import parse_ccnv_extract, parse_extract_report
-from multiqc.types import ColumnKey, SampleGroup, SectionKey
+from multiqc.types import ColumnKey, LoadedFileDict, SampleGroup, SectionKey
 
 
 def _paired_end_payload(**overrides: Any) -> dict[str, Any]:
@@ -99,7 +99,7 @@ def _single_end_payload(**overrides: Any) -> dict[str, Any]:
     return payload
 
 
-def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> dict[str, Any]:
+def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> LoadedFileDict[Any]:
     text = payload if isinstance(payload, str) else json.dumps(payload)
     return {
         "fn": fn,
@@ -110,9 +110,10 @@ def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> dict[
     }
 
 
-def _make_module(files: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> BaseMultiqcModule:
+def _make_module(files: list[LoadedFileDict[Any]], monkeypatch: pytest.MonkeyPatch) -> BaseMultiqcModule:
     module = BaseMultiqcModule(name="ccnv", anchor="ccnv")
-    monkeypatch.setattr(module, "find_log_files", lambda _sp, **_kwargs: iter(files))
+    cleaned: list[LoadedFileDict[Any]] = [{**f, "s_name": module.clean_s_name(f["fn"], f)} for f in files]
+    monkeypatch.setattr(module, "find_log_files", lambda _sp, **_kwargs: iter(cleaned))
     return module
 
 
@@ -165,14 +166,13 @@ def test_parse_extract_without_run_and_zero_denominators() -> None:
     assert parsed["metrics"]["pct_mate_dedup"] is None
 
 
-def test_parse_extract_non_extract_returns_none_and_missing_required_raises_keyerror() -> None:
-    assert parse_extract_report({"tool": "other"}, "other.json") is None
-    predict_like = {
-        "schema_version": "2.0.0",
-        "read_metrics": {"effective_reads_examined": 100},
-        "cnv_summary": {"total_segments": 1},
-    }
-    assert parse_extract_report(predict_like, "predict.json") is None
+def test_parse_extract_malformed_or_missing_required_raises() -> None:
+    with pytest.raises(KeyError, match="other.ccnv.extract_qc.json"):
+        parse_extract_report({"tool": "other"}, "other.ccnv.extract_qc.json")
+
+    bad_type = _paired_end_payload(read_metrics=None)
+    with pytest.raises(TypeError, match="bad_type.ccnv.extract_qc.json"):
+        parse_extract_report(bad_type, "bad_type.ccnv.extract_qc.json")
 
     broken = _paired_end_payload()
     del broken["read_metrics"]["filter_mapq"]
@@ -261,14 +261,14 @@ def test_extract_fallback_naming_fullnames_invalid_and_ignore(monkeypatch: pytes
     config.fn_clean_sample_names = True
     mod_clean = _make_module(
         [
-            _make_log_file(fallback, "my_bam.ccnv.extract_qc.json", "my_bam.ccnv.extract_qc"),
-            _make_log_file(dup, "my_bam_qc.json", "my_bam_qc"),
-            _make_log_file(fallback, "_qc.json", "_qc"),
+            _make_log_file(fallback, "my_bam.ccnv.extract_qc.json", ""),
+            _make_log_file(dup, "my_bam.ccnv.extract_qc.json", ""),
+            _make_log_file(fallback, ".ccnv.extract_qc.json", ""),
         ],
         monkeypatch,
     )
     assert parse_ccnv_extract(mod_clean) == 2
-    assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"my_bam", "qc"}
+    assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"my_bam", ".ccnv.extract_qc.json"}
     assert report.saved_raw_data["multiqc_ccnv_extract"]["my_bam"]["num_bins"] == 99
 
     report.reset()
@@ -282,7 +282,7 @@ def test_extract_fallback_naming_fullnames_invalid_and_ignore(monkeypatch: pytes
     assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"my_bam.ccnv.extract_qc.json"}
 
     report.reset()
-    unreadable: dict[str, Any] = {
+    unreadable: LoadedFileDict[Any] = {
         "fn": "unreadable.json",
         "root": "/tmp",
         "sp_key": "ccnv/extract",

@@ -6,7 +6,7 @@ import pytest
 
 from multiqc import BaseMultiqcModule, config, report
 from multiqc.modules.ccnv.predict import parse_ccnv_predict, parse_predict_report
-from multiqc.types import ColumnKey, SampleGroup, SectionKey
+from multiqc.types import ColumnKey, LoadedFileDict, SampleGroup, SectionKey
 
 
 def _germline_payload(**overrides: Any) -> dict[str, Any]:
@@ -133,7 +133,7 @@ def _prenatal_singleton_payload() -> dict[str, Any]:
     )
 
 
-def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> dict[str, Any]:
+def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> LoadedFileDict[Any]:
     text = payload if isinstance(payload, str) else json.dumps(payload)
     return {
         "fn": fn,
@@ -144,9 +144,10 @@ def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> dict[
     }
 
 
-def _make_module(files: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> BaseMultiqcModule:
+def _make_module(files: list[LoadedFileDict[Any]], monkeypatch: pytest.MonkeyPatch) -> BaseMultiqcModule:
     module = BaseMultiqcModule(name="ccnv", anchor="ccnv")
-    monkeypatch.setattr(module, "find_log_files", lambda _sp, **_kwargs: iter(files))
+    cleaned: list[LoadedFileDict[Any]] = [{**f, "s_name": module.clean_s_name(f["fn"], f)} for f in files]
+    monkeypatch.setattr(module, "find_log_files", lambda _sp, **_kwargs: iter(cleaned))
     return module
 
 
@@ -288,8 +289,13 @@ def test_parse_zero_denominators_and_null_floats() -> None:
     assert parsed["metrics"]["frag_high_mw_fraction"] is None
 
 
-def test_parse_non_ccnv_returns_none_and_missing_required_raises_keyerror() -> None:
-    assert parse_predict_report({"tool": "other", "value": 1}, "other.json") is None
+def test_parse_malformed_or_missing_required_raises() -> None:
+    with pytest.raises(KeyError, match="other.ccnv.predict_qc.json"):
+        parse_predict_report({"tool": "other", "value": 1}, "other.ccnv.predict_qc.json")
+
+    bad_type = _germline_payload(cnv_summary=None)
+    with pytest.raises(TypeError, match="bad_type.ccnv.predict_qc.json"):
+        parse_predict_report(bad_type, "bad_type.ccnv.predict_qc.json")
 
     broken = _germline_payload()
     del broken["read_metrics"]["effective_reads_kept"]
@@ -437,7 +443,7 @@ def test_predict_fullnames_and_unreadable_file(monkeypatch: pytest.MonkeyPatch) 
     config.preserve_module_raw_data = True
     config.fn_clean_sample_names = False
 
-    unreadable: dict[str, Any] = {
+    unreadable: LoadedFileDict[Any] = {
         "fn": "unreadable.json",
         "root": "/tmp",
         "sp_key": "ccnv/predict",

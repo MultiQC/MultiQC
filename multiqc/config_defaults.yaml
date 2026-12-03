@@ -396,6 +396,11 @@ fn_clean_exts:
   - "_hifi_trimmer"
   - ".hifi_trimmer"
   - "_trimmer"
+  - ".ccnv.extract_qc.json"
+  - ".ccnv.predict_qc.json"
+  - ".ccnv.reference_qc.json"
+  - ".ccnv.ref_qc.json"
+  - { type: "regex", pattern: "\\.ccnv$", module: "ccnv" }
 
 # Search patterns for grouping paired samples in general stats (e.g. fastq R1/R2)
 # Affects all modules that support it (e.g. fastqc, cutadapt)

@@ -17,8 +17,6 @@ from .common import (
     int_col,
     iter_json_reports,
     pct_col,
-    resolve_sample_name,
-    strip_qc_suffix,
 )
 
 log = logging.getLogger(__name__)
@@ -46,23 +44,23 @@ def _branch_label(branch_name: str) -> str:
     return BRANCH_LABELS.get(branch_name, branch_name.replace("_", " ").title())
 
 
-def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any] | None:
+def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv reference / ref-qc QC JSON dict into structured metrics."""
-    overall_verdict = raw.get("overall_verdict")
-    parameters = raw.get("parameters")
-    cohort = raw.get("cohort")
-    branches_raw = raw.get("branches")
-    if (
-        not isinstance(overall_verdict, str)
-        or not isinstance(parameters, dict)
-        or not isinstance(cohort, dict)
-        or not isinstance(branches_raw, dict)
-    ):
-        return None
-
     try:
+        overall_verdict = raw["overall_verdict"]
         worst_severity = raw["worst_severity"]
         messages = list(raw["messages"])
+        parameters = raw["parameters"]
+        cohort = raw["cohort"]
+        branches_raw = raw["branches"]
+        if not isinstance(overall_verdict, str):
+            raise TypeError(f"Invalid 'overall_verdict' in ccnv reference QC report {filename}")
+        if not isinstance(parameters, dict):
+            raise TypeError(f"Invalid 'parameters' object in ccnv reference QC report {filename}")
+        if not isinstance(cohort, dict):
+            raise TypeError(f"Invalid 'cohort' object in ccnv reference QC report {filename}")
+        if not isinstance(branches_raw, dict):
+            raise TypeError(f"Invalid 'branches' object in ccnv reference QC report {filename}")
 
         bin_size = parameters["bin_size"]
         mode = parameters["mode"]
@@ -112,14 +110,18 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
             raise KeyError(f"Invalid 'sex_inference' object in ccnv reference QC report {filename}")
         try:
             sex_inference_cutoff = sex_inference["cutoff"]
-            sex_fractions = [
-                float(x) for x in sex_inference["fractions"] if isinstance(x, (int, float)) and not isinstance(x, bool)
-            ]
+            raw_fractions = sex_inference["fractions"]
             sex_inference_passed = bool(sex_inference["passed"])
         except KeyError as err:
             raise KeyError(f"Missing required field {err} in ccnv reference QC report {filename}") from err
+        for val in raw_fractions:
+            if val is None:
+                continue
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                raise TypeError(f"Invalid sex_inference fraction {val!r} in ccnv reference QC report {filename}")
+            sex_fractions.append(float(val))
         quarantined = sex_inference.get("quarantined_indices")
-        n_quarantined = len(quarantined) if isinstance(quarantined, list) else 0
+        n_quarantined = len(quarantined) if isinstance(quarantined, list) else None
         raw_reason = sex_inference.get("reason")
         sex_inference_reason = str(raw_reason) if raw_reason is not None else None
 
@@ -165,12 +167,6 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
                 signal_contig = sig_raw["signal_contig"]
                 signal_n_bins = sig_raw["n_bins"]
                 signal_n_valid = sig_raw["n_valid"]
-                _ = (
-                    sig_raw["mean_of_means"],
-                    sig_raw["std_of_means"],
-                    sig_raw["n_mean_outlier"],
-                    sig_raw["n_low_refs"],
-                )
                 signal_n_usable = sig_raw["n_usable"]
                 signal_usable_pct = sig_raw["usable_pct"]
             except KeyError as err:
@@ -270,17 +266,10 @@ def parse_ccnv_reference(module: BaseMultiqcModule) -> int:
 
     for f, raw in iter_json_reports(module, "ccnv/reference"):
         parsed = parse_reference_report(raw, f["fn"])
-        if parsed is None:
-            log.debug(f"Skipping {f['fn']}: not a ccnv reference QC report")
-            continue
 
         ref_path = parsed["reference_path"]
-        preferred = strip_qc_suffix(Path(ref_path).name, (".ccnv",)) if isinstance(ref_path, str) and ref_path else None
-        ref_name = resolve_sample_name(
-            module,
-            f,
-            preferred,
-            (".ccnv.reference_qc.json", ".ccnv.reference_qc", ".ccnv.ref_qc.json", ".ccnv.ref_qc", "_qc.json", "_qc"),
+        ref_name = (
+            module.clean_s_name(Path(ref_path).name, f) if isinstance(ref_path, str) and ref_path else f["s_name"]
         )
 
         if ref_name in records:
@@ -376,10 +365,8 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
         alerts.append(
             count_alert(
                 failed,
-                "reference",
-                "references",
                 "failed reference usability QC (`FAIL`; see Messages column).",
-                "failed reference usability QC (`FAIL`; see Messages column).",
+                noun="reference",
                 level="danger",
             )
         )
@@ -388,10 +375,8 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
         alerts.append(
             count_alert(
                 warned,
-                "reference",
-                "references",
                 "completed reference QC with warnings (`WARN`; see Messages column).",
-                "completed reference QC with warnings (`WARN`; see Messages column).",
+                noun="reference",
                 level="warning",
             )
         )
@@ -490,10 +475,10 @@ def _add_branch_sections(module: BaseMultiqcModule, records: dict[str, dict[str,
     bin_alert = (
         count_alert(
             empty_branches,
-            "branch",
-            "branches",
             "had zero bins and is hidden from this plot.",
             "had zero bins and are hidden from this plot.",
+            noun="branch",
+            plural_noun="branches",
         )
         if empty_branches
         else None
@@ -542,10 +527,8 @@ def _add_cohort_sex_section(module: BaseMultiqcModule, records: dict[str, dict[s
     alert = (
         count_alert(
             missing,
-            "reference",
-            "references",
             "did not report cohort sample sex counts (for example, flat FASTA references).",
-            "did not report cohort sample sex counts (for example, flat FASTA references).",
+            noun="reference",
         )
         if missing
         else None

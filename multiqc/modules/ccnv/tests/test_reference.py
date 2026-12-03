@@ -6,6 +6,7 @@ import pytest
 
 from multiqc import BaseMultiqcModule, config, report
 from multiqc.modules.ccnv.reference import parse_ccnv_reference, parse_reference_report
+from multiqc.types import LoadedFileDict
 
 
 def _flat_ref_payload(**overrides: Any) -> dict[str, Any]:
@@ -191,7 +192,7 @@ def _prenatal_ref_payload() -> dict[str, Any]:
     return payload
 
 
-def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> dict[str, Any]:
+def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> LoadedFileDict[Any]:
     text = payload if isinstance(payload, str) else json.dumps(payload)
     return {
         "fn": fn,
@@ -202,9 +203,10 @@ def _make_log_file(payload: str | dict[str, Any], fn: str, s_name: str) -> dict[
     }
 
 
-def _make_module(files: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> BaseMultiqcModule:
+def _make_module(files: list[LoadedFileDict[Any]], monkeypatch: pytest.MonkeyPatch) -> BaseMultiqcModule:
     module = BaseMultiqcModule(name="ccnv", anchor="ccnv")
-    monkeypatch.setattr(module, "find_log_files", lambda _sp, **_kwargs: iter(files))
+    cleaned: list[LoadedFileDict[Any]] = [{**f, "s_name": module.clean_s_name(f["fn"], f)} for f in files]
+    monkeypatch.setattr(module, "find_log_files", lambda _sp, **_kwargs: iter(cleaned))
     return module
 
 
@@ -287,11 +289,15 @@ def test_parse_partial_branch_n_valid_zero_and_failed_sex_inference() -> None:
     }
 
     parsed = parse_reference_report(payload, "partial.json")
-    assert parsed is not None
-    assert parsed["overview"]["n_quarantined"] == 0
+    assert parsed["overview"]["n_quarantined"] is None
     assert parsed["sex_inference_cutoff"] is None
     assert parsed["sex_inference_passed"] is False
     assert parsed["sex_fractions"] == [0.0001, 0.0002]
+
+    bad_frac = copy.deepcopy(payload)
+    bad_frac["cohort"]["sex_inference"]["fractions"] = [0.0001, "bad"]
+    with pytest.raises(TypeError, match="bad_frac.json"):
+        parse_reference_report(bad_frac, "bad_frac.json")
 
     auto = parsed["branches"]["autosomal"]
     assert auto["mean_of_means"] is None
@@ -303,8 +309,13 @@ def test_parse_partial_branch_n_valid_zero_and_failed_sex_inference() -> None:
     assert male["signal_unmasked_pct"] == 0.0
 
 
-def test_parse_non_ccnv_returns_none_and_missing_required_raises_keyerror() -> None:
-    assert parse_reference_report({"read_metrics": {}, "cnv_summary": {}}, "predict.json") is None
+def test_parse_malformed_or_missing_required_raises() -> None:
+    with pytest.raises(KeyError, match="bad.ccnv.reference_qc.json"):
+        parse_reference_report({"read_metrics": {}, "cnv_summary": {}}, "bad.ccnv.reference_qc.json")
+
+    bad_branches = _flat_ref_payload(branches=[])
+    with pytest.raises(TypeError, match="bad_branches.ccnv.reference_qc.json"):
+        parse_reference_report(bad_branches, "bad_branches.ccnv.reference_qc.json")
 
     broken_param = _flat_ref_payload()
     del broken_param["parameters"]["bin_size"]
@@ -327,21 +338,19 @@ def test_reference_naming_and_fullnames(monkeypatch: pytest.MonkeyPatch) -> None
     config.fn_clean_sample_names = True
     mod_clean = _make_module(
         [
-            _make_log_file(with_path, "flat_equCab.ccnv.reference_qc.json", "flat_equCab.ccnv.reference_qc"),
-            _make_log_file(without_path, "cohort_ref.ccnv.reference_qc.json", "cohort_ref.ccnv.reference_qc"),
-            _make_log_file(without_path, "audited_ref.ccnv.ref_qc.json", "audited_ref.ccnv.ref_qc"),
-            _make_log_file(without_path, "legacy_ref_qc.json", "legacy_ref_qc"),
-            _make_log_file(without_path, "_qc.json", "_qc"),
+            _make_log_file(with_path, "flat_equCab.ccnv.reference_qc.json", ""),
+            _make_log_file(without_path, "cohort_ref.ccnv.reference_qc.json", ""),
+            _make_log_file(without_path, "audited_ref.ccnv.ref_qc.json", ""),
+            _make_log_file(without_path, ".ccnv.ref_qc.json", ""),
         ],
         monkeypatch,
     )
-    assert parse_ccnv_reference(mod_clean) == 5
+    assert parse_ccnv_reference(mod_clean) == 4
     assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {
         "flat_equCab",
         "cohort_ref",
         "audited_ref",
-        "legacy_ref",
-        "qc",
+        ".ccnv.ref_qc.json",
     }
 
     report.reset()
@@ -423,7 +432,7 @@ def test_render_reference_sections_alerts_and_escaping(monkeypatch: pytest.Monke
 
 
 def test_invalid_json_and_ignore_samples(monkeypatch: pytest.MonkeyPatch) -> None:
-    unreadable: dict[str, Any] = {
+    unreadable: LoadedFileDict[Any] = {
         "fn": "unreadable.json",
         "root": "/tmp",
         "sp_key": "ccnv/reference",

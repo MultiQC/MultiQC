@@ -121,16 +121,17 @@ def proportion_pct_col(
 
 def count_alert(
     items: list[str],
-    singular_noun: str,
-    plural_noun: str,
     singular_tail: str,
-    plural_tail: str,
+    plural_tail: str | None = None,
+    *,
+    noun: str = "sample",
+    plural_noun: str | None = None,
     level: str = "info",
 ) -> SectionAlert:
     if len(items) == 1:
-        message = f"**1 {singular_noun}** {singular_tail}"
+        message = f"**1 {noun}** {singular_tail}"
     else:
-        message = f"**{len(items)} {plural_noun}** {plural_tail}"
+        message = f"**{len(items)} {plural_noun or f'{noun}s'}** {plural_tail or singular_tail}"
     return SectionAlert(message=message, level=level, affected_samples=items)
 
 
@@ -143,32 +144,6 @@ def extract_run_version(raw: dict[str, Any]) -> str | None:
     if isinstance(version, str) and version.strip():
         return version.strip()
     return None
-
-
-def strip_qc_suffix(name: str, suffixes: tuple[str, ...]) -> str:
-    """Strip a canonical ccnv QC filename suffix when sample-name cleaning is enabled."""
-    if not config.fn_clean_sample_names:
-        return name
-    for suffix in suffixes:
-        if name.endswith(suffix):
-            trimmed = name.removesuffix(suffix)
-            return trimmed if trimmed else name
-    return name
-
-
-def resolve_sample_name(
-    module: BaseMultiqcModule,
-    f: LoadedFileDict[str],
-    preferred: str | None,
-    fallback_suffixes: tuple[str, ...],
-    *,
-    placeholder: str | None = None,
-) -> str:
-    """Resolve and clean a sample or reference name through MultiQC's clean_s_name."""
-    if isinstance(preferred, str) and preferred and preferred != placeholder:
-        return module.clean_s_name(preferred, f)
-    base = strip_qc_suffix(f["fn"], fallback_suffixes)
-    return module.clean_s_name(base, f)
 
 
 def iter_json_reports(module: BaseMultiqcModule, sp_key: str) -> Iterator[tuple[LoadedFileDict[str], dict[str, Any]]]:
@@ -230,8 +205,6 @@ def add_filter_drops_section(
     alert = (
         count_alert(
             zero_samples,
-            "sample",
-            "samples",
             "had zero filtered reads and is hidden from this plot.",
             "had zero filtered reads and are hidden from this plot.",
         )
@@ -337,27 +310,10 @@ def add_fragmentomics_section(
     alerts: list[SectionAlert] = []
     warned = sorted(s_name for s_name, rec in frag_records.items() if rec["fragmentomics_warnings"])
     if warned:
-        alerts.append(
-            count_alert(
-                warned,
-                "sample",
-                "samples",
-                "triggered fragmentomics warnings (see Warnings column).",
-                "triggered fragmentomics warnings (see Warnings column).",
-                level="warning",
-            )
-        )
+        alerts.append(count_alert(warned, "triggered fragmentomics warnings (see Warnings column).", level="warning"))
     missing = sorted(set(records) - set(frag_records))
     if missing:
-        alerts.append(
-            count_alert(
-                missing,
-                "sample",
-                "samples",
-                "did not include fragmentomics metadata.",
-                "did not include fragmentomics metadata.",
-            )
-        )
+        alerts.append(count_alert(missing, "did not include fragmentomics metadata."))
 
     table_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in frag_records.items()}
     module.add_section(

@@ -19,7 +19,6 @@ from .common import (
     parse_fragmentomics,
     pct_col,
     read_count_col,
-    resolve_sample_name,
 )
 
 log = logging.getLogger(__name__)
@@ -33,17 +32,8 @@ READ_DISPOSITION_CATEGORIES: dict[str, dict[str, str]] = {
 }
 
 
-def parse_extract_report(raw: dict[str, Any], filename: str) -> dict[str, Any] | None:
+def parse_extract_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv extract QC JSON dict into structured metrics."""
-    read_metrics = raw.get("read_metrics")
-    if (
-        not isinstance(read_metrics, dict)
-        or "cnv_summary" in raw
-        or "num_bins" not in raw
-        or "mate_dedup_skipped" not in read_metrics
-    ):
-        return None
-
     try:
         schema_version = raw["schema_version"]
         sample = raw["sample"]
@@ -52,6 +42,9 @@ def parse_extract_report(raw: dict[str, Any], filename: str) -> dict[str, Any] |
         contigs = raw["contigs"]
         num_bins = raw["num_bins"]
         fragmentomics = raw["fragmentomics"]
+        read_metrics = raw["read_metrics"]
+        if not isinstance(read_metrics, dict):
+            raise TypeError(f"Invalid 'read_metrics' object in ccnv extract QC report {filename}")
 
         reads_seen = read_metrics["reads_seen"]
         reads_kept = read_metrics["reads_kept"]
@@ -120,16 +113,10 @@ def parse_ccnv_extract(module: BaseMultiqcModule) -> int:
 
     for f, raw in iter_json_reports(module, "ccnv/extract"):
         parsed = parse_extract_report(raw, f["fn"])
-        if parsed is None:
-            log.debug(f"Skipping {f['fn']}: not a ccnv extract QC report")
-            continue
 
-        s_name = resolve_sample_name(
-            module,
-            f,
-            parsed["sample"],
-            (".ccnv.extract_qc.json", ".ccnv.extract_qc", "_qc.json", "_qc"),
-            placeholder="SAMPLE",
+        sample = parsed["sample"]
+        s_name = (
+            module.clean_s_name(sample, f) if isinstance(sample, str) and sample and sample != "SAMPLE" else f["s_name"]
         )
 
         if s_name in records:
@@ -251,8 +238,6 @@ def _add_read_disposition_section(module: BaseMultiqcModule, records: dict[str, 
     alert = (
         count_alert(
             zero_samples,
-            "sample",
-            "samples",
             "had zero target-contig reads and is hidden from this plot.",
             "had zero target-contig reads and are hidden from this plot.",
         )
