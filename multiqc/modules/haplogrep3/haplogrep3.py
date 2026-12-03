@@ -86,7 +86,13 @@ class MultiqcModule(BaseMultiqcModule):
                 data["not_found_polys"] = len(row["Not_Found_Polys"].split())
                 # Each polymorphism has a category in parentheses after it, for example "16519C (hotspot)".
                 data["remaining_polys"] = sum(1 for p in row["Remaining_Polys"].split() if not p.startswith("("))
-            parsed[row["SampleID"]] = data
+            s_name = self.clean_s_name(row["SampleID"], f)
+            if s_name in parsed:
+                log.warning(
+                    f"Sample '{s_name}' is in the Haplogrep 3 report '{f['fn']}' more than one time. "
+                    f"The last result replaces the earlier result."
+                )
+            parsed[s_name] = data
 
         if not parsed:
             log.debug(f"No samples in the Haplogrep 3 report '{f['fn']}'")

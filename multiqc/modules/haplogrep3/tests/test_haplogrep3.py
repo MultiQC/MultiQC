@@ -107,7 +107,7 @@ def test_haplogroup_with_apostrophe(tmp_path):
     assert data["SIM_L3"]["haplogroup"] == "L3e'i'k'x"
 
 
-def test_sample_names_are_not_changed(tmp_path):
+def test_sample_names_are_cleaned(tmp_path):
     # Haplogrep 3 writes a quote character in a sample name as two quote characters.
     content = f"""{HEADER}
 "HG002.sorted.bam"\t"H5a7"\t"1"\t"1.0000"\t"1-16569"
@@ -115,7 +115,7 @@ def test_sample_names_are_not_changed(tmp_path):
 \"\"\"quoted\"\"\"\t"H5a7"\t"1"\t"1.0000"\t"1-16569"
 """
     data = module_data(run_module(tmp_path, {"names.txt": content}))
-    assert list(data) == ["HG002.sorted.bam", "/data/HG004.cram", '"quoted"']
+    assert list(data) == ["HG002", "HG004", '"quoted"']
 
 
 def test_sample_in_two_reports_gives_warning(tmp_path, caplog):
@@ -126,6 +126,16 @@ def test_sample_in_two_reports_gives_warning(tmp_path, caplog):
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert "'HG002' is in more than one Haplogrep 3 report" in warnings[0]
+
+
+def test_sample_twice_in_one_report_gives_warning(tmp_path, caplog):
+    content = ONE_SAMPLE + ONE_SAMPLE.splitlines()[1].replace("H5a7", "H5a") + "\n"
+    with caplog.at_level(logging.WARNING, logger="multiqc.modules.haplogrep3.haplogrep3"):
+        data = module_data(run_module(tmp_path, {"a.txt": content}))
+    assert data["HG002"]["haplogroup"] == "H5a"
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "'HG002' is in the Haplogrep 3 report 'a.txt' more than one time" in warnings[0]
 
 
 def test_qc_file_is_ignored(tmp_path):
