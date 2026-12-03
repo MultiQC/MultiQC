@@ -218,16 +218,15 @@ class MultiqcModule(BaseMultiqcModule):
                     if end_data:
                         for trimmed_length in end_data["trimmed_lengths"]:
                             length = trimmed_length["len"]
+                            count = sum(trimmed_length["counts"])
                             if length not in self.cutadapt_length_counts[end][s_name]:
                                 self.cutadapt_length_counts[end][s_name][length] = 0
                                 self.cutadapt_length_exp[end][s_name][length] = 0
                                 self.cutadapt_length_obsexp[end][s_name][length] = 0
-                            self.cutadapt_length_counts[end][s_name][length] += trimmed_length["counts"][0]
+                            self.cutadapt_length_counts[end][s_name][length] += count
                             self.cutadapt_length_exp[end][s_name][length] += trimmed_length["expect"]
                             if trimmed_length["expect"] > 0:
-                                self.cutadapt_length_obsexp[end][s_name][length] += (
-                                    trimmed_length["counts"][0] / trimmed_length["expect"]
-                                )
+                                self.cutadapt_length_obsexp[end][s_name][length] += count / trimmed_length["expect"]
 
     def parse_log(self, f):
         """Go through log file looking for cutadapt output"""
