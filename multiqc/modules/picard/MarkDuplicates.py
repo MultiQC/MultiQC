@@ -27,6 +27,16 @@ def parse_reports(
     # Get custom config value
     merge_multiple_libraries: bool = getattr(config, "picard_config", {}).get("markdups_merge_multiple_libraries", True)
 
+    def merge_library_metrics(parsed_lists):
+        parsed_data = {}
+        for key, values in parsed_lists.items():
+            # Some numerical columns use an empty string for a missing value.
+            if all(isinstance(value, float) or value == "" for value in values):
+                parsed_data[key] = sum(0.0 if value == "" else value for value in values)
+            else:
+                parsed_data[key] = "/".join(str(value) for value in values)
+        return parsed_data
+
     # Function to save results at end of table
     def save_table_results(s_name, keys, parsed_data, recompute_merged_metrics):
         # No data
@@ -59,9 +69,7 @@ def parse_reports(
         data_by_sample[s_name] = parsed_data
         module.add_data_source(f, s_name, section="DuplicationMetrics")
 
-        # True at the end of the metrics table, so the next sample resets;
-        # False means carry on to the next library
-        return len(vals) < 6
+        return True
 
     # Go through logs and find Metrics
     for f in module.find_log_files(sp_key, filehandles=True):
@@ -94,10 +102,16 @@ def parse_reports(
             # Currently parsing the METRICS table
             elif in_stats_block:
                 vals = line.rstrip("\n").split("\t")
+                if vals == keys:
+                    continue
 
-                # End of the METRICS table, or multiple libraries, and we're not merging them
-                if len(vals) < 6 or (not merge_multiple_libraries and len(parsed_lists) > 0):
-                    parsed_data = {k: parsed_list[0] for k, parsed_list in parsed_lists.items()}
+                # End of the METRICS table
+                if len(vals) < 6:
+                    parsed_data = (
+                        merge_library_metrics(parsed_lists)
+                        if recompute_merged_metrics
+                        else {k: values[0] for k, values in parsed_lists.items()}
+                    )
                     if save_table_results(s_name, keys, parsed_data, recompute_merged_metrics):
                         # Reset for next file if returned True
                         s_name = None
@@ -106,6 +120,10 @@ def parse_reports(
                         in_stats_block = False
                         recompute_merged_metrics = False
                     continue
+
+                if not merge_multiple_libraries and parsed_lists:
+                    save_table_results(s_name, keys, {k: values[0] for k, values in parsed_lists.items()}, False)
+                    parsed_lists.clear()
 
                 # Parse the column values
                 if keys is not None:
@@ -122,17 +140,9 @@ def parse_reports(
                             pass
                         parsed_lists[k].append(v)
 
-        parsed_data = {}
-        for k in parsed_lists:
-            # Sometimes a numerical column will an empty string, so converting "" to 0.0
-            if all(isinstance(x, float) or x == "" for x in parsed_lists[k]):
-                parsed_data[k] = sum(0.0 if x == "" else x for x in parsed_lists[k])
-            else:
-                parsed_data[k] = "/".join(str(x) for x in parsed_lists[k])
-
         # Files with no extra lines after last library
         if in_stats_block:
-            save_table_results(s_name, keys, parsed_data, recompute_merged_metrics)
+            save_table_results(s_name, keys, merge_library_metrics(parsed_lists), recompute_merged_metrics)
 
     # Filter to strip out ignored sample names
     data_by_sample = module.ignore_samples(data_by_sample)
@@ -278,7 +288,7 @@ def estimate_library_size(d):
 
     readPairDuplicates = readPairs - uniqueReadPairs
 
-    if readPairs > 0 and readPairDuplicates > 0:
+    if readPairs > 0 and uniqueReadPairs > 0 and readPairDuplicates > 0:
         m = 1.0
         M = 100.0
 
