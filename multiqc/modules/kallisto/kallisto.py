@@ -98,6 +98,7 @@ class MultiqcModule(BaseMultiqcModule):
                         if frag_length is not None:
                             kallisto_data[s_name]["fragment_length"] = frag_length
                     s_name = total_reads = pseudo_aligned_reads = frag_length = None
+                    is_bus = False
 
     def kallisto_general_stats_table(self, kallisto_data):
         """Take the parsed stats from the Kallisto report and add it to the

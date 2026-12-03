@@ -52,6 +52,28 @@ def test_all_modules(module_id, entry_point, data_dir):
         assert len(report.general_stats_data) > 0 or len(m.sections) > 0
 
 
+def test_kallisto_bus_and_quant(tmp_path):
+    (tmp_path / "bus.log").write_text(
+        "[quant] will process sample 1: bus_input.fastq.gz\n"
+        "[quant] finding pseudoalignments for the reads ... done\n"
+        "[quant] processed 1,000 reads, 589 reads pseudoaligned\n"
+    )
+    (tmp_path / "quant.log").write_text(
+        "[quant] will process file 1: quant_input.fastq.gz\n"
+        "[quant] finding pseudoalignments for the reads ... done\n"
+        "[quant] processed 40 reads, 10 reads pseudoaligned\n"
+        "[quant] estimated average fragment length: 103.1\n"
+        "[quant] quantifying the abundances ... done\n"
+    )
+    parse_logs(tmp_path, run_modules=["kallisto"], no_version_check=True)
+
+    data = report.saved_raw_data["multiqc_kallisto"]
+    assert data["bus_input"]["total_reads"] == 1000
+    assert data["bus_input"]["pseudoaligned_reads"] == 589
+    assert data["quant_input"]["fragment_length"] == 103.1
+    assert data["quant_input"]["percent_aligned"] == 25
+
+
 def test_bcftools_stats_zero_depth_samples(tmp_path):
     """All-zero average depth values should still render a sequencing-depth plot."""
     stats_file = tmp_path / "rotavirus.stats.txt"

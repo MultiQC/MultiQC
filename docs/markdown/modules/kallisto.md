@@ -23,9 +23,9 @@ DOI: [10.1038/nbt.3519](https://doi.org/10.1038/nbt.3519)
 [BSD 2-Clause License](https://github.com/pachterlab/kallisto/blob/master/license.txt)
 :::
 
-**Note** - MultiQC parses the standard out from Kallisto, _not_ any of its output files
-(`abundance.h5`, `abundance.tsv`, and `run_info.json`). As such, you must capture the
-Kallisto stdout to a file when running to use the MultiQC module.
+MultiQC parses logs from `kallisto quant` and `kallisto bus`. Capture standard
+error when running Kallisto. The module does not read output files such as
+`abundance.h5`, `abundance.tsv`, or `run_info.json`.
 
 ### File search patterns
 
