@@ -127,6 +127,31 @@ WGS_COVERAGE_TSV = (
 )
 
 
+# riker `error` fixtures: hand-built rows in riker's exact column layout (src/commands/error.rs),
+# with rates and Q-scores computed the same way riker does. Each file has the overall
+# `all / all` row plus one stratified row, which the parser must ignore.
+ERROR_MISMATCH_TSV = (
+    "sample\tstratifier\tcovariate\ttotal_bases\terror_bases\tfrac_error\tq_score\n"
+    "HG00240\tall\tall\t4521000000\t3571590\t0.000790\t31.02\n"
+    "HG00240\tbq\t20\t812000000\t1015000\t0.001250\t29.03\n"
+)
+
+ERROR_INDEL_TSV = (
+    "sample\tstratifier\tcovariate\ttotal_bases\tnum_insertions\tnum_inserted_bases"
+    "\tnum_deletions\tnum_deleted_bases\tfrac_indel_error\tq_score\n"
+    "HG00240\tall\tall\t4525000000\t190050\t271000\t262450\t430100\t0.000100\t40.00\n"
+    "HG00240\tbq\t20\t812000000\t40000\t52000\t51000\t80000\t0.000112\t39.50\n"
+)
+
+ERROR_OVERLAP_TSV = (
+    "sample\tstratifier\tcovariate\toverlapping_read_bases\tbases_mismatching_ref_and_mate"
+    "\tbases_matching_mate_but_not_ref\tbases_in_three_way_disagreement"
+    "\tq_mismatching_ref_and_mate\tq_matching_mate_but_not_ref\tq_three_way_disagreement\n"
+    "HG00240\tall\tall\t1280000000\t640000\t128000\t3200\t33.01\t40.00\t56.02\n"
+    "HG00240\tbq\t20\t200000000\t200000\t20000\t1000\t30.00\t40.00\t53.01\n"
+)
+
+
 @pytest.fixture
 def run_riker_module(tmp_path):
     """Factory: write the given content to a temp file and run the riker module against it."""
@@ -272,6 +297,65 @@ def test_wgs_metrics(run_riker_module):
 def test_wgs_coverage(run_riker_module):
     module = run_riker_module("HG03953.wgs-coverage.txt", WGS_COVERAGE_TSV)
     _assert_one_sample_for_tool(module, "wgs", "HG03953")
+
+
+def _saved_error_data(run_riker_module, filename, content, data_key):
+    """Run the module with raw-data saving on and return one sample's saved row."""
+    from multiqc import config
+
+    original = config.preserve_module_raw_data
+    config.preserve_module_raw_data = True
+    try:
+        module = run_riker_module(filename, content)
+    finally:
+        config.preserve_module_raw_data = original
+    _assert_one_sample_for_tool(module, "error", "HG00240")
+    saved = module.saved_raw_data
+    assert saved is not None
+    data = saved.get(data_key)
+    assert data and "HG00240" in data, f"{data_key} missing HG00240"
+    return data["HG00240"]
+
+
+def test_error_mismatch(run_riker_module):
+    """Only the overall `all / all` row is kept; the `bq` row must not overwrite it."""
+    row = _saved_error_data(
+        run_riker_module, "HG00240.error-mismatch.txt", ERROR_MISMATCH_TSV, "multiqc_riker_error_mismatch"
+    )
+    assert row["total_bases"] == 4521000000
+    assert row["error_bases"] == 3571590
+    assert row["frac_error"] == 0.00079
+    assert row["q_score"] == 31.02
+
+
+def test_error_indel(run_riker_module):
+    """The indel `q_score` is stored as `indel_q_score` so it doesn't clash with the mismatch one."""
+    row = _saved_error_data(run_riker_module, "HG00240.error-indel.txt", ERROR_INDEL_TSV, "multiqc_riker_error_indel")
+    assert row["num_insertions"] == 190050
+    assert row["num_deletions"] == 262450
+    assert row["frac_indel_error"] == 0.0001
+    assert row["indel_q_score"] == 40.0
+    assert "q_score" not in row
+
+
+def test_error_overlap(run_riker_module):
+    row = _saved_error_data(
+        run_riker_module, "HG00240.error-overlap.txt", ERROR_OVERLAP_TSV, "multiqc_riker_error_overlap"
+    )
+    assert row["overlapping_read_bases"] == 1280000000
+    assert row["bases_mismatching_ref_and_mate"] == 640000
+    assert row["bases_matching_mate_but_not_ref"] == 128000
+    assert row["bases_in_three_way_disagreement"] == 3200
+    # The overlap bar plot is added as its own report section.
+    assert "riker_error_overlap" in report.plot_by_id
+
+
+def test_error_without_overall_row_is_skipped(run_riker_module):
+    """A file with only stratified rows (no `all / all`) has nothing to summarize."""
+    lines = ERROR_MISMATCH_TSV.splitlines(keepends=True)
+    content = lines[0] + lines[2]
+    with pytest.raises(ModuleNoSamplesFound):
+        run_riker_module("HG00240.error-mismatch.txt", content)
 
 
 def test_basic_base_distribution_data_file_has_all_bases(run_riker_module):
