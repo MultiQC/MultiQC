@@ -482,6 +482,14 @@ class MultiQCConfig(BaseModel):
                 "Strings appended to the built-in trim list, without overriding defaults.",
                 examples=[["sample_", "_processed"]],
             )
+            ignore_fn_clean_exts: list[str] | None = cfg(
+                "Exclude cleaning rules whose literal pattern matches one of these strings.",
+                examples=[[".fastq"]],
+            )
+            ignore_fn_clean_trim: list[str] | None = cfg(
+                "Exclude these strings from the sample name trim list.",
+                examples=[["_R1", "_R2"]],
+            )
             fn_clean_exts: list[str | CleanPattern] | None = cfg(
                 "Extensions stripped from sample names, eg. .gz, .fastq. Replaces the built-in list.",
                 examples=[[".gz", ".fastq", ".bam", {"type": "regex", "pattern": r"_S\d+_L\d+"}]],
