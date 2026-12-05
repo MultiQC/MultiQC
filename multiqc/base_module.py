@@ -1127,7 +1127,7 @@ class BaseMultiqcModule:
                 for row in rows:
                     column_ids.update(row.data.keys())
             for col_id in sorted(column_ids):
-                _headers[col_id] = cast(ColumnDict, {})
+                _headers[col_id] = {}
         else:
             # Make a copy
             _headers = {ColumnKey(col_id): cast(ColumnDict, col_dict.copy()) for col_id, col_dict in headers.items()}

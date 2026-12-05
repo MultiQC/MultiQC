@@ -78,7 +78,7 @@ dev = [
     "syrupy",       # to compare html snpashots, alternative to pytest-snapshot that
     # does work better with parametrized tests
     "pygithub",             # to generate changelog
-    "ty",                   # type checking (faster alternative to mypy)
+    "ty>=1.0.0",              # type checking (faster alternative to mypy)
     "beautifulsoup4",
     "jupyter",              # for jupyter notebook example
 ]
@@ -302,13 +302,15 @@ lint.ignore = ["F401"]   # unused-import
 include = ["multiqc", "tests"]
 exclude = ["multiqc/modules"]
 
-# ty is still in beta - ignore some rules that produce false positives with complex generics
+# Relax some ty rules that produce false positives with complex generics
 [tool.ty.rules]
-possibly-missing-attribute = "ignore"  # false positives for submodules like yaml.scanner
+possibly-missing-submodule = "ignore"  # false positives for submodules like yaml.scanner
 invalid-argument-type = "warn"  # often false positives with generics
-invalid-return-type = "warn"  # often false positives with generics
+invalid-explicit-return = "warn"  # often false positives with generics (renamed from invalid-return-type)
 invalid-assignment = "warn"  # often false positives with TypedDicts and generics
-unresolved-attribute = "warn"  # false positives with dict comprehensions
+missing-attribute = "warn"  # false positives with dict comprehensions (renamed from unresolved-attribute)
+incompatible-mutable-override = "warn"  # false positives with pydantic model field overrides
+not-callable = "warn"  # false positives with dynamic type forms
 
 [tool.pytest.ini_options]
 minversion = "6.0"
