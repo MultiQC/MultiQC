@@ -3629,7 +3629,7 @@ Properties:
 
 Per-module wrapper for General Stats column overrides.
 
-The `GeneralStatsModuleConfig` type is the value of each module entry in the `general_stats_columns` configuration option. It has a single `columns` key mapping column IDs to `GeneralStatsColumnConfig` settings.
+The `GeneralStatsModuleConfig` type is the value of each module entry in `general_stats_columns`. Its `columns` key maps column IDs to `GeneralStatsColumnConfig` settings. Its `exclude` key lists column IDs to omit.
 
 Example:
 
@@ -3644,6 +3644,7 @@ general_stats_columns:
 Properties:
 
 - **columns** (<code>Dict[str, <a href="#generalstatscolumnconfig">GeneralStatsColumnConfig</a>]</code>): Columns to show in general stats table. Keys are column IDs.
+- **exclude** (<code>List[str]</code>): Column IDs to omit from the General Statistics table.
 
 ### GeneralStatsColumnConfig
 

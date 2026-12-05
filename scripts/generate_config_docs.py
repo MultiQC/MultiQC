@@ -392,7 +392,7 @@ fn_clean_exts:
         GeneralStatsModuleConfig,
         """Per-module wrapper for General Stats column overrides.
 
-The `GeneralStatsModuleConfig` type is the value of each module entry in the `general_stats_columns` configuration option. It has a single `columns` key mapping column IDs to `GeneralStatsColumnConfig` settings.
+The `GeneralStatsModuleConfig` type is the value of each module entry in `general_stats_columns`. Its `columns` key maps column IDs to `GeneralStatsColumnConfig` settings. Its `exclude` key lists column IDs to omit.
 
 Example:
 

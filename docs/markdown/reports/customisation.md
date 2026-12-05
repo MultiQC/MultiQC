@@ -482,6 +482,16 @@ The General Statistics table is one of the most important features in MultiQC re
 
 By default, each module decides which columns to show in this table. However, some modules support customizing this using the `general_stats_columns` configuration option.
 
+To remove a column from General Statistics and its column configuration menu, add its ID to
+`exclude` under that module's ID. For example:
+
+```yaml
+general_stats_columns:
+  fastqc:
+    exclude:
+      - percent_duplicates
+```
+
 For example, to customize which columns from the NanoStat and samtools modules appear in the General Statistics table:
 
 ```yaml

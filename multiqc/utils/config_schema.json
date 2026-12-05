@@ -357,6 +357,14 @@
           "description": "Columns to show in general stats table. Keys are column IDs.",
           "title": "Columns",
           "type": "object"
+        },
+        "exclude": {
+          "description": "Column IDs to omit from the General Statistics table.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude",
+          "type": "array"
         }
       },
       "title": "GeneralStatsModuleConfig",
