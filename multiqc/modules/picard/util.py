@@ -123,6 +123,7 @@ def extract_sample_name(
 
     This approach can be disabled with `config.use_filename_as_sample_name`
     """
+    picard_config = getattr(config, "picard_config", None) or {}
     should_use_filename = False
     if isinstance(config.use_filename_as_sample_name, list):
         # Check for module anchor
@@ -130,7 +131,7 @@ def extract_sample_name(
             should_use_filename = True
     elif config.use_filename_as_sample_name is True:
         should_use_filename = True
-    elif getattr(config, "picard_config", {}).get("s_name_filenames", False):
+    elif picard_config.get("s_name_filenames", False):
         # Deprecated option - warn user
         log.warning(
             "The 'picard_config.s_name_filenames' config option is deprecated. Use the global 'use_filename_as_sample_name' option instead."
@@ -145,7 +146,7 @@ def extract_sample_name(
     # CollectIlluminaLaneMetrics --OUTPUT_PREFIX 200908_J00178_0673_AHJ5FLBBXY
     # picard.analysis.CollectAlignmentSummaryMetrics INPUT=/160219_0463_1_ACTTGA_GL_020516_SpHn_RNF212.mm10.bam_sorted
     if not picard_opt:
-        prefer_output = getattr(config, "picard_config", {}).get("s_name_from_output", False)
+        prefer_output = picard_config.get("s_name_from_output", False)
         picard_opt = ["OUTPUT", "INPUT"] if prefer_output else ["INPUT"]
     picard_opts = picard_opt if isinstance(picard_opt, list) else [picard_opt]
     picard_tools = picard_tool if isinstance(picard_tool, list) else [picard_tool]
@@ -171,7 +172,11 @@ def extract_sample_name(
     match = None
     if picard_command:
         for po in picard_opts:
-            match = re.search(rf"{po}(?:=|\s+)(\[?[^\s]+\]?)", line, flags=re.IGNORECASE)
+            match = re.search(
+                rf"(?:^|\s)(?:--)?{re.escape(po)}(?:=|\s+)(\[?[^\s]+\]?)",
+                line,
+                flags=re.IGNORECASE,
+            )
             if match is not None:
                 break
     elif sentieon_command:
