@@ -19,6 +19,16 @@ All plot types can be generated using custom content - see the
 [test files](https://github.com/MultiQC/test-data/tree/main/data/custom_content)
 for examples of how data should be structured.
 
+Choose an input format based on where you can configure the data:
+
+| Your data | Where to put the configuration |
+| --- | --- |
+| A file your script can write for MultiQC | [In the data file](#multiqc-specific-data-file). Use a filename ending in `_mqc` before the extension. |
+| A small dataset you already keep in your MultiQC configuration | [Under `custom_data` in the config file](#data-as-part-of-multiqc-config). |
+| Existing files whose names and contents you cannot change | [In a separate config file](#separate-configuration-and-data-files). Use a search pattern to match the files. |
+
+Use [parent and section IDs](#grouping-sections-and-subsections) to group related plots into a module.
+
 :::note
 Use the name `custom_content` to refer to this module within configuration
 settings that require a module name, such as [`module_order`](../reports/customisation.md#order-of-modules) or
@@ -128,21 +138,21 @@ The file format can also be JSON. Note however that JSON doesn't preserve the or
 Note that if you're using `plot_type: html` then `data` just takes a string, with no sample keys.
 
 For maximum compatibility with other tools, you can also use comma-separated or tab-separated files.
-Include commented header lines with plot configuration in YAML format:
+Save this example as `custom_counts_mqc.tsv`. The commented lines contain the plot configuration in YAML.
+Use tabs between columns and put the column names on the first uncommented line.
 
-```bash
-# id: "Output from my script'
+```text
+# id: 'custom_counts'
 # section_name: 'Custom data file'
-# description: 'This output is described in the file header. Any MultiQC installation will understand it without prior configuration.'
-# format: 'tsv'
+# description: 'Counts by sample and category.'
+# file_format: 'tsv'
 # plot_type: 'bargraph'
 # pconfig:
 #    id: 'custom_bargraph_w_header'
 #    ylab: 'Number of things'
-Category_1    374
-Category_2    229
-Category_3    39
-Category_4    253
+Sample	Category_1	Category_2
+Sample_1	374	229
+Sample_2	39	253
 ```
 
 You can easily inject custom HTML snippets by ending the filename with `_mqc.html` - again the
