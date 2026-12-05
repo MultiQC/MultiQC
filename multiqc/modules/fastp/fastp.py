@@ -7,6 +7,7 @@ from typing import Any
 from multiqc import config
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import bargraph, linegraph, table
+from multiqc.plots.table_object import ColumnDict
 from multiqc.types import ColumnKey
 
 log = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class MultiqcModule(BaseMultiqcModule):
       before_filtering_only: true
     ```
 
-    The raw fastp JSON still contains the complete set of metrics.
+    The `multiqc_fastp` data export retains the complete raw fastp JSON.
     """
 
     def __init__(self):
@@ -58,7 +59,7 @@ class MultiqcModule(BaseMultiqcModule):
             license="MIT License",
             license_url="https://github.com/OpenGene/fastp/blob/master/LICENSE",
         )
-        self.before_filtering_only = getattr(config, "fastp", {}).get("before_filtering_only", False)
+        self.before_filtering_only = (getattr(config, "fastp", None) or {}).get("before_filtering_only", False)
 
         data_by_sample = {}
         for f in self.find_log_files("fastp", filehandles=True):
@@ -207,7 +208,7 @@ class MultiqcModule(BaseMultiqcModule):
                 should_use_filename = True
         elif config.use_filename_as_sample_name is True:
             should_use_filename = True
-        elif getattr(config, "fastp", {}).get("s_name_filenames", False):
+        elif (getattr(config, "fastp", None) or {}).get("s_name_filenames", False):
             # Deprecated option - warn user
             log.warning(
                 "The 'fastp.s_name_filenames' config option is deprecated. Use the global 'use_filename_as_sample_name' option instead."
@@ -451,7 +452,7 @@ class MultiqcModule(BaseMultiqcModule):
         """Take the parsed stats from the fastp report and add it to the
         General Statistics table at the top of the report"""
 
-        headers = {
+        headers: dict[str, ColumnDict] = {
             "pct_duplication": {
                 "title": "% Duplication",
                 "description": "Duplication rate before filtering",
@@ -552,6 +553,12 @@ class MultiqcModule(BaseMultiqcModule):
             },
         }
         if self.before_filtering_only:
+            for metric in ("q30_rate", "gc_content"):
+                header = headers[f"after_filtering_{metric}"]
+                headers[f"before_filtering_{metric}"] = {
+                    **header,
+                    "description": header["description"].replace("after filtering", "before filtering"),
+                }
             headers = {
                 key: header
                 for key, header in headers.items()

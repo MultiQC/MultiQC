@@ -54,7 +54,7 @@ fastp:
   before_filtering_only: true
 ```
 
-The raw fastp JSON still contains the complete set of metrics.
+The `multiqc_fastp` data export retains the complete raw fastp JSON.
 
 ### File search patterns
 
