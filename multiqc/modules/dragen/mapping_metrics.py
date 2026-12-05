@@ -145,11 +145,17 @@ class DragenMappingMetics(BaseMultiqcModule):
         unique_key = "Number of unique & mapped reads (excl. duplicate marked reads)"
         duplicate_key = "Number of duplicate marked reads"
         for sample_id, data in data_by_sample.items():
-            if rrna_key not in data and exist_and_number(data, rna_filtered_key):
-                data = {**data, rrna_key: data[rna_filtered_key]}
-            rrna_filtered_reads = data.get(rrna_key, 0)
-            if rrna_key not in data and exist_and_number(data, adjustment_key):
+            rrna_filtered_reads = 0
+            if exist_and_number(data, rrna_key):
+                rrna_filtered_reads = data[rrna_key]
+            elif exist_and_number(data, rna_filtered_key):
+                rrna_filtered_reads = data[rna_filtered_key]
+                data = {**data, rrna_key: rrna_filtered_reads}
+            elif exist_and_number(data, adjustment_key):
                 data = {**data, rrna_key: data[adjustment_key]}
+            elif rrna_key in data:
+                data = data.copy()
+                del data[rrna_key]
 
             # DRAGEN 4.4 RNA omits the unique mapped count.
             if unique_key not in data and exist_and_number(data, "Mapped reads", duplicate_key):
