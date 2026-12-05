@@ -9,7 +9,7 @@ from multiqc.plots import bargraph, linegraph
 log = logging.getLogger(__name__)
 
 # Summaries this module reads (pmdshodh 0.1.0 and later).
-FORMAT_VERSIONS = (1, 2, 3, 4)
+FORMAT_VERSIONS = (1, 2, 3, 4, 5)
 BASES = ("A", "C", "G", "T")
 
 
@@ -89,7 +89,7 @@ class MultiqcModule(BaseMultiqcModule):
     """
     The module reads the JSON run summaries that pmdshodh writes, with `damage -o`,
     `filter --summary` or `score --summary`. It finds them by their content, whatever
-    their file name, and reads `format_version` 1 to 4 (pmdshodh 0.1.0 and later).
+    their file name, and reads `format_version` 1 to 5 (pmdshodh 0.1.0 and later).
 
     ```bash
     pmdshodh filter --threshold 3 --summary sample.pmdshodh.json sample.bam -o sample.pmd3.bam

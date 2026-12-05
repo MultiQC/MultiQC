@@ -98,5 +98,23 @@ def test_other_tools_and_unknown_versions_are_skipped(summary):
     other["tool"]["name"] = "pmdtools"
     assert parse_summary(other) is None
     newer = copy.deepcopy(summary)
-    newer["format_version"] = 5
+    newer["format_version"] = 6
     assert parse_summary(newer) is None
+
+
+def test_version_5_with_its_new_fields_and_fields_added_later(summary):
+    v5 = copy.deepcopy(summary)
+    v5["format_version"] = 5
+    v5["filters"]["skip_flags"] = ["duplicate"]
+    v5["reads"]["skipped"]["skip_flags"] = 3
+    v5["reads"]["kept_at_threshold"] = {"1": 5, "2": 3, "3": 2, "5": 0}
+    v5["mode_check"] = {
+        "library": {"pattern": None, "agrees": None},
+        "treatment": {"pattern": None, "agrees": None},
+    }
+    # Version 5 may gain fields; they are ignored.
+    v5["reads"]["new_count"] = 1
+    v5["new_section"] = {"x": 1}
+    d = parsed(v5)
+    assert d["skipped"] == {"unmapped": 2, "too_short": 0, "skip_flags": 3}
+    assert d["kept"] == 2 and d["scored"] == 8
