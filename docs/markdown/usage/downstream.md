@@ -416,6 +416,17 @@ This will load all the data from the parquet file and generate a new report.
 
 Note that to be discovered, the file name must end with `*multiqc.parquet`.
 
+You can use the same data to produce reports in two templates without scanning the original logs again.
+Write each report to its own output directory:
+
+```bash
+multiqc ./analysis --template default -o interactive_report
+multiqc interactive_report/multiqc_data/multiqc.parquet --template simple -o simple_report
+```
+
+The second command takes the saved report data as its only input. The `simple` template
+uses static plots when Kaleido is available.
+
 ### Combining Multiple MultiQC Runs
 
 The parquet output enables easy aggregation of data from multiple MultiQC runs:
