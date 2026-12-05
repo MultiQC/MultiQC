@@ -19,7 +19,7 @@ All plot types can be generated using custom content - see the
 [test files](https://github.com/MultiQC/test-data/tree/main/data/custom_content)
 for examples of how data should be structured.
 
-Choose an input format based on where you can configure the data:
+Choose where to put the configuration based on how you get the data:
 
 | Your data | Where to put the configuration |
 | --- | --- |
@@ -140,6 +140,8 @@ Note that if you're using `plot_type: html` then `data` just takes a string, wit
 For maximum compatibility with other tools, you can also use comma-separated or tab-separated files.
 Save this example as `custom_counts_mqc.tsv`. The commented lines contain the plot configuration in YAML.
 Use tabs between columns and put the column names on the first uncommented line.
+If your editor replaces tabs with spaces, restore the tabs before running MultiQC.
+For comma-separated data, use a `.csv` extension and set `file_format: 'csv'`.
 
 ```text
 # id: 'custom_counts'
