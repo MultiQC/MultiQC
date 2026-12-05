@@ -31,6 +31,15 @@ class MultiqcModule(BaseMultiqcModule):
 
     See [Using log filenames as sample names](https://docs.seqera.io/multiqc/getting_started/config#using-log-filenames-as-sample-names)
     for more details.
+
+    If you use fastp to assess the input reads, show only before-filtering metrics:
+
+    ```yaml
+    fastp:
+      before_filtering_only: true
+    ```
+
+    The raw fastp JSON still contains the complete set of metrics.
     """
 
     def __init__(self):
@@ -49,6 +58,7 @@ class MultiqcModule(BaseMultiqcModule):
             license="MIT License",
             license_url="https://github.com/OpenGene/fastp/blob/master/LICENSE",
         )
+        self.before_filtering_only = getattr(config, "fastp", {}).get("before_filtering_only", False)
 
         data_by_sample = {}
         for f in self.find_log_files("fastp", filehandles=True):
@@ -96,13 +106,14 @@ class MultiqcModule(BaseMultiqcModule):
         # General Stats Table
         self.fastp_general_stats_table(self.fastp_data)
 
-        # Filtering statistics bar plot
-        self.add_section(
-            name="Filtered Reads",
-            anchor="fastp-filtered-reads-chart",
-            description="Filtering statistics of sampled reads.",
-            plot=self.fastp_filtered_reads_chart(),
-        )
+        if not self.before_filtering_only:
+            # Filtering statistics bar plot
+            self.add_section(
+                name="Filtered Reads",
+                anchor="fastp-filtered-reads-chart",
+                description="Filtering statistics of sampled reads.",
+                plot=self.fastp_filtered_reads_chart(),
+            )
 
         # Duplication rate plot
         self.add_section(
@@ -123,25 +134,26 @@ class MultiqcModule(BaseMultiqcModule):
             ),
         )
 
-        self.add_section(
-            name="Insert Sizes",
-            anchor="fastp-insert-size",
-            description="Insert size estimation of sampled reads.",
-            plot=linegraph.plot(
-                self.fastp_insert_size_data,
-                {
-                    "id": "fastp-insert-size-plot",
-                    "title": "Fastp: Insert Size Distribution",
-                    "xlab": "Insert size",
-                    "ylab": "Read percent",
-                    "y_clipmax": 100,
-                    "ymin": 0,
-                    "tt_label": "{point.x}: {point.y:.2f}%",
-                    "smooth_points": 300,
-                    "smooth_points_sumcounts": False,
-                },
-            ),
-        )
+        if not self.before_filtering_only:
+            self.add_section(
+                name="Insert Sizes",
+                anchor="fastp-insert-size",
+                description="Insert size estimation of sampled reads.",
+                plot=linegraph.plot(
+                    self.fastp_insert_size_data,
+                    {
+                        "id": "fastp-insert-size-plot",
+                        "title": "Fastp: Insert Size Distribution",
+                        "xlab": "Insert size",
+                        "ylab": "Read percent",
+                        "y_clipmax": 100,
+                        "ymin": 0,
+                        "tt_label": "{point.x}: {point.y:.2f}%",
+                        "smooth_points": 300,
+                        "smooth_points_sumcounts": False,
+                    },
+                ),
+            )
 
         # Base quality plot
         self.add_section(
@@ -439,109 +451,113 @@ class MultiqcModule(BaseMultiqcModule):
         """Take the parsed stats from the fastp report and add it to the
         General Statistics table at the top of the report"""
 
-        self.general_stats_addcols(
-            data_by_sample,
-            headers={
-                "pct_duplication": {
-                    "title": "% Duplication",
-                    "description": "Duplication rate before filtering",
-                    "suffix": "%",
-                    "scale": "RdYlGn-rev",
-                },
-                "after_filtering_q30_rate": {
-                    "title": "% > Q30",
-                    "description": "Percentage of reads > Q30 after filtering",
-                    "modify": lambda x: x * 100.0,
-                    "scale": "GnBu",
-                    "suffix": "%",
-                    "hidden": True,
-                },
-                "before_filtering_total_bases": {
-                    "title": f"{config.base_count_prefix} Bases Before Filtering",
-                    "description": f"Total bases before filtering ({config.base_count_desc})",
-                    "scale": "Purples",
-                    "shared_key": "base_count",
-                    "hidden": True,
-                },
-                "after_filtering_total_bases": {
-                    "title": f"{config.base_count_prefix} Bases After Filtering",
-                    "description": f"Total bases after filtering ({config.base_count_desc})",
-                    "scale": "Oranges",
-                    "shared_key": "base_count",
-                    "hidden": True,
-                },
-                "before_filtering_q30_bases": {
-                    "title": f"{config.base_count_prefix} Q30 bases (before filtering)",
-                    "description": f"Bases > Q30 before filtering ({config.base_count_desc})",
-                    "scale": "YlGn",
-                    "shared_key": "base_count",
-                    "hidden": True,
-                },
-                "after_filtering_q30_bases": {
-                    "title": f"{config.base_count_prefix} Q30 bases",
-                    "description": f"Bases > Q30 after filtering ({config.base_count_desc})",
-                    "scale": "GnBu",
-                    "shared_key": "base_count",
-                    "hidden": True,
-                },
-                "before_filtering_total_reads": {
-                    "title": "Reads Before Filtering",
-                    "description": f"Total reads before filtering ({config.read_count_desc})",
-                    "scale": "Purples",
-                    "shared_key": "read_count",
-                },
-                "filtering_result_passed_filter_reads": {
-                    "title": "Reads After Filtering",
-                    "description": f"Total reads after filtering ({config.read_count_desc})",
-                    "scale": "Blues",
-                    "shared_key": "read_count",
-                },
-                "after_filtering_gc_content": {
-                    "title": "GC content",
-                    "description": "GC content after filtering",
-                    "suffix": "%",
-                    "scale": "Blues",
-                    "modify": lambda x: x * 100.0,
-                },
-                "pct_surviving_reads": {
-                    "title": "% PF (Reads)",
-                    "description": "Percent reads passing filter",
-                    "suffix": "%",
-                    "scale": "RdYlGn",
-                    "min": 0,
-                    "max": 100,
-                },
-                "pct_surviving_bases": {
-                    "title": "% PF (Bases)",
-                    "description": "Percent bases passing filter",
-                    "suffix": "%",
-                    "scale": "RdYlGn",
-                    "min": 0,
-                    "max": 100,
-                    "hidden": True,
-                },
-                "pct_adapter": {
-                    "title": "% Adapter",
-                    "description": "Percentage adapter-trimmed reads",
-                    "suffix": "%",
-                    "scale": "RdYlGn-rev",
-                    "min": 0,
-                    "max": 100,
-                },
-                "before_filtering_read1_mean_length": {
-                    "title": "Mean R1 Length",
-                    "description": "Mean read length of R1",
-                    "suffix": "bp",
-                    "hidden": True,
-                },
-                "before_filtering_read2_mean_length": {
-                    "title": "Mean R2 Length",
-                    "description": "Mean read length of R2",
-                    "suffix": "bp",
-                    "hidden": True,
-                },
+        headers = {
+            "pct_duplication": {
+                "title": "% Duplication",
+                "description": "Duplication rate before filtering",
+                "suffix": "%",
+                "scale": "RdYlGn-rev",
             },
-        )
+            "after_filtering_q30_rate": {
+                "title": "% > Q30",
+                "description": "Percentage of reads > Q30 after filtering",
+                "modify": lambda x: x * 100.0,
+                "scale": "GnBu",
+                "suffix": "%",
+                "hidden": True,
+            },
+            "before_filtering_total_bases": {
+                "title": f"{config.base_count_prefix} Bases Before Filtering",
+                "description": f"Total bases before filtering ({config.base_count_desc})",
+                "scale": "Purples",
+                "shared_key": "base_count",
+                "hidden": True,
+            },
+            "after_filtering_total_bases": {
+                "title": f"{config.base_count_prefix} Bases After Filtering",
+                "description": f"Total bases after filtering ({config.base_count_desc})",
+                "scale": "Oranges",
+                "shared_key": "base_count",
+                "hidden": True,
+            },
+            "before_filtering_q30_bases": {
+                "title": f"{config.base_count_prefix} Q30 bases (before filtering)",
+                "description": f"Bases > Q30 before filtering ({config.base_count_desc})",
+                "scale": "YlGn",
+                "shared_key": "base_count",
+                "hidden": True,
+            },
+            "after_filtering_q30_bases": {
+                "title": f"{config.base_count_prefix} Q30 bases",
+                "description": f"Bases > Q30 after filtering ({config.base_count_desc})",
+                "scale": "GnBu",
+                "shared_key": "base_count",
+                "hidden": True,
+            },
+            "before_filtering_total_reads": {
+                "title": "Reads Before Filtering",
+                "description": f"Total reads before filtering ({config.read_count_desc})",
+                "scale": "Purples",
+                "shared_key": "read_count",
+            },
+            "filtering_result_passed_filter_reads": {
+                "title": "Reads After Filtering",
+                "description": f"Total reads after filtering ({config.read_count_desc})",
+                "scale": "Blues",
+                "shared_key": "read_count",
+            },
+            "after_filtering_gc_content": {
+                "title": "GC content",
+                "description": "GC content after filtering",
+                "suffix": "%",
+                "scale": "Blues",
+                "modify": lambda x: x * 100.0,
+            },
+            "pct_surviving_reads": {
+                "title": "% PF (Reads)",
+                "description": "Percent reads passing filter",
+                "suffix": "%",
+                "scale": "RdYlGn",
+                "min": 0,
+                "max": 100,
+            },
+            "pct_surviving_bases": {
+                "title": "% PF (Bases)",
+                "description": "Percent bases passing filter",
+                "suffix": "%",
+                "scale": "RdYlGn",
+                "min": 0,
+                "max": 100,
+                "hidden": True,
+            },
+            "pct_adapter": {
+                "title": "% Adapter",
+                "description": "Percentage adapter-trimmed reads",
+                "suffix": "%",
+                "scale": "RdYlGn-rev",
+                "min": 0,
+                "max": 100,
+            },
+            "before_filtering_read1_mean_length": {
+                "title": "Mean R1 Length",
+                "description": "Mean read length of R1",
+                "suffix": "bp",
+                "hidden": True,
+            },
+            "before_filtering_read2_mean_length": {
+                "title": "Mean R2 Length",
+                "description": "Mean read length of R2",
+                "suffix": "bp",
+                "hidden": True,
+            },
+        }
+        if self.before_filtering_only:
+            headers = {
+                key: header
+                for key, header in headers.items()
+                if key.startswith("before_filtering_") or key == "pct_duplication"
+            }
+        self.general_stats_addcols(data_by_sample, headers)
 
     def fastp_filtered_reads_chart(self):
         """Function to generate the fastp filtered reads bar plot"""
@@ -714,8 +730,7 @@ class MultiqcModule(BaseMultiqcModule):
             ),
         )
 
-    @staticmethod
-    def filter_pconfig_pdata_subplots(data, label):
+    def filter_pconfig_pdata_subplots(self, data, label):
         data_labels = []
         pdata = []
         for k, dl in {
@@ -740,6 +755,8 @@ class MultiqcModule(BaseMultiqcModule):
                 "ylab": f"{label}",
             },
         }.items():
+            if self.before_filtering_only and not k.endswith("_before_filtering"):
+                continue
             if any(data[k][x] for x in data[k]):
                 data_labels.append(dl)
                 pdata.append(data[k])
