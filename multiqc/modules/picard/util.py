@@ -144,7 +144,9 @@ def extract_sample_name(
     # Examples of the commands:
     # CollectIlluminaLaneMetrics --OUTPUT_PREFIX 200908_J00178_0673_AHJ5FLBBXY
     # picard.analysis.CollectAlignmentSummaryMetrics INPUT=/160219_0463_1_ACTTGA_GL_020516_SpHn_RNF212.mm10.bam_sorted
-    picard_opt = picard_opt or ["INPUT"]
+    if not picard_opt:
+        prefer_output = getattr(config, "picard_config", {}).get("s_name_from_output", False)
+        picard_opt = ["OUTPUT", "INPUT"] if prefer_output else ["INPUT"]
     picard_opts = picard_opt if isinstance(picard_opt, list) else [picard_opt]
     picard_tools = picard_tool if isinstance(picard_tool, list) else [picard_tool]
 

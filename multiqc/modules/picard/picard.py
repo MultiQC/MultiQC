@@ -82,6 +82,21 @@ class MultiqcModule(BaseMultiqcModule):
     - `VariantCallingMetrics`
     - `WgsMetrics`
 
+    #### Sample names
+
+    Picard sample names normally come from the input file declared in the command
+    line header. To prefer the output file when it carries the sample identifier,
+    set:
+
+    ```yaml
+    picard_config:
+      s_name_from_output: true
+    ```
+
+    Headers without an output file fall back to the input file. This option does
+    not change tools that use a dedicated sample-name field or override the global
+    `use_filename_as_sample_name` setting.
+
     #### Coverage Levels
 
     It's possible to customise the HsMetrics _"Target Bases 30X"_ coverage and
