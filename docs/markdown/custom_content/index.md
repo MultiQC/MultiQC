@@ -366,6 +366,7 @@ To position a Custom Content group relative to built-in modules, set
 [`report_section_order`](../reports/customisation.md#order-of-module-and-module-subsection-output) in your MultiQC
 configuration. Use the group's `parent_anchor`, if set, or its `parent_id`
 when it produces the same anchor. You can find the actual anchor in the report navigation.
+`module_order` controls when the `custom_content` module runs.
 For example, this places the `custom_section` group below FastQC:
 
 ```yaml
