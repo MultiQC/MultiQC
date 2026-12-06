@@ -37,277 +37,387 @@ feature. You can also [write modules](../development/modules.md)
 in [MultiQC plugins](../development/plugins.md) if they're not suitable for
 general release.
 
+# Examples by plot and output type
+
+Choose the type of output below. Each plot example shows the same sample data in
+a structured YAML file and as tabular input. The [input formats](#input-formats)
+section explains how to use those same examples with JSON, an embedded header,
+a separate config file, or a config file that contains all the data.
+
+## Bar chart
+
+Each row is one sample. Each numeric column is a category.
+
+**Structured input**
+
+```yaml
+id: checks
+section_name: Bar chart
+plot_type: bargraph
+pconfig: {id: checks_plot, title: Bar chart}
+data:
+  sample_a: {Passed: 12, Failed: 3}
+  sample_b: {Passed: 9, Failed: 4}
+  sample_c: {Passed: 10, Failed: 1}
+```
+
+**Tabular input**
+
+```text
+Sample	Passed	Failed
+sample_a	12	3
+sample_b	9	4
+sample_c	10	1
+```
+
+## Line graph
+
+Each sample maps to its x and y values. In the tabular form, the header starts with an empty cell followed by the x values.
+
+**Structured input**
+
+```yaml
+id: trajectory
+section_name: Line graph
+plot_type: linegraph
+pconfig: {id: trajectory_plot, title: Line graph, xlab: Time, ylab: Signal}
+data:
+  sample_a: {0: 5, 1: 6, 2: 7, 3: 8, 4: 9}
+  sample_b: {0: 6, 1: 8, 2: 7, 3: 7, 4: 8}
+```
+
+**Tabular input**
+
+```text
+	0	1	2	3	4
+sample_a	5	6	7	8	9
+sample_b	6	8	7	7	8
+```
+
+## Scatter plot
+
+Each sample has an x and a y coordinate. The tabular form has no header.
+
+**Structured input**
+
+```yaml
+id: components
+section_name: Scatter plot
+plot_type: scatter
+pconfig: {id: components_plot, title: Scatter plot, xlab: PC1, ylab: PC2}
+data:
+  sample_a: {x: 1.2, y: 2.3}
+  sample_b: {x: 2.1, y: 3.2}
+```
+
+**Tabular input**
+
+```text
+sample_a	1.2	2.3
+sample_b	2.1	3.2
+```
+
+## Box plot
+
+List the observations for each sample. In the tabular form each sample is one column.
+
+**Structured input**
+
+```yaml
+id: distribution
+section_name: Box plot
+plot_type: boxplot
+pconfig: {id: distribution_plot, title: Box plot}
+data:
+  sample_a: [1, 2, 3]
+  sample_b: [2, 4, 5]
+```
+
+**Tabular input**
+
+```text
+sample_a	sample_b
+1	2
+2	4
+3	5
+```
+
+## Heatmap
+
+Put x and y labels beside the data matrix. In the tabular form the first row and first column contain the labels.
+
+**Structured input**
+
+```yaml
+id: scores
+section_name: Heatmap
+plot_type: heatmap
+pconfig: {id: scores_plot, title: Heatmap}
+xcats: [Passed, Failed]
+ycats: [sample_a, sample_b]
+data:
+- [12, 3]
+- [9, 4]
+```
+
+**Tabular input**
+
+```text
+Sample	Passed	Failed
+sample_a	12	3
+sample_b	9	4
+```
+
+For a heatmap, use a standalone YAML or JSON file for the data matrix, or use
+a tabular file with its labels. A heatmap matrix is unsupported inside a config
+file's `custom_data` entry.
+
+## Table
+
+Each sample maps to named columns. A table can contain both text and numeric data.
+
+**Structured input**
+
+```yaml
+id: checks_table
+section_name: Table
+plot_type: table
+pconfig: {id: checks_table_plot, title: Table}
+data:
+  sample_a: {Count: 12, Status: Pass}
+  sample_b: {Count: 9, Status: Review}
+```
+
+**Tabular input**
+
+```text
+Sample	Count	Status
+sample_a	12	Pass
+sample_b	9	Review
+```
+
+## Violin plot
+
+Give each sample one numeric value per metric. Set the plot type explicitly.
+
+**Structured input**
+
+```yaml
+id: scores_violin
+section_name: Violin plot
+plot_type: violin
+pconfig: {id: scores_violin_plot, title: Violin plot}
+data:
+  sample_a: {Score: 12}
+  sample_b: {Score: 9}
+  sample_c: {Score: 10}
+```
+
+**Tabular input**
+
+```text
+Sample	Score
+sample_a	12
+sample_b	9
+sample_c	10
+```
+
+## General Statistics
+
+Add one or more metrics per sample to the report's General Statistics table. Set the plot type explicitly.
+
+**Structured input**
+
+```yaml
+id: check_stats
+section_name: General Statistics
+plot_type: generalstats
+pconfig: {namespace: Custom checks}
+headers:
+  passed: {title: Passed checks}
+data:
+  sample_a: {passed: 12}
+  sample_b: {passed: 9}
+  sample_c: {passed: 10}
+```
+
+**Tabular input**
+
+```text
+Sample	passed
+sample_a	12
+sample_b	9
+sample_c	10
+```
+
+## HTML and Markdown
+
+To add formatted text, use `plot_type: html` and supply `data` as a string.
+You can include this YAML in a standalone file, as JSON, or inside `custom_data`.
+
+```yaml
+id: review_notes
+section_name: Review notes
+plot_type: html
+data: "<p>Manual review complete.</p>"
+```
+
+Alternatively, save the following as `review_notes_mqc.html`. The HTML comment
+is optional and contains section settings.
+
+```html
+<!--
+id: review_notes
+section_name: Review notes
+-->
+<p>Manual review complete.</p>
+```
+
+To use Markdown, save the same content as `review_notes_mqc.md`.
+A YAML front matter block can supply the section settings.
+
+```markdown
+---
+id: review_notes
+section_name: Review notes
+---
+
+Manual review complete.
+```
+
 ## Images
 
-It is possible to import custom images into your MultiQC reports.
-Simply add `_mqc` to the end of the filename for `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.tiff` files, for example:
-`my_image_file_mqc.png` or `summmary_diagram.jpeg`.
+Save the image as `diagram_mqc.png` to let MultiQC discover it automatically.
+The filename supplies the default section name. Supported extensions are PNG,
+JPEG, GIF, WebP, and TIFF. MultiQC embeds these images in the report as base64.
 
-Images will be embedded within the HTML file, so will be self contained.
-Note that this means that it's very possible to make the HTML file very very large if abused!
-Images are base64 encoded in the HTML and the report will often be larger than the binary source images.
-
-The report section name and description will be automatically based on the filename.
-
-Note that if you are using `sp:` to take in images with a custom filename you need to also set `ignore_images: false` in your config. For example:
+To give the same image a custom section and use a filename without the
+`_mqc` suffix, save it as `diagram.png` and use this configuration.
 
 ```yaml
 custom_data:
-  my_custom_content_image:
-    section_name: "My nice image"
+  review_image:
+    section_name: Review diagram
 sp:
-  my_custom_content_image:
-    fn: "*.png"
+  review_image:
+    fn: diagram.png
 ignore_images: false
 ```
 
-## MultiQC-specific data file
+## Input formats
 
-If you can choose exactly how your data output looks, then the easiest way to parse it
-is to use a MultiQC-specific format. If the filename ends in `*_mqc.(yaml|yml|json|txt|csv|tsv|log|out|png|jpg|jpeg|html)`
-then it will be found by any standard MultiQC installation with no additional customisation required.
+Use one of these alternatives each time you run MultiQC. Files sharing a section
+ID are combined, so loading two versions of the same example can duplicate data.
 
-These files contain configuration information specifying how the data should be parsed,
-alongside the data. If you want to use YAML, this is an example of how it should look:
+### Standalone YAML or JSON
 
-```yaml
-id: "my_pca_section"
-section_name: "PCA Analysis"
-description: "This plot shows the first two components from a principal component analysis."
-plot_type: "scatter"
-pconfig:
-  id: "pca_scatter_plot"
-  title: "PCA Plot"
-  xlab: "PC1"
-  ylab: "PC2"
-data:
-  sample_1: { x: 12, y: 14 }
-  sample_2: { x: 8, y: 6 }
-  sample_3: { x: 5, y: 11 }
-  sample_4: { x: 9, y: 12 }
-```
+Save a structured example as `<id>_mqc.yaml` or encode the same object as JSON
+and save it as `<id>_mqc.json`. In both cases run `multiqc .` from the directory
+containing the file. Quote numeric object keys in JSON. To preserve the order of
+line-plot points explicitly, use a list of `[x, y]` pairs.
 
-:::note
-This example YAML file is data only, and is not to be confused with a config file (though the two look very similar).
-See the docs [Data as part of MultiQC config](#data-as-part-of-multiqc-config) for more on that.
-:::
-
-The file format can also be JSON. Note however that JSON doesn't preserve the order of elements in dicts, thus the preferred way to specify the series data points is through a list of tuples. For example:
+For example, this is the bar chart as `checks_mqc.json`.
 
 ```json
 {
-  "id": "custom_data_lineplot",
-  "section_name": "Custom JSON File",
-  "description": "This plot is a self-contained JSON file.",
-  "plot_type": "linegraph",
-  "pconfig": {
-    "id": "custom_data_linegraph",
-    "title": "Output from my JSON file",
-    "ylab": "Number of things",
-    "xDecimals": false
-  },
+  "id": "checks",
+  "section_name": "Bar chart",
+  "plot_type": "bargraph",
+  "pconfig": {"id": "checks_plot", "title": "Bar chart"},
   "data": {
-    "sample_1": [
-      [1, 12],
-      [2, 14],
-      [3, 10],
-      [4, 7],
-      [5, 16]
-    ],
-    "sample_2": [
-      [1, 9],
-      [2, 11],
-      [3, 15],
-      [4, 18],
-      [5, 21]
-    ]
+    "sample_a": {"Passed": 12, "Failed": 3},
+    "sample_b": {"Passed": 9, "Failed": 4},
+    "sample_c": {"Passed": 10, "Failed": 1}
   }
 }
 ```
 
-Note that if you're using `plot_type: html` then `data` just takes a string, with no sample keys.
 
-For maximum compatibility with other tools, you can also use comma-separated or tab-separated files.
-Include commented header lines with plot configuration in YAML format:
+### Configuration containing the data
 
-```bash
-# id: "Output from my script'
-# section_name: 'Custom data file'
-# description: 'This output is described in the file header. Any MultiQC installation will understand it without prior configuration.'
-# format: 'tsv'
-# plot_type: 'bargraph'
+Copy the structured example under its ID in `custom_data`, keeping its `data`
+and any plot settings. This form accepts sample mappings and HTML strings.
+Use a standalone or tabular data file for heatmap matrices. For example,
+save this equivalent of the bar chart as
+`multiqc_config.yaml` and run `multiqc . -c multiqc_config.yaml`.
+
+```yaml
+custom_data:
+  checks:
+    section_name: Bar chart
+    plot_type: bargraph
+    pconfig:
+      id: checks_plot
+      title: Bar chart
+    data:
+      sample_a: {Passed: 12, Failed: 3}
+      sample_b: {Passed: 9, Failed: 4}
+      sample_c: {Passed: 10, Failed: 1}
+```
+
+### Tabular file with an embedded header
+
+For any of the tabular examples, save the data as `<id>_mqc.tsv` and prefix the
+settings with `#`. Use `file_format: csv` and commas between the same fields to
+make a CSV version. The suffixes `_mqc.txt`, `_mqc.log`, and `_mqc.out` also
+accept tabular data with the corresponding `file_format`. For the bar chart,
+the complete TSV is as follows.
+
+```text
+# id: checks
+# section_name: Bar chart
+# file_format: tsv
+# plot_type: bargraph
 # pconfig:
-#    id: 'custom_bargraph_w_header'
-#    ylab: 'Number of things'
-Category_1    374
-Category_2    229
-Category_3    39
-Category_4    253
+#   id: checks_plot
+#   title: Bar chart
+Sample	Passed	Failed
+sample_a	12	3
+sample_b	9	4
+sample_c	10	1
 ```
 
-You can easily inject custom HTML snippets by ending the filename with `_mqc.html` - again the
-embedded config works in a similar way, but with a HTML comment:
+### Tabular file with a separate configuration
 
-```html
-<!--
-id: 'custom-html'
-section_name: 'Custom HTML'
-description: 'This section is created using a custom HTML file'
--->
-<p>Some custom HTML content here.</p>
-```
-
-If no configuration is given, MultiQC will do its best to guess how to visualise your data appropriately.
-To see examples of typical file structures which are understood, see the
-[test data](https://github.com/MultiQC/test-data/tree/main/data/custom_content/no_config)
-used to develop this code. Something will be probably be shown, but it may produce unexpected results.
-
-:::note
-Check [Tricky extras](#tricky-extras) for certain caveats about formatting headers for custom
-`tsv` or `csv` files, particularly for the first column.
-:::
-
-## Data as part of MultiQC config
-
-If you are already using a MultiQC config file to add data to your report (for example,
-[titles / introductory text](../getting_started/config.md)), you can
-give data within this file too. This can be in any MultiQC config file (for example,
-passed on the command line with `-c my_yaml_file.yaml` or in your launch directory as
-`multiqc_config.yml` - see [Configuration](../getting_started/config.md)).
-
-:::note
-This is not to be confused with the YAML data files described in the above section,
-[MultiQC-specific data file](#multiqc-specific-data-file).
-For example, MultiQC config files will _not_ be found with `_mqc.yml` file extensions.
-:::
-
-This is useful as you can
-keep everything contained within a single file (including stuff unrelated to this
-specific _custom content_ feature of MultiQC).
-
-To be understood by MultiQC, the `custom_data` key must be found.
-This must contain a section with a unique id, specific to your new report section.
-Finally, the contents of this second dictionary will look the same as the above
-stand-alone `YAML` files. For example:
+Save the tabular example without comment headers, for example in `checks.tsv`.
+Add the plot settings to `custom_data` without its `data` key, and use the same
+ID as the search pattern key. Run `multiqc . -c multiqc_config.yaml`.
 
 ```yaml
 custom_data:
-  my_data_type:
-    id: "mqc_config_file_section"
-    section_name: "My Custom Section"
-    description: "This data comes from a single multiqc_config.yaml file"
-    plot_type: "bargraph"
+  checks:
+    section_name: Bar chart
+    file_format: tsv
+    plot_type: bargraph
     pconfig:
-      id: "barplot_config_only"
-      title: "MultiQC Config Data Plot"
-      ylab: "Number of things"
-    data:
-      sample_a:
-        first_thing: 12
-        second_thing: 14
-      sample_b:
-        first_thing: 8
-        second_thing: 6
-      sample_c:
-        first_thing: 11
-        second_thing: 5
-      sample_d:
-        first_thing: 12
-        second_thing: 9
-```
-
-Or to add data to the General Statistics table:
-
-```yaml
-custom_data:
-  my_genstats:
-    plot_type: "generalstats"
-    headers:
-      - col_1:
-          max: 100
-          min: 0
-          scale: "RdYlGn"
-          suffix: "%"
-      - col_2:
-          min: 0
-    data:
-      sample_a:
-        col_1: 14.32
-        col_2: 1.2
-      sample_b:
-        col_1: 84.84
-        col_2: 1.9
-```
-
-:::note
-Use a **list** of headers in `pconfig` (keys prepended with `-`) to specify the order
-of columns in the General Statistics table.
-:::
-
-See the [general statistics docs](../development/modules.md#step-3---adding-to-the-general-statistics-table)
-for more information about configuring data for the General Statistics table.
-
-## Separate configuration and data files
-
-It's not always possible or desirable to include MultiQC configuration within a data file.
-If this is the case, you can add to the MultiQC configuration to specify how input files
-should be parsed.
-
-As described in the [Data as part of MultiQC config](#data-as-part-of-multiqc-config) section,
-this configuration should be held within a section called `custom_data` with a section-specific id.
-The only difference is that no `data` subsection is given and a search pattern for the given id must
-be supplied.
-
-Search patterns are added [as with any other module](../getting_started/config.md#module-search-patterns).
-Ensure that the search pattern key is the same as your `custom_data` section ID.
-
-For example, a MultiQC config file could look as follows:
-
-```yaml
-# Other MultiQC config stuff here
-custom_data:
-  example_files:
-    file_format: "tsv"
-    section_name: "Coverage Decay"
-    description: "This plot comes from files acommpanied by a multiqc_config.yaml file for configuration"
-    plot_type: "linegraph"
-    pconfig:
-      id: "example_coverage_lineplot"
-      title: "Coverage Decay"
-      ylab: "X Coverage"
-      ymax: 100
-      ymin: 0
+      id: checks_plot
+      title: Bar chart
 sp:
-  example_files:
-    fn: "example_files_*"
+  checks:
+    fn: checks.tsv
 ```
 
-And work with the following data file:
-`example_files_Sample_1.txt`:
+For CSV, select `file_format: csv` and point the search pattern at the CSV file.
+When using tabular heatmap data, put the category labels in the rows and columns.
+MultiQC reads them from the file.
 
-```bash
-0	98.22076066
-1	97.96764159
-2	97.78227175
-3	97.61262195
-# [...]
-```
+### Tabular file without configuration
 
-This kind of customisation should work with most Custom Content types.
-For example, using an image called `some_science_mqc.jpeg` gives us a report section `some_science`,
-which we can then add a nicer name and description to:
+A filename ending in `_mqc.tsv` or `_mqc.csv` also works without configuration
+when MultiQC can infer the plot type from the data layout.
 
-```yaml
-custom_data:
-  some_science:
-    section_name: "Some real science"
-    description: "This description comes from multiqc_config.yaml and helps to annotate the Custom Content image."
-```
+| Output | Layout that MultiQC recognizes |
+| --- | --- |
+| Bar chart | A non-square table with text headers and numeric data, or category names paired with numbers |
+| Line graph | Two numeric columns, or a sample per row with more than four columns and numeric data |
+| Scatter plot | Sample names followed by two decimal coordinates, with no header |
+| Box plot | One numeric observation per row for a single sample. Set the plot type for a multicolumn box plot. |
+| Heatmap | A square table including the header row and label column, with numeric data and text headers |
+| Table | A header row and data containing text |
+| Violin plot or General Statistics | Requires an explicit plot type |
 
-If no configuration is given, MultiQC will do its best to guess how to visualise
-your data appropriately. To see examples of typical file structures which are understood, see the
-[test data](https://github.com/MultiQC/test-data/tree/main/data/custom_content/no_config)
-used to develop this code.
+Set `plot_type` in a header or config file when the layout is ambiguous.
+For more input examples, see the [custom content test files](https://github.com/MultiQC/test-data/tree/main/data/custom_content).
 
 # Configuration
 
@@ -364,8 +474,7 @@ will be placed at the top of the report.
 
 ## Section configuration
 
-See below for how these config options can be specified (either within the data file
-or in a MultiQC config file). All of these configuration parameters
+See [Input formats](#input-formats) for where to put these settings. All of these configuration parameters
 are optional, and MultiQC will do its best to guess sensible defaults if they are
 not specified.
 
@@ -464,13 +573,3 @@ multiqc --strict test-data
 
 You can alternatively enable the strict mode by setting the environment variable
 `MULTIQC_STRICT`, or by setting it into the [config](../getting_started/config.md): `strict: true`.
-
-# Examples
-
-Probably the best way to get to grips with Custom Content is to see some examples.
-The MultiQC automated testing runs with a
-[number of different files](https://github.com/MultiQC/test-data/tree/main/data/custom_content)
-which you can look through for inspiration.
-
-For example, to see a file which generates a table in a report by itself, you can
-have a look at `embedded_config/table_headers_txt_mqc.txt` ([link](https://github.com/MultiQC/test-data/blob/main/data/custom_content/embedded_config/table_headers_txt_mqc.txt)).
