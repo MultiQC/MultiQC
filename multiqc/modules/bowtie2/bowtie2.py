@@ -264,7 +264,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "unpaired_aligned_multi": {"color": "#f7a35c", "name": "SE multimapped"},
                 "unpaired_aligned_none": {"color": "#981919", "name": "SE not aligned"},
             }
-            config["id"] = "bowtie2_se_plot"
+            config["id"] = f"{self.anchor}_se_plot"
             config["title"] = "Bowtie 2: SE Alignment Scores"
             self.add_section(
                 name="Single-end alignments",
@@ -290,7 +290,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "paired_aligned_mate_multi_halved": {"color": "#ffeb75", "name": "PE one mate multimapped"},
                 "paired_aligned_mate_none_halved": {"color": "#981919", "name": "PE neither mate aligned"},
             }
-            config["id"] = "bowtie2_pe_plot"
+            config["id"] = f"{self.anchor}_pe_plot"
             config["title"] = "Bowtie 2: PE Alignment Scores"
             self.add_section(
                 name="Paired-end alignments",
