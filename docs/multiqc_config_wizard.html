@@ -7056,6 +7056,14 @@
                 title: "Columns",
                 type: "object",
               },
+              exclude: {
+                description: "Column IDs to omit from the General Statistics table.",
+                items: {
+                  type: "string",
+                },
+                title: "Exclude",
+                type: "array",
+              },
             },
             title: "GeneralStatsModuleConfig",
             type: "object",

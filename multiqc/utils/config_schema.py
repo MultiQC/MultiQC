@@ -144,6 +144,9 @@ class GeneralStatsModuleConfig(BaseModel):
     columns: dict[str, GeneralStatsColumnConfig] = Field(
         default_factory=dict, description="Columns to show in general stats table. Keys are column IDs."
     )
+    exclude: list[str] = Field(
+        default_factory=list, description="Column IDs to omit from the General Statistics table."
+    )
 
 
 AiProviderLiteral = Literal["seqera", "openai", "anthropic", "aws_bedrock", "custom"]

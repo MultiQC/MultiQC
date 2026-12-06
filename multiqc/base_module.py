@@ -1205,6 +1205,15 @@ class BaseMultiqcModule:
             # Make a copy
             _headers = {ColumnKey(col_id): cast(ColumnDict, col_dict.copy()) for col_id, col_dict in headers.items()}
 
+        excluded_columns = set(config.general_stats_columns.get(self.id, {}).get("exclude", []))
+        if excluded_columns:
+            _headers = {key: column for key, column in _headers.items() if key not in excluded_columns}
+            if not _headers:
+                return
+            for rows in rows_by_group.values():
+                for row in rows:
+                    row.data = {key: value for key, value in row.data.items() if key not in excluded_columns}
+
         # Add the module name to the description if not already done
         for col_id in _headers:
             # Prepend the namespace displayed in the table with the module name
