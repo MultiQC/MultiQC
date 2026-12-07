@@ -12,9 +12,9 @@ log = logging.getLogger(__name__)
 
 class MultiqcModule(BaseMultiqcModule):
     """
-    **Note** - MultiQC parses the standard out from Kallisto, _not_ any of its output files
-    (`abundance.h5`, `abundance.tsv`, and `run_info.json`). As such, you must capture the
-    Kallisto stdout to a file when running to use the MultiQC module.
+    MultiQC parses logs from `kallisto quant` and `kallisto bus`. Capture standard
+    error when running Kallisto. The module does not read output files such as
+    `abundance.h5`, `abundance.tsv`, or `run_info.json`.
     """
 
     def __init__(self):
@@ -59,11 +59,14 @@ class MultiqcModule(BaseMultiqcModule):
         total_reads: float | None = None
         pseudo_aligned_reads: float | None = None
         frag_length: float | None = None
+        is_bus = False
         for line in f["f"]:
             # Get input filename
             m = re.search(r"\[quant\] will process (pair|file|sample) 1: (\S+)", line)
             if m:
                 s_name = self.clean_s_name(os.path.basename(m.group(2)), f)
+                is_bus = m.group(1) == "sample"
+                total_reads = pseudo_aligned_reads = frag_length = None
 
             if s_name is not None:
                 # Alignment rates
@@ -77,7 +80,8 @@ class MultiqcModule(BaseMultiqcModule):
                 if m:
                     frag_length = float(m.group(1).replace(",", ""))
 
-                if "quantifying the abundances" in line:
+                # BUS reports pseudoalignment counts but does not quantify abundances.
+                if (is_bus and aligned) or "quantifying the abundances" in line:
                     if s_name in kallisto_data:
                         log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
                     self.add_data_source(f, s_name)
@@ -91,9 +95,10 @@ class MultiqcModule(BaseMultiqcModule):
                             kallisto_data[s_name]["percent_aligned"] = (pseudo_aligned_reads / total_reads) * 100
                         else:
                             kallisto_data[s_name]["percent_aligned"] = 0.0
-                    if frag_length is not None:
-                        kallisto_data[s_name]["fragment_length"] = frag_length
+                        if frag_length is not None:
+                            kallisto_data[s_name]["fragment_length"] = frag_length
                     s_name = total_reads = pseudo_aligned_reads = frag_length = None
+                    is_bus = False
 
     def kallisto_general_stats_table(self, kallisto_data):
         """Take the parsed stats from the Kallisto report and add it to the
