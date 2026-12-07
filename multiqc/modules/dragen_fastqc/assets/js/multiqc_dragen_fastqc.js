@@ -258,7 +258,7 @@ function fastqc_module(module_element, module_key) {
     }
 
     // Show the sample name
-    module_element.find("#dragen_fastqc_per_base_sequence_content_plot_div .s_name").html(s_name);
+    module_element.find("#dragen_fastqc_per_base_sequence_content_plot_div .s_name").text(s_name);
 
     // Update the key with the raw data for this position
     var hover_bp = Math.max(1, Math.floor((x / c_width) * max_bp));
@@ -380,14 +380,14 @@ function fastqc_module(module_element, module_key) {
       };
     });
     let layout = {
-      title: s_name,
+      title: { text: s_name },
       colorway: ["#dc0000", "#0000dc", "#00dc00", "#404040"],
       xaxis: {
-        title: "Position",
+        title: { text: "Position" },
         ticksuffix: " bp",
       },
       yaxis: {
-        title: "% Reads",
+        title: { text: "% Reads" },
         range: [0, 100],
         ticksuffix: "%",
       },
