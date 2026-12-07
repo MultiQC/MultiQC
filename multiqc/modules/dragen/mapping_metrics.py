@@ -139,24 +139,37 @@ class DragenMappingMetics(BaseMultiqcModule):
 
         add_paired_label = False
         add_mapped_label = False
+        rrna_key = "rRNA filtered reads"
+        rna_filtered_key = "Mapped reads (RNA) to rRNA and filtered"
+        adjustment_key = "Adjustment of reads matching filter contigs"
+        unique_key = "Number of unique & mapped reads (excl. duplicate marked reads)"
+        duplicate_key = "Number of duplicate marked reads"
         for sample_id, data in data_by_sample.items():
-            # Dragen 3.9 has replaced 'rRNA filtered reads' with 'Adjustment of reads matching filter contigs'
-            if "rRNA filtered reads" in data:
-                rrna_filtered_reads_key = "rRNA filtered reads"
-            elif "Adjustment of reads matching filter contigs" in data:
-                rrna_filtered_reads_key = "Adjustment of reads matching filter contigs"
-            else:
-                rrna_filtered_reads_key = None
+            rrna_filtered_reads = 0
+            if exist_and_number(data, rrna_key):
+                rrna_filtered_reads = data[rrna_key]
+            elif exist_and_number(data, rna_filtered_key):
+                rrna_filtered_reads = data[rna_filtered_key]
+                data = {**data, rrna_key: rrna_filtered_reads}
+            elif exist_and_number(data, adjustment_key):
+                data = {**data, rrna_key: data[adjustment_key]}
+            elif rrna_key in data:
+                data = data.copy()
+                del data[rrna_key]
+
+            # DRAGEN 4.4 RNA omits the unique mapped count.
+            if unique_key not in data and exist_and_number(data, "Mapped reads", duplicate_key):
+                unique_reads = data["Mapped reads"] - data[duplicate_key]
+                if unique_reads >= 0:
+                    data = {**data, unique_key: unique_reads}
 
             if data.get("Mapped reads R2", None) == 0:
                 log.debug(f"single-ended data detected, skipping mapping/paired percentages plot for: {sample_id}")
             elif data.get("Not properly paired reads (discordant)", 0) + data.get(
                 "Properly paired reads", 0
-            ) + data.get("Singleton reads (itself mapped; mate unmapped)", 0) + data.get("Unmapped reads", 0) + (
-                data.get(rrna_filtered_reads_key, 0)
-                if rrna_filtered_reads_key is not None and rrna_filtered_reads_key == "rRNA filtered reads"
-                else 0
-            ) != data.get("Total reads in RG", 0):
+            ) + data.get("Singleton reads (itself mapped; mate unmapped)", 0) + data.get(
+                "Unmapped reads", 0
+            ) + rrna_filtered_reads != data.get("Total reads in RG", 0):
                 log.warning(
                     "sum of unpaired/discordant/proppaired/unmapped reads not matching total, "
                     f"skipping mapping/paired percentages plot for: {sample_id}"
@@ -165,13 +178,9 @@ class DragenMappingMetics(BaseMultiqcModule):
                 paired_reads_data[sample_id] = data
                 add_paired_label = True
 
-            if data.get("Number of unique & mapped reads (excl. duplicate marked reads)", 0) + data.get(
-                "Number of duplicate marked reads", 0
-            ) + data.get("Unmapped reads", 0) + (
-                data.get(rrna_filtered_reads_key, 0)
-                if rrna_filtered_reads_key is not None and rrna_filtered_reads_key == "rRNA filtered reads"
-                else 0
-            ) != data.get("Total reads in RG", 0):
+            if data.get(unique_key, 0) + data.get(duplicate_key, 0) + data.get(
+                "Unmapped reads", 0
+            ) + rrna_filtered_reads != data.get("Total reads in RG", 0):
                 log.warning(
                     "sum of unique/duplicate/unmapped reads not matching total, "
                     f"skipping mapping/duplicates percentages plot for: {sample_id}"
@@ -195,25 +204,15 @@ class DragenMappingMetics(BaseMultiqcModule):
             )
         if add_mapped_label:
             mapped_chart_labels = {
-                "Number of unique & mapped reads (excl. duplicate marked reads)": {
+                unique_key: {
                     "color": "#437bb1",
                     "name": "Unique",
                 },
-                "Number of duplicate marked reads": {"color": "#f5a742", "name": "Duplicated"},
+                duplicate_key: {"color": "#f5a742", "name": "Duplicated"},
                 "Unmapped reads": {"color": "#b1084c", "name": "Unmapped"},
             }
-            if "Adjustment of reads matching filter contigs" in next(iter(data_by_sample.values())):
-                mapped_chart_labels["Adjustment of reads matching filter contigs"] = {
-                    "color": "#43b14a",
-                    "name": "rRNA filtered",
-                }
-            elif "rRNA filtered reads" in next(iter(data_by_sample.values())):
-                mapped_chart_labels["rRNA filtered reads"] = {"color": "#43b14a", "name": "rRNA filtered"}
-            elif "Adjustment of reads matching filter contigs" in next(iter(data_by_sample.values())):
-                mapped_chart_labels["Adjustment of reads matching filter contigs"] = {
-                    "color": "#43b14a",
-                    "name": "rRNA filtered",
-                }
+            if any(rrna_key in data for data in mapped_reads_data.values()):
+                mapped_chart_labels[rrna_key] = {"color": "#43b14a", "name": "rRNA filtered"}
             category_labels.append(mapped_chart_labels)
             data_labels.append(
                 {"name": "Unique vs duplicated vs unmapped", "ylab": "Reads", "cpswitch_counts_label": "Reads"}
