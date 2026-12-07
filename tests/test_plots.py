@@ -1,3 +1,5 @@
+import csv
+import json
 import multiprocessing
 import platform
 import tempfile
@@ -135,6 +137,56 @@ def test_table():
             pconfig=table.TableConfig(id="table", title="Table"),
         )
     )
+
+
+def test_static_table_omits_hidden_columns(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "table_columns_visible", {"y": False})
+    monkeypatch.setattr(config, "make_data_dir", True)
+    monkeypatch.setattr(config, "data_format", "tsv")
+    monkeypatch.setattr(config, "data_dump_file_write_raw", True)
+    monkeypatch.setattr(report, "data_tmp_dir", lambda: tmp_path)
+    data = {
+        "sample1": {"x": "visible-value", "y": "hidden-value", "z": "default-hidden-value"},
+        "hidden-only": {"y": "hidden-only-value"},
+    }
+    plot = table.plot(
+        data=data,
+        headers={"x": {"title": "Visible title"}, "y": {"title": "Hidden title"}, "z": {"hidden": True}},
+        pconfig=table.TableConfig(id="static_columns", title="Table", save_file=True, raw_data_fn="static_columns"),
+    )
+    assert isinstance(plot, Plot)
+    dt = plot.datasets[0].dt
+    assert dt is not None
+    anchors = dict(
+        violin_anchor=Anchor("static_columns_violin"),
+        module_anchor=Anchor("test"),
+        section_anchor=Anchor("test"),
+    )
+
+    monkeypatch.setattr(config, "simple_output", True)
+    static_html, static_modal = render_html(dt, **anchors)
+    assert "visible-value" in static_html
+    assert "hidden-value" not in static_html
+    assert "hidden-only" not in static_html
+    assert "Hidden title" not in static_html + static_modal
+    tsv_path = tmp_path / "static_columns.txt"
+    json_path = tmp_path / "static_columns.json"
+    tsv = tsv_path.read_text()
+    saved_json = json_path.read_text()
+    assert json.loads(saved_json) == data
+    assert list(csv.DictReader(tsv.splitlines(), delimiter="\t")) == [
+        {"Sample": "hidden-only", "x": "", "y": "hidden-only-value", "z": ""},
+        {"Sample": "sample1", "x": "visible-value", "y": "hidden-value", "z": "default-hidden-value"},
+    ]
+
+    monkeypatch.setattr(config, "simple_output", False)
+    interactive_html, interactive_modal = render_html(dt, **anchors)
+    assert "visible-value" in interactive_html
+    assert "hidden-value" in interactive_html
+    assert "column-hidden" in interactive_html
+    assert "Hidden title" in interactive_modal
+    assert tsv_path.read_text() == tsv
+    assert json_path.read_text() == saved_json
 
 
 def test_table_escapes_sample_names_and_values():
