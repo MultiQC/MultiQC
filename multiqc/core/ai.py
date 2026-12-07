@@ -168,6 +168,17 @@ PROMPT_FULL = f"""\
 {_PROMPT_EXAMPLE_DETAILED_SUMMARY}
 """
 
+PROMPT_BROWSER_FULL = (
+    _MULTIQC_DESCRIPTION
+    + """
+Analyse the report and provide a detailed summary of important QC issues and recommendations
+for the next steps. If there are no issues, say so. Use Markdown, not YAML.
+"""
+    + _PROMPT_FORMATTING_INSTRUCTIONS
+    + "\nExample response:\n\n"
+    + _EXAMPLE_DETAILED_SUMMARY
+)
+
 
 class InterpretationOutput(BaseModel):
     summary: str = Field(description="A very short and concise overall summary")
@@ -1435,13 +1446,12 @@ def add_ai_summary_to_report():
     report.ai_extra_query_options_base64 = base64.b64encode(
         json.dumps(config.ai_extra_query_options or {}).encode()
     ).decode()
-    # Only custom prompts: the default full prompt asks for YAML, which only Python parses,
-    # so the browser uses its own Markdown defaults
+    # The browser renders Markdown directly, unlike the Python full summary which parses YAML.
     report.ai_prompts_base64 = base64.b64encode(
         json.dumps(
             {
                 "short": config.ai_prompt_short or PROMPT_SHORT,
-                "full": config.ai_prompt_full or PROMPT_FULL,
+                "full": config.ai_prompt_full or PROMPT_BROWSER_FULL,
                 "section": config.ai_prompt_section or PROMPT_SECTION,
                 "full_summary": config.ai_summary_full,
             }

@@ -9,7 +9,7 @@ import pytest
 import multiqc
 from multiqc import config, report
 from multiqc.base_module import ModuleNoSamplesFound
-from multiqc.core.ai import PROMPT_FULL, PROMPT_SECTION, PROMPT_SHORT
+from multiqc.core.ai import PROMPT_BROWSER_FULL, PROMPT_FULL, PROMPT_SECTION, PROMPT_SHORT
 from multiqc.core.file_search import file_search
 from multiqc.core.special_case_modules.custom_content import custom_module_classes
 from multiqc.core.update_config import ClConfig, update_config
@@ -997,11 +997,13 @@ def test_ai_custom_prompt(tmp_path, monkeypatch, prompt_overrides, expected_full
     print(summary_path)
     expected_prompts = {
         "short": prompt_overrides.get("ai_prompt_short", PROMPT_SHORT),
-        "full": prompt_overrides.get("ai_prompt_full", PROMPT_FULL),
+        "full": prompt_overrides.get("ai_prompt_full", PROMPT_BROWSER_FULL),
         "section": prompt_overrides.get("ai_prompt_section", PROMPT_SECTION),
         "full_summary": expected_full_summary,
     }
-    expected_file_prompt = expected_prompts["full"] if expected_full_summary else expected_prompts["short"]
+    expected_file_prompt = (
+        prompt_overrides.get("ai_prompt_full", PROMPT_FULL) if expected_full_summary else expected_prompts["short"]
+    )
     with summary_path.open() as f:
         assert expected_file_prompt in f.read()
     html_path = tmp_path / "multiqc_report.html"

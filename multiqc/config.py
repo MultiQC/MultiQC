@@ -135,7 +135,7 @@ ai_extra_query_options: dict[str, Any] | None
 ai_custom_context_window: int | None
 ai_prompt_short: str | None
 ai_prompt_full: str | None
-ai_prompt_section: str | None 
+ai_prompt_section: str | None
 no_ai: bool
 ai_anonymize_samples: bool
 ai_reasoning_effort: str | None
