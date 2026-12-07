@@ -146,3 +146,7 @@ A huge thank you to all code contributors - there are a lot of you!
 See the [Contributors Graph](https://github.com/MultiQC/MultiQC/graphs/contributors) for details.
 
 MultiQC is released under the GPL v3 or later licence.
+
+## Related MCP server
+
+- [FDA Drug and Device Recalls openFDA MCP](https://mcpstamp.com/free-servers/fda-drug-device-recalls-openfda-mcp/) lets AI agents search FDA drug recalls, device alerts, and adverse events with zero API keys.
