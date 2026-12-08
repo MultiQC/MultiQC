@@ -2798,10 +2798,17 @@
       "anyOf": [
         {
           "additionalProperties": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              }
+            ]
           },
           "type": "object"
         },
@@ -2810,14 +2817,15 @@
         }
       ],
       "default": null,
-      "description": "Reorder table columns. Top-level keys are module IDs, inner keys are column IDs, values are float sort weights (lower is further left).",
+      "description": "Reorder table columns. Top-level keys are module IDs mapping column IDs to float sort weights, or column IDs mapping straight to a weight (lower is further left).",
       "examples": [
         {
           "fastqc": {
             "percent_duplicates": 900,
             "percent_gc": 800,
             "total_sequences": 700
-          }
+          },
+          "reads_mapped": 900
         }
       ],
       "group": "Column overrides",

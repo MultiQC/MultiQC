@@ -878,6 +878,13 @@ The columns are organised by either _namespace_ or table ID, then column ID.
 In the above example, `Samtools` is the namespace in the General Statistics table -
 the text that is at the start of the tooltip. For custom tables, the ID may be easier to use.
 
+Or you can pass the column ID directly:
+
+```yaml
+table_columns_placement:
+  reads_mapped: 900
+```
+
 ### Column titles
 
 Sometimes it may be helpful to adjust the default table column header to display a different title.
