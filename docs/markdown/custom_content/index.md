@@ -362,6 +362,21 @@ The section ID is the part after the `#` (`my_cc_section` in the above section).
 Note that any Custom Content sections found that are _not_ specified in the config
 will be placed at the top of the report.
 
+To position a Custom Content group relative to built-in modules, set
+[`report_section_order`](../reports/customisation.md#order-of-module-and-module-subsection-output) in your MultiQC
+configuration. Use the group's `parent_anchor`, if set, or its `parent_id`
+when it produces the same anchor. You can find the actual anchor in the report navigation.
+`module_order` controls when the `custom_content` module runs.
+For example, this places the `custom_section` group below FastQC:
+
+```yaml
+report_section_order:
+  fastqc:
+    order: 20
+  custom_section:
+    order: 19
+```
+
 ## Section configuration
 
 See below for how these config options can be specified (either within the data file
