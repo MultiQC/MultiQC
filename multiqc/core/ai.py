@@ -172,7 +172,8 @@ PROMPT_BROWSER_FULL = (
     _MULTIQC_DESCRIPTION
     + """
 Analyse the report and provide a detailed summary of important QC issues and recommendations
-for the next steps. If there are no issues, say so. Use Markdown, not YAML.
+for the next steps. If there are no issues, say so.
+Don't print any introductory words, just get to the point. Format the response with bullet points.
 """
     + _PROMPT_FORMATTING_INSTRUCTIONS
     + "\nExample response:\n\n"

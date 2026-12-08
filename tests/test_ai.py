@@ -659,7 +659,7 @@ def test_browser_default_full_prompt_uses_markdown(monkeypatch):
     ai.add_ai_summary_to_report()
     prompts = json.loads(base64.b64decode(report.ai_prompts_base64))
     assert prompts["full"] == ai.PROMPT_BROWSER_FULL
-    assert "Use Markdown, not YAML." in prompts["full"]
+    assert "Use markdown to format your response" in prompts["full"]
     assert "detailed_analysis: |" not in prompts["full"]
 
 
