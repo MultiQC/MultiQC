@@ -583,10 +583,10 @@ $(function () {
     let systemPrompt;
     if (wholeReport) {
       systemPrompt = window.aiSummaryFull ? window.systemPromptReportFull : window.systemPromptReportShort;
-      content = formatReportForAi(0, false, "table", false);
+      content = formatReportForAi(0, false, "table", Infinity);
     } else if (sectionAnchor === "general_stats_table") {
       systemPrompt = window.systemPromptPlot;
-      content = formatReportForAi(0, true, plotView, false);
+      content = formatReportForAi(0, true, plotView, Infinity);
     } else if (table) {
       systemPrompt = window.systemPromptPlot;
       content = formatSectionForAi(sectionAnchor, moduleAnchor, plotView);
