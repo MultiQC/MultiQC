@@ -933,6 +933,11 @@ class MultiQCConfig(BaseModel):
                 multiline=True,
                 examples=["Use bullet points and call out any sample that looks like an outlier."],
             )
+            ai_prompt_section: str | None = cfg(
+                "Replace the default prompt for browser-generated section and general-statistics summaries. Include the sample and severity highlighting instructions if you want highlighted output.",
+                multiline=True,
+                examples=["Summarize the section in 1-2 sentences, focusing on metrics outside expected ranges."],
+            )
         with group("Privacy"):
             ai_anonymize_samples: bool | None = cfg(
                 "Replace sample names with placeholders before sending data to the AI provider.",

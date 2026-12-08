@@ -582,21 +582,20 @@ $(function () {
     let content;
     let systemPrompt;
     if (wholeReport) {
-      systemPrompt = "You are given data of a MultiQC report";
-      content = formatReportForAi();
+      systemPrompt = window.aiSummaryFull ? window.systemPromptReportFull : window.systemPromptReportShort;
+      content = formatReportForAi(0, false, "table", Infinity);
     } else if (sectionAnchor === "general_stats_table") {
-      systemPrompt = "You are given the general statistics report table";
-      content = formatReportForAi(0, true, plotView);
+      systemPrompt = window.systemPromptPlot;
+      content = formatReportForAi(0, true, plotView, Infinity);
     } else if (table) {
-      systemPrompt = "You are given a single MultiQC report table";
+      systemPrompt = window.systemPromptPlot;
       content = formatSectionForAi(sectionAnchor, moduleAnchor, plotView);
     } else {
-      systemPrompt = "You are given data of a single MultiQC report section with a plot";
+      systemPrompt = window.systemPromptPlot;
       content = formatSectionForAi(sectionAnchor, moduleAnchor, plotView);
     }
 
-    systemPrompt += ". Your task is to analyse the data and give a concise summary.";
-    const text = window.multiqcDescription + "\n" + systemPrompt + "\n\n" + content;
+    const text = systemPrompt + "\n\n----------------------\n\n" + content;
 
     navigator.clipboard.writeText(text);
     const originalButtonText = button.find(".button-text").text();
