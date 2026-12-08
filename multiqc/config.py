@@ -166,7 +166,7 @@ max_configurable_table_columns: int
 general_stats_columns: dict[str, dict]
 general_stats_helptext: str
 table_columns_visible: dict[str, bool | dict[str, bool]]
-table_columns_placement: dict[str, dict[str, float]]
+table_columns_placement: dict[str, float | dict[str, float]]
 table_columns_name: dict[str, str | dict[str, str]]
 table_cond_formatting_colours: list[dict[str, str]]
 table_cond_formatting_rules: dict[str, dict[str, list[dict[str, str | int | float]]]]

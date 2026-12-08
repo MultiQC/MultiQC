@@ -762,12 +762,17 @@ class MultiQCConfig(BaseModel):
                 ),
                 examples=[{"fastqc": {"percent_duplicates": "% Dups", "percent_gc": "% GC"}}],
             )
-            table_columns_placement: dict[str, dict[str, float]] | None = cfg(
+            table_columns_placement: dict[str, float | dict[str, float]] | None = cfg(
                 (
-                    "Reorder table columns. Top-level keys are module IDs, inner keys are column IDs, "
-                    "values are float sort weights (lower is further left)."
+                    "Reorder table columns. Top-level keys are module IDs mapping column IDs to float sort weights, "
+                    "or column IDs mapping straight to a weight (lower is further left)."
                 ),
-                examples=[{"fastqc": {"percent_duplicates": 900, "percent_gc": 800, "total_sequences": 700}}],
+                examples=[
+                    {
+                        "fastqc": {"percent_duplicates": 900, "percent_gc": 800, "total_sequences": 700},
+                        "reads_mapped": 900,
+                    }
+                ],
             )
             table_columns_visible: dict[str, bool | dict[str, bool]] | None = cfg(
                 (
