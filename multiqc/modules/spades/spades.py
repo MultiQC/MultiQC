@@ -1,8 +1,8 @@
-from collections import defaultdict
-from copy import deepcopy
 import logging
 import os
 import re
+from collections import defaultdict
+from copy import deepcopy
 from typing import Any
 
 from multiqc import config
