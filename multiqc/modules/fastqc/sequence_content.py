@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -74,7 +75,12 @@ def _is_sequence_content(content: str) -> bool:
     return 'id="fastqc_per_base_sequence_content_plot_div"' in content and "fastqc_seq_content" in content
 
 
-def restore_sequence_content(module: BaseMultiqcModule, previous: BaseMultiqcModule | None = None) -> None:
+def restore_sequence_content(
+    module: BaseMultiqcModule,
+    previous: BaseMultiqcModule | None = None,
+    *,
+    rename_sample: Callable[[str], str] | None = None,
+) -> None:
     """Restore FastQC's installed renderer and combine its saved sample data."""
     if previous is not None:
         for index, old_section in enumerate(previous.sections):
@@ -111,6 +117,9 @@ def restore_sequence_content(module: BaseMultiqcModule, previous: BaseMultiqcMod
                 f"Invalid FastQC sequence content in section {sections[0].anchor!r} of module {module.anchor!r}"
             )
         samples.update(payload[1])
+
+    if rename_sample is not None:
+        samples = {rename_sample(sample): values for sample, values in samples.items()}
 
     plot_anchor = report.clean_htmlid(parser.plot_anchor or f"{module.anchor}_per_base_sequence_content_plot")
     sections[0].content = sequence_content_html(str(module.anchor), plot_anchor, dict(sorted(samples.items())))

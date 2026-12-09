@@ -54,6 +54,24 @@ logger = logging.getLogger(__name__)
 SectionAlertInput = str | Mapping[str, Any] | SectionAlert
 
 
+def replace_sample_name(name: str) -> str:
+    """Apply user-configured replacements to a sample name."""
+    for pattern, replacement in config.sample_names_replace.items():
+        try:
+            if config.sample_names_replace_regex:
+                if not config.sample_names_replace_exact or re.fullmatch(pattern, name):
+                    name = re.sub(pattern, replacement, name)
+            elif not config.sample_names_replace_exact or name == pattern:
+                if config.sample_names_replace_complete:
+                    if pattern in name:
+                        name = replacement
+                else:
+                    name = name.replace(pattern, replacement)
+        except re.error as e:
+            logger.error(f"Error with sample name replacement regex: {e}")
+    return name
+
+
 class ModuleNoSamplesFound(Exception):
     """Module checked all input files but couldn't find any data to use"""
 
@@ -1078,35 +1096,8 @@ class BaseMultiqcModule:
         if trimmed_name == "":
             trimmed_name = sn.original_name
 
-        # Do any hard replacements that are set with --replace-names
-        if config.sample_names_replace:
-            for s_name_search, s_name_replace in config.sample_names_replace.items():
-                try:
-                    # Skip if we're looking for exact matches only
-                    if config.sample_names_replace_exact:
-                        # Simple strings
-                        if not config.sample_names_replace_regex and str(trimmed_name) != s_name_search:
-                            continue
-                        # regexes
-                        if config.sample_names_replace_regex and not re.fullmatch(s_name_search, trimmed_name):
-                            continue
-                    # Replace - regex
-                    if config.sample_names_replace_regex:
-                        trimmed_name = SampleName(re.sub(s_name_search, s_name_replace, str(trimmed_name)))
-                    # Replace - simple string
-                    else:
-                        # Complete name swap
-                        if config.sample_names_replace_complete:
-                            if s_name_search in trimmed_name:
-                                trimmed_name = SampleName(s_name_replace)
-                        # Partial substring replace
-                        else:
-                            trimmed_name = SampleName(str(trimmed_name).replace(s_name_search, s_name_replace))
-                except re.error as e:
-                    logger.error(f"Error with sample name replacement regex: {e}")
-
-        sn.trimmed_name = trimmed_name
-        return trimmed_name
+        sn.trimmed_name = SampleName(replace_sample_name(trimmed_name))
+        return sn.trimmed_name
 
     def ignore_samples(
         self,

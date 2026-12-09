@@ -90,6 +90,33 @@ def test_fastqc_parquet_overlapping_samples(tmp_path):
     assert samples["sample"]["1"]["a"] == 40
 
 
+def test_replace_names_in_parquet_report(tmp_path):
+    source = fastqc_input(tmp_path / "input", "sample", 20)
+    with source.open("a") as f:
+        f.write(">>Per sequence GC content\tpass\n#GC Content\tCount\n40\t1\n50\t3\n>>END_MODULE\n")
+    parquet = run_report([source], tmp_path / "original")
+    replacement = tmp_path / "replace.tsv"
+    replacement.write_text("sample\trenamed\n")
+    output = tmp_path / "restored"
+    result = multiqc.run(
+        parquet,
+        cfg=ClConfig(
+            output_dir=output,
+            replace_names=str(replacement),
+            strict=True,
+            no_version_check=True,
+            no_ai=True,
+        ),
+    )
+    assert result.sys_exit_code == 0
+    data_dir = output / "multiqc_data"
+    df = pl.read_parquet(data_dir / "multiqc.parquet")
+    assert set(df["sample"].drop_nulls()) == {"renamed"}
+    assert set(sequence_content(output)) == {"renamed"}
+    restored_data = json.loads((data_dir / "multiqc_data.json").read_text())
+    assert restored_data["report_data_sources"]["FastQC"]["all_sections"] == {"renamed": str(source)}
+
+
 def test_fastqc_legacy_parquet_assets_are_not_paths(tmp_path):
     parquet = run_report([fastqc_input(tmp_path / "input", "sample", 20)], tmp_path / "original")
     df = pl.read_parquet(parquet)

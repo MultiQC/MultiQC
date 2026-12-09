@@ -9,7 +9,9 @@ __lazy_modules__ = ["polars"]
 
 import json
 import logging
+from collections import defaultdict
 from datetime import datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,7 +19,7 @@ import packaging.version
 import polars as pl
 
 from multiqc import config, report
-from multiqc.base_module import BaseMultiqcModule, Section
+from multiqc.base_module import BaseMultiqcModule, Section, replace_sample_name
 from multiqc.core import plot_data_store
 from multiqc.core.software_versions import parse_version, sort_versions
 from multiqc.modules.fastqc.sequence_content import restore_sequence_content
@@ -28,7 +30,7 @@ from multiqc.plots.linegraph import LinePlotNormalizedInputData
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, PlotType
+from multiqc.types import Anchor, PlotType, SampleGroup, SampleName
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +138,9 @@ class LoadMultiqcData(BaseMultiqcModule):
         if parquet_files:
             for f in parquet_files:
                 self.load_parquet_file(Path(f["root"]) / f["fn"])
+
+            if config.sample_names_replace:
+                self._replace_sample_names()
 
             # After loading all files, process and deduplicate software versions
             self._process_collected_software_versions()
@@ -402,6 +407,68 @@ class LoadMultiqcData(BaseMultiqcModule):
             log.error(f"Error loading data from parquet file: {e}")
             if config.strict:
                 raise
+
+    def _replace_sample_names(self) -> None:
+        """Rename saved sample fields once, before creating plots or parsing raw logs."""
+        replace = cache(replace_sample_name)
+
+        for module_sources in report.data_sources.values():
+            for section, sources in module_sources.items():
+                module_sources[section] = {replace(sample): path for sample, path in sources.items()}
+
+        for plot in report.plot_input_data.values():
+            if isinstance(plot, ViolinPlotInputData):
+                for section in plot.dt.section_by_id.values():
+                    groups = defaultdict(list)
+                    for group, rows in section.rows_by_sgroup.items():
+                        for row in rows:
+                            row.sample = SampleName(replace(row.sample))
+                        groups[SampleGroup(replace(group))].extend(rows)
+                    section.rows_by_sgroup = groups
+            elif isinstance(plot, BarPlotInputData):
+                plot.data = [{replace(sample): values for sample, values in dataset.items()} for dataset in plot.data]
+            elif isinstance(plot, BoxPlotInputData):
+                plot.list_of_data_by_sample = [
+                    {replace(sample): values for sample, values in dataset.items()}
+                    for dataset in plot.list_of_data_by_sample
+                ]
+            elif isinstance(plot, ScatterNormalizedInputData):
+                for idx, dataset in enumerate(plot.datasets):
+                    renamed = {}
+                    for sample, points in dataset.items():
+                        name = replace(sample)
+                        for point in points if isinstance(points, list) else [points]:
+                            if point.get("name") == sample:
+                                point["name"] = name
+                        renamed[name] = points
+                    plot.datasets[idx] = renamed
+            elif isinstance(plot, LinePlotNormalizedInputData):
+                sample_names: dict[str, str] = {sample: replace(sample) for sample in plot.sample_names}
+                plot.sample_names = list(dict.fromkeys(SampleName(name) for name in sample_names.values()))
+                for lines in plot.data:
+                    # As with raw data, the last sample wins when two original names collide.
+                    winner = {sample_names[line.name]: line.name for line in lines if line.name in sample_names}
+                    lines[:] = [
+                        line
+                        for line in lines
+                        if line.name not in sample_names or winner[sample_names[line.name]] == line.name
+                    ]
+                    for series in lines:
+                        series.name = sample_names.get(series.name, series.name)
+            elif isinstance(plot, HeatmapNormalizedInputData):
+                for is_sample_axis, categories in (
+                    (plot.pconfig.xcats_samples, plot.xcats),
+                    (plot.pconfig.ycats_samples, plot.ycats),
+                ):
+                    if is_sample_axis:
+                        for idx, category in enumerate(categories):
+                            label = str(category)
+                            name = replace(label)
+                            if name != label:
+                                categories[idx] = name
+
+        for module in report.modules:
+            restore_sequence_content(module, rename_sample=replace)
 
     def _process_collected_software_versions(self):
         """
