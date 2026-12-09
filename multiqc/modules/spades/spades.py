@@ -50,9 +50,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         data_by_sample: dict[str, dict[str, Any]] = {}
         kmer_stats_by_sample: dict[str, dict[int, dict[str, float]]] = {}
-        warning_types_by_sample: dict[str, dict[str, int]] = defaultdict(
-            lambda: defaultdict(int)
-        )
+        warning_types_by_sample: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         samples_with_main_log: set[str] = set()
 
         # Primary source: spades.log
@@ -115,9 +113,7 @@ class MultiqcModule(BaseMultiqcModule):
         export_data: dict[str, dict[str, Any]] = {}
         for s_name, d in data_by_sample.items():
             row = dict(d)
-            for k_val, k_metrics in sorted(
-                kmer_stats_by_sample.get(s_name, {}).items()
-            ):
+            for k_val, k_metrics in sorted(kmer_stats_by_sample.get(s_name, {}).items()):
                 for m_key, m_val in k_metrics.items():
                     row[f"k{k_val}_{m_key}"] = m_val
             export_data[s_name] = row
@@ -179,8 +175,7 @@ class MultiqcModule(BaseMultiqcModule):
                 saw_warning_summary = True
                 continue
             if in_warning_summary and (
-                "======= Warnings saved to" in line_s
-                or "SPAdes log can be found here:" in line_s
+                "======= Warnings saved to" in line_s or "SPAdes log can be found here:" in line_s
             ):
                 in_warning_summary = False
                 continue
@@ -239,9 +234,7 @@ class MultiqcModule(BaseMultiqcModule):
             return "Small insert size"
         return "Other warnings"
 
-    def _add_tables_and_general_stats(
-        self, data_by_sample: dict[str, dict[str, Any]], warn_threshold: int
-    ) -> None:
+    def _add_tables_and_general_stats(self, data_by_sample: dict[str, dict[str, Any]], warn_threshold: int) -> None:
         summary_data: dict[str, dict[str, Any]] = {}
         statuses: dict[str, list[str]] = {"pass": [], "warn": [], "fail": []}
 
@@ -320,9 +313,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         self.general_stats_addcols(summary_data, deepcopy(headers))
 
-    def _add_kmer_line_plots(
-        self, kmer_stats_by_sample: dict[str, dict[int, dict[str, float]]]
-    ) -> None:
+    def _add_kmer_line_plots(self, kmer_stats_by_sample: dict[str, dict[int, dict[str, float]]]) -> None:
         line_specs = [
             (
                 "edges",
@@ -379,9 +370,7 @@ class MultiqcModule(BaseMultiqcModule):
                 ),
             )
 
-    def _add_warnings_plot(
-        self, warning_types_by_sample: dict[str, dict[str, int]]
-    ) -> None:
+    def _add_warnings_plot(self, warning_types_by_sample: dict[str, dict[str, int]]) -> None:
         categories = ["Erroneous k-mers", "Small insert size", "Other warnings"]
         bar_data: dict[str, dict[str, int]] = {}
 

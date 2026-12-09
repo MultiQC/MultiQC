@@ -55,9 +55,7 @@ def _make_spades_log(
 
     if finished:
         status_line = (
-            "======= SPAdes pipeline finished WITH WARNINGS!"
-            if with_warning
-            else "======= SPAdes pipeline finished."
+            "======= SPAdes pipeline finished WITH WARNINGS!" if with_warning else "======= SPAdes pipeline finished."
         )
         lines.append(status_line)
         if with_warning:
@@ -110,10 +108,7 @@ def test_multi_sample_parsing_and_warning_dedup(tmp_path: Path):
 
     # Warning appears once inline and once in the summary block -> should count as 1, not 2
     assert raw["3736328"]["warnings"] == 1
-    assert (
-        _bar_sample_counts("spades_warnings_plot", "3736328").get("Erroneous k-mers")
-        == 1.0
-    )
+    assert _bar_sample_counts("spades_warnings_plot", "3736328").get("Erroneous k-mers") == 1.0
     assert raw["3736328"]["finished"] is True
     assert raw["3736328"]["final_k"] == 77
     assert raw["3736328"]["final_length"] == 6708330.0
@@ -165,10 +160,7 @@ def test_unfinished_log_and_standalone_warnings_log(tmp_path: Path):
 
     assert raw["2201556"]["finished"] is False
     assert raw["2201556"]["warnings"] == 1
-    assert (
-        _bar_sample_counts("spades_warnings_plot", "2201556").get("Small insert size")
-        == 1.0
-    )
+    assert _bar_sample_counts("spades_warnings_plot", "2201556").get("Small insert size") == 1.0
 
 
 def test_no_samples_found(tmp_path: Path):
