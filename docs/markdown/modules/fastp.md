@@ -47,6 +47,15 @@ use_filename_as_sample_name:
 See [Using log filenames as sample names](../getting_started/config#using-log-filenames-as-sample-names)
 for more details.
 
+If you use fastp to assess the input reads, show only before-filtering metrics:
+
+```yaml
+fastp:
+  before_filtering_only: true
+```
+
+The `multiqc_fastp` data export retains the complete raw fastp JSON.
+
 ### File search patterns
 
 ```yaml
