@@ -568,6 +568,7 @@ module_order:
   - salmon
   - kallisto
   - slamdunk
+  - spades
   - star
   - hisat2
   - tophat
