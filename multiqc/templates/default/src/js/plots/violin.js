@@ -57,19 +57,14 @@ class ViolinPlot extends Plot {
       });
       violinValuesBySampleByMetric = filteredViolinValuesBySampleByMetric;
       metrics.forEach((metric) => {
-        let header = headerByMetric[metric];
-        let scatterValuesBySample;
-        if (header["show_points"] && header["show_only_outliers"]) {
-          scatterValuesBySample = filteredScatterValuesBySampleByMetric[metric];
-        } else {
-          scatterValuesBySample = violinValuesBySampleByMetric[metric];
-        }
+        let scatterValuesBySample = scatterValuesBySampleByMetric[metric];
         filteredScatterValuesBySampleByMetric[metric] = {};
         Object.keys(scatterValuesBySample).map((sample) => {
           if (!sampleSettings[allSamples.indexOf(sample)].hidden)
             filteredScatterValuesBySampleByMetric[metric][sample] = scatterValuesBySample[sample];
         });
       });
+      scatterValuesBySampleByMetric = filteredScatterValuesBySampleByMetric;
     }
 
     return [
