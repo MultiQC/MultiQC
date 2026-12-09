@@ -1200,6 +1200,14 @@ spaceranger/count_html:
   - fn: "*.html"
     contents: '"command": "Space Ranger", "subcommand": "count"'
     num_lines: 20
+spades/log:
+  fn: "spades.log"
+  contents: "SPAdes"
+  num_lines: 50
+spades/warnings:
+  fn: "warnings.log"
+  contents: "WARN"
+  num_lines: 20
 stacks/gstacks:
   fn: "gstacks.log.distribs"
   contents: "BEGIN effective_coverages_per_sample"
