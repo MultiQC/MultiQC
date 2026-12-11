@@ -318,9 +318,12 @@ deacon:
   contents: '"version": "deacon'
   num_lines: 30
 dedup:
-  fn: "*.json"
-  contents: '"tool_name": "DeDup"'
-  num_lines: 20
+  - fn: "*.json"
+    contents: '"tool_name": "DeDup"'
+    num_lines: 20
+  - fn: "*.json"
+    contents: '"tool_name": "dedup-rs"'
+    num_lines: 20
 deeptools/bamPEFragmentSizeTable:
   contents: "	Frag. Sampled	Frag. Len. Min.	Frag. Len. 1st. Qu.	Frag. Len. Mean	Frag. Len. Median	Frag. Len. 3rd Qu."
   num_lines: 1
