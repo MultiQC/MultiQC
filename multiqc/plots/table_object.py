@@ -136,6 +136,21 @@ class ColumnMeta(ValidatedConfig):
     modify: Callable[[ValueT], ValueT] | None = None
     format: str | Callable[[ValueT], str] | None = None
 
+    @classmethod
+    def parse_format(
+        cls, val: str | Callable[[ValueT], str], path_in_cfg: tuple[str, ...]
+    ) -> str | Callable[[ValueT], str]:
+        if not isinstance(val, str):
+            return val
+        for example in (0, 0.0):
+            try:
+                val.format(example)
+            except Exception as err:
+                last_error = err
+            else:
+                return val
+        raise ValueError(f"expected a format string for a numeric table value ({last_error})")
+
     @staticmethod
     def create(
         col_dict: ColumnDict,

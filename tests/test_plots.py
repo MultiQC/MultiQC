@@ -17,7 +17,7 @@ from multiqc.plots.plot import (
     is_running_under_rosetta,
     process_batch_exports,
 )
-from multiqc.plots.table_object import ColumnDict, render_html
+from multiqc.plots.table_object import ColumnDict, ColumnMeta, _process_and_format_value, render_html
 from multiqc.types import Anchor
 from multiqc.validation import ModuleConfigValidationError
 
@@ -45,6 +45,23 @@ def reset_config():
         delattr(config, "export_plot_formats")
     config.strict = original_strict
     config.custom_plot_config = original_custom_plot_config
+
+
+def test_table_header_format_validation(caplog, monkeypatch):
+    def column(fmt):
+        return ColumnMeta(format=fmt, rid="test", clean_rid="test")
+
+    monkeypatch.setattr(config, "strict", True)
+    with pytest.raises(ModuleConfigValidationError):
+        column("{:,s}")
+
+    monkeypatch.setattr(config, "strict", False)
+    assert column("{:,s}").format is None
+    assert "expected a format string for a numeric table value" in caplog.text
+
+    assert _process_and_format_value(12, column("{:03d}")).fmt == "012"
+    assert _process_and_format_value(1200, column("{:,.0f}")).fmt == "1,200"
+    assert _process_and_format_value(10, column(lambda _: "callable")).fmt == "callable"
 
 
 def _verify_rendered(plot) -> Plot:
