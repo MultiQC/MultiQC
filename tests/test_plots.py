@@ -177,6 +177,30 @@ def test_heatmap():
     )
 
 
+@pytest.mark.parametrize(
+    ("samples_axis", "subtitle", "order_label"),
+    [(True, "3 samples", "Sorted by sample"), (False, None, "Unclustered")],
+)
+def test_heatmap_labels_follow_whether_an_axis_holds_samples(samples_axis, subtitle, order_label):
+    """
+    Rows are only counted as samples, and the unclustered order only called sorted by sample, when
+    an axis holds samples.
+    """
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=[[1, 2, 3], [3, 1, 2], [2, 3, 1]],
+            xcats=["A", "B", "C"],
+            ycats=["X", "Y", "Z"],
+            pconfig=heatmap.HeatmapConfig(
+                id="heatmap", title="Heatmap", xcats_samples=samples_axis, ycats_samples=samples_axis
+            ),
+        )
+    )
+    assert plot.datasets[0].dconfig.get("subtitle") == subtitle
+    buttons = "".join(plot.buttons(flat=False, module_anchor=Anchor("test"), section_anchor=Anchor("test")))
+    assert order_label in buttons
+
+
 def test_heatmap_clustering_produces_reordered_data():
     """
     Test that clustering reorders rows, xcats, and ycats consistently:
