@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=62.3"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -45,7 +45,7 @@ authors = [
 ]
 description = "Create aggregate bioinformatics analysis reports across many samples and tools"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "GPL-3.0-only"
 keywords = [
     "bioinformatics",
     "biology",
@@ -59,7 +59,6 @@ classifiers = [
     "Environment :: Console",
     "Environment :: Web Environment",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Natural Language :: English",
     "Operating System :: MacOS :: MacOS X",
     "Operating System :: POSIX",
@@ -314,9 +313,16 @@ disco = "multiqc.templates.disco"
 #before_report_generation = "myplugin.hooks:before_report_generation"
 #execution_finish = "myplugin.hooks:execution_finish"
 
-[tool.setuptools]
-packages = ["multiqc"]
-package-data = { multiqc = ["**/*"] }
+[tool.setuptools.packages.find]
+include = ["multiqc*"]
+# Untracked build leftovers in a dev checkout
+exclude = ["*.__pycache__", "*.node_modules", "*.node_modules.*"]
+
+[tool.setuptools.package-data]
+"*" = ["*"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["*.py[cod]", ".DS_Store"]
 
 [tool.ruff]
 line-length = 120
