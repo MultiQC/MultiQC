@@ -250,7 +250,9 @@ sample names but want to create a consistent report - especially if you want
 samples to line up properly in the _General Statistics_ table.
 
 To use, create a tab-separated file with two columns. The first column contains the
-search strings and the second the replacement strings:
+search strings and the second the replacement strings. Save files with a UTF-8
+byte order mark (BOM) to use the same encoding across platforms. MultiQC reads
+files without a BOM using the platform's default encoding:
 
 ```
 IDX102934	Sample_1

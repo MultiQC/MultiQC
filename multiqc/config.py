@@ -14,8 +14,10 @@ import logging
 import os
 import subprocess
 import sys
+from codecs import BOM_UTF8
 from importlib.metadata import EntryPoint, entry_points
 from importlib.metadata import version as get_version
+from io import TextIOWrapper
 from pathlib import Path
 from typing import Any, Literal
 
@@ -615,12 +617,14 @@ def load_replace_names(replace_names_file: Path):
     # Annotation-only module names: `global` lets linters resolve them
     global sample_names_replace  # noqa: PLW0602
     try:
-        with open(replace_names_file) as f:
-            logger.debug(f"Loading sample replace config settings from: {replace_names_file}")
-            for line in f:
-                s = line.strip().split("\t")
-                if len(s) == 2:
-                    sample_names_replace[s[0]] = s[1]
+        with replace_names_file.open("rb") as raw:
+            encoding = "utf-8-sig" if raw.peek(len(BOM_UTF8)).startswith(BOM_UTF8) else None
+            with TextIOWrapper(raw, encoding=encoding) as f:
+                logger.debug(f"Loading sample replace config settings from: {replace_names_file}")
+                for line in f:
+                    s = line.strip().split("\t")
+                    if len(s) == 2:
+                        sample_names_replace[s[0]] = s[1]
     except (OSError, AttributeError) as e:
         logger.error(f"Error loading sample names replacement file: {e}")
     logger.debug(f"Found {len(sample_names_replace)} sample replacing patterns")
