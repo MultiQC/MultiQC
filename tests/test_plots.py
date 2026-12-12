@@ -177,6 +177,34 @@ def test_heatmap():
     )
 
 
+@pytest.mark.parametrize(
+    ("missing_color", "expected"),
+    [(None, None), ("#999999", "#999999"), ("#99999980", "rgba(153, 153, 153, 0.502)")],
+)
+def test_heatmap_missing_color(missing_color, expected):
+    """
+    Cells without a value are drawn in the missing color on a layer under the data.
+    """
+    data = [[1, None], [3, 4]]
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=data,
+            xcats=["Cat1", "Cat2"],
+            ycats=["Sample1", "Sample2"],
+            pconfig=heatmap.HeatmapConfig(id="heatmap", title="Heatmap", missing_color=missing_color),
+        )
+    )
+    assert report.plot_data[plot.anchor]["datasets"][0]["missing_color"] == expected
+    traces = plot.get_figure(0).data
+    if expected is None:
+        assert len(traces) == 1
+    else:
+        missing, values = traces
+        assert [list(row) for row in missing.z] == [[None, 0], [None, None]]
+        assert {color for _, color in missing.colorscale} == {expected}
+        assert [list(row) for row in values.z] == data
+
+
 def test_heatmap_clustering_produces_reordered_data():
     """
     Test that clustering reorders rows, xcats, and ycats consistently:

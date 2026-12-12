@@ -63,6 +63,7 @@ class HeatmapConfig(PConfig):
     colstops: list[list] = []
     reverseColors: bool = Field(False, deprecated="reverse_colors")
     reverse_colors: bool = False
+    missing_color: str | None = None  # color for cells without a value; transparent if unset
     decimalPlaces: int = Field(2, deprecated="tt_decimals")
     tt_decimals: int = 2
     legend: bool = True
@@ -373,6 +374,7 @@ class Dataset(BaseDataset):
     ycats_clustered: Sequence[str] | None = None
     xcats_samples: bool = True
     ycats_samples: bool = True
+    missing_color: str | None = None
 
     def sample_names(self) -> list[SampleName]:
         snames: list[SampleName] = []
@@ -430,15 +432,17 @@ class Dataset(BaseDataset):
         """
         Create a Plotly figure for a dataset
         """
-        return go.Figure(
-            data=go.Heatmap(
-                z=self.rows,
-                x=self.xcats,
-                y=self.ycats,
-                **self.trace_params,
-            ),
-            layout=layout or self.layout,
-        )
+        traces = []
+        if self.missing_color:
+            missing = [[0 if value is None else None for value in row] for row in self.rows]
+            colorscale = [(0, self.missing_color), (1, self.missing_color)]
+            traces.append(
+                go.Heatmap(
+                    z=missing, x=self.xcats, y=self.ycats, colorscale=colorscale, showscale=False, hoverinfo="skip"
+                )
+            )
+        traces.append(go.Heatmap(z=self.rows, x=self.xcats, y=self.ycats, **self.trace_params))
+        return go.Figure(data=traces, layout=layout or self.layout)
 
     def save_data_file(self) -> None:
         row: list[ElemT] = ["."]
@@ -716,6 +720,8 @@ class HeatmapPlot(Plot[Dataset, HeatmapConfig]):
                 "zmax": pconfig.max,
                 "hovertemplate": hovertemplate,
             }
+            if pconfig.missing_color:
+                ds.missing_color = _convert_hex8_to_rgba(pconfig.missing_color)
             # Enable labels if there are less than 20x20 cells, unless display_values is set explicitly
             if pconfig.display_values is True or pconfig.display_values is None and num_rows * num_cols < 400:
                 ds.trace_params["texttemplate"] = "%{z:." + str(pconfig.tt_decimals) + "f}"

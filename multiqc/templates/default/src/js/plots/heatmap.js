@@ -129,7 +129,23 @@ class HeatmapPlot extends Plot {
       y: ycats,
       ...params,
     };
-    return [heatmap];
+    let missingColor = dataset["missing_color"];
+    if (!missingColor) return [heatmap];
+
+    // Plotly leaves cells without a value transparent, so draw them on a layer underneath
+    let missing = {
+      type: "heatmap",
+      z: rows.map((row) => row.map((value) => (value === null ? 0 : null))),
+      x: xcats,
+      y: ycats,
+      colorscale: [
+        [0, missingColor],
+        [1, missingColor],
+      ],
+      showscale: false,
+      hoverinfo: "skip",
+    };
+    return [missing, heatmap];
   }
 
   exportData(format) {
