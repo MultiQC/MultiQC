@@ -2,6 +2,7 @@
 Tests for custom configuration options like custom_favicon and custom_logo.
 """
 
+import locale
 from pathlib import Path
 
 import pytest
@@ -164,3 +165,45 @@ custom_logo_url: "https://customlogo.com"
       </a>"""
 
         assert without_trailing_whitespace(expected_logo_html) in without_trailing_whitespace(report_html)
+
+
+@pytest.mark.parametrize("with_bom", [True, False], ids=["utf8-bom", "platform-encoding"])
+def test_replace_names_encoding(tmp_path: Path, with_bom: bool) -> None:
+    source = tmp_path / "fastqc_data.txt"
+    source.write_text(
+        "##FastQC\t0.12.1\n"
+        ">>Basic Statistics\tpass\n"
+        "#Measure\tValue\n"
+        "Filename\tsample1.fastq\n"
+        "Total Sequences\t4\n"
+        "Sequence length\t2\n"
+        "%GC\t50\n"
+        ">>END_MODULE\n",
+        encoding="ascii",
+    )
+    replacement = tmp_path / "replace.tsv"
+    if with_bom:
+        expected = "\u6837\u672c1"
+        replacement.write_text(f"sample1\t{expected}\n", encoding="utf-8-sig")
+    else:
+        # These bytes are valid in UTF-8 and in common legacy locales,
+        # but have different meanings. Unmarked files use the platform default.
+        alias = b"\xc2\xa9"
+        try:
+            expected = alias.decode(locale.getpreferredencoding(False))
+        except UnicodeDecodeError:
+            pytest.skip("Test bytes are not valid in the platform encoding")
+        replacement.write_bytes(b"sample1\t" + alias + b"\n")
+    result = multiqc.run(
+        str(source),
+        cfg=ClConfig(
+            output_dir=str(tmp_path / "report"),
+            replace_names=str(replacement),
+            no_version_check=True,
+            no_ai=True,
+            strict=True,
+        ),
+    )
+
+    assert result.sys_exit_code == 0
+    assert multiqc.list_samples() == [expected]
