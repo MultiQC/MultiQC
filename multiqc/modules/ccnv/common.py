@@ -37,6 +37,12 @@ def drop_none(mapping: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in mapping.items() if v is not None}
 
 
+def require_int(value: Any, field: str, stage: str, filename: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"Invalid '{field}' in ccnv {stage} QC report {filename}")
+    return value
+
+
 def int_col(
     title: str,
     description: str,

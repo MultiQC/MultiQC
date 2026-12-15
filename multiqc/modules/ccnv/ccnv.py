@@ -4,6 +4,7 @@ from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 
 from .extract import parse_ccnv_extract
 from .predict import parse_ccnv_predict
+from .ref_gc import parse_ccnv_ref_gc
 from .reference import parse_ccnv_reference
 
 log = logging.getLogger(__name__)
@@ -25,10 +26,14 @@ class MultiqcModule(BaseMultiqcModule):
       counts, pre-analytical fragmentomics metrics and warnings, and prenatal fetal fraction
       estimators, sex chromosome aneuploidy (SCA), twin classification, segment origin breakdown,
       and limits of detection.
+    - `ccnv ref-gc` (`<prefix>.ccnv.ref_gc_qc.json`, schema version `2.0.0`): pre-parsed FASTA
+      GC track binning layout, contig count and combined length, valid vs. masked bin counts,
+      and mean GC content.
     - `ccnv reference` and `ccnv ref-qc` (`<prefix>.ccnv.reference_qc.json` and
       `<prefix>.ccnv.ref_qc.json`): overall and per-branch usability verdicts (`PASS`, `WARN`,
       `FAIL`), bin masking and prototype distance dispersion, cohort sex composition,
-      sex-inference signal fractions, and prenatal reference calibration metrics.
+      sex-inference signal fractions, pre-reference cohort anomaly screening summaries, and
+      prenatal reference calibration metrics.
 
     Software versions are recorded automatically from the optional `run.version` provenance block
     when present.
@@ -38,6 +43,9 @@ class MultiqcModule(BaseMultiqcModule):
     ```bash
     # Extract a BAM or CRAM into binned sample Parquet (.ccnv and .ccnv.extract_qc.json)
     ccnv extract sample.bam --prefix sample1 --bin-size 5000
+
+    # Pre-parse a reference FASTA into a reusable GC track (.gc.ccnv and .ccnv.ref_gc_qc.json)
+    ccnv ref-gc genome.fa --prefix ref_gc --bin-size 5000
 
     # Build a cohort or flat FASTA reference (.ccnv and .ccnv.reference_qc.json)
     ccnv reference --samplesheet cohort.yaml --prefix ref_hg38 --mode germline
@@ -55,8 +63,9 @@ class MultiqcModule(BaseMultiqcModule):
 
     Per-sample `ccnv extract` and `ccnv predict` metrics are added to the General Statistics table
     under separate subtool namespaces (`ccnv: extract` and `ccnv: predict`), while
-    `ccnv reference` and `ccnv ref-qc` outputs appear in dedicated reference sections so reference
-    models do not mix with sample rows when both are present in the same run.
+    `ccnv ref-gc`, `ccnv reference`, and `ccnv ref-qc` outputs appear in dedicated reference
+    sections so reference models and GC tracks do not mix with sample rows when present in the
+    same run.
     """
 
     def __init__(self) -> None:
@@ -78,9 +87,13 @@ class MultiqcModule(BaseMultiqcModule):
         if n_predict > 0:
             log.info(f"Found {n_predict} ccnv predict reports")
 
+        n_ref_gc = parse_ccnv_ref_gc(self)
+        if n_ref_gc > 0:
+            log.info(f"Found {n_ref_gc} ccnv ref-gc reports")
+
         n_reference = parse_ccnv_reference(self)
         if n_reference > 0:
             log.info(f"Found {n_reference} ccnv reference reports")
 
-        if n_extract + n_predict + n_reference == 0:
+        if n_extract + n_predict + n_ref_gc + n_reference == 0:
             raise ModuleNoSamplesFound

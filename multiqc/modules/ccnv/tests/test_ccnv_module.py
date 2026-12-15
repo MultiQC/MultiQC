@@ -8,7 +8,7 @@ from multiqc.core import file_search
 from multiqc.modules.ccnv import MultiqcModule
 
 
-def test_ccnv_module_discovers_all_three_stages_without_cross_matching(tmp_path: Path) -> None:
+def test_ccnv_module_discovers_all_four_stages_without_cross_matching(tmp_path: Path) -> None:
     config.preserve_module_raw_data = True
     config.strict = True
 
@@ -124,12 +124,25 @@ def test_ccnv_module_discovers_all_three_stages_without_cross_matching(tmp_path:
   "run": {"tool": "ccnv", "version": "1.2.0", "command": "ref-qc"}
 }"""
 
+    ref_gc_json = """{
+  "schema_version": "2.0.0",
+  "bin_size": 5000,
+  "contigs": 2,
+  "num_bins": 7,
+  "valid_bins": 6,
+  "masked_bins": 1,
+  "mean_gc": 0.42,
+  "contig_lengths": {"chr1": 20000, "chr2": 15000},
+  "run": {"tool": "ccnv", "version": "1.4.0", "command": "ref-gc"}
+}"""
+
     (tmp_path / "s_extract.ccnv.extract_qc.json").write_text(extract_json, encoding="utf-8")
     (tmp_path / "s_predict.ccnv.predict_qc.json").write_text(predict_json, encoding="utf-8")
     (tmp_path / "ref_demo.ccnv.ref_qc.json").write_text(ref_json, encoding="utf-8")
     (tmp_path / "ref_build.ccnv.reference_qc.json").write_text(
         ref_json.replace("qc/ref_demo.ccnv", "qc/ref_build.ccnv"), encoding="utf-8"
     )
+    (tmp_path / "gc_track.ccnv.ref_gc_qc.json").write_text(ref_gc_json, encoding="utf-8")
     (tmp_path / "unrelated.json").write_text(
         extract_json.replace('"s_extract"', '"unrelated_sample"'), encoding="utf-8"
     )
@@ -145,10 +158,11 @@ def test_ccnv_module_discovers_all_three_stages_without_cross_matching(tmp_path:
 
     mod = MultiqcModule()
     assert mod.doi == ["10.5281/zenodo.24390872"]
-    assert report.software_versions["ccnv"]["ccnv"] == ["1.2.0"]
+    assert set(report.software_versions["ccnv"]["ccnv"]) == {"1.2.0", "1.4.0"}
     assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"s_extract", "shared_sample"}
     assert set(report.saved_raw_data["multiqc_ccnv_predict"].keys()) == {"s_predict", "shared_sample"}
     assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {"ref_demo", "ref_build"}
+    assert set(report.saved_raw_data["multiqc_ccnv_ref_gc"].keys()) == {"gc_track"}
 
     gs_namespaces = {col["namespace"] for hdrs in report.general_stats_headers.values() for col in hdrs.values()}
     assert gs_namespaces == {"ccnv: extract", "ccnv: predict"}
@@ -169,6 +183,7 @@ def test_ccnv_fallback_names_honour_replace_and_ai_anonymization(tmp_path: Path)
         "patient_42": "ANON_42",
         "patient_99": "ANON_99",
         "cohort_ref": "ANON_REF",
+        "genome_gc": "ANON_GC",
     }
     config.sample_names_replace_exact = True
 
@@ -280,9 +295,21 @@ def test_ccnv_fallback_names_honour_replace_and_ai_anonymization(tmp_path: Path)
   }
 }"""
 
+    ref_gc_fallback = """{
+  "schema_version": "2.0.0",
+  "bin_size": 5000,
+  "contigs": 1,
+  "num_bins": 1,
+  "valid_bins": 1,
+  "masked_bins": 0,
+  "mean_gc": 0.45,
+  "contig_lengths": {"chr1": 5000}
+}"""
+
     (tmp_path / "patient_42.ccnv.extract_qc.json").write_text(extract_fallback, encoding="utf-8")
     (tmp_path / "patient_99.ccnv.predict_qc.json").write_text(predict_fallback, encoding="utf-8")
     (tmp_path / "cohort_ref.ccnv.ref_qc.json").write_text(ref_fallback, encoding="utf-8")
+    (tmp_path / "genome_gc.ccnv.ref_gc_qc.json").write_text(ref_gc_fallback, encoding="utf-8")
 
     report.analysis_files = [str(tmp_path)]
     file_search.file_search()
@@ -291,8 +318,9 @@ def test_ccnv_fallback_names_honour_replace_and_ai_anonymization(tmp_path: Path)
     assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"ANON_42"}
     assert set(report.saved_raw_data["multiqc_ccnv_predict"].keys()) == {"ANON_99"}
     assert set(report.saved_raw_data["multiqc_ccnv_reference"].keys()) == {"ANON_REF"}
+    assert set(report.saved_raw_data["multiqc_ccnv_ref_gc"].keys()) == {"ANON_GC"}
     recorded_names = {str(n) for n in report.sample_names}
-    assert {"ANON_42", "ANON_99", "ANON_REF"}.issubset(recorded_names)
+    assert {"ANON_42", "ANON_99", "ANON_REF", "ANON_GC"}.issubset(recorded_names)
 
 
 def test_ccnv_module_raises_no_samples_when_empty(tmp_path: Path) -> None:

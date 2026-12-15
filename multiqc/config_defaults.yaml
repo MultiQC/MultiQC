@@ -398,6 +398,7 @@ fn_clean_exts:
   - "_trimmer"
   - ".ccnv.extract_qc.json"
   - ".ccnv.predict_qc.json"
+  - ".ccnv.ref_gc_qc.json"
   - ".ccnv.reference_qc.json"
   - ".ccnv.ref_qc.json"
   - { type: "regex", pattern: "\\.ccnv$", module: "ccnv" }

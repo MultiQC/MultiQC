@@ -449,3 +449,169 @@ def test_invalid_json_and_ignore_samples(monkeypatch: pytest.MonkeyPatch) -> Non
     module_ignored = _make_module([_make_log_file(_flat_ref_payload(), "flat.json", "flat")], monkeypatch)
     assert parse_ccnv_reference(module_ignored) == 0
     assert module_ignored.sections == []
+
+
+def test_parse_cohort_screening_and_validation() -> None:
+    payload_no_screening = _flat_ref_payload()
+    parsed_none = parse_reference_report(payload_no_screening, "flat.ccnv.reference_qc.json")
+    assert parsed_none["screening"] is None
+    assert "screening_action" not in parsed_none["overview"]
+
+    payload = _germline_cohort_payload()
+    payload["cohort"]["screening"] = {
+        "action": "exclude",
+        "input_sample_count": 14,
+        "retained_sample_count": 12,
+        "flagged_count": 2,
+        "excluded_count": 2,
+        "flagged_indices": [3, 11],
+        "reason_counts": {
+            "autosomal_imbalance": 1,
+            "high_dispersion": 1,
+            "low_depth": 1,
+        },
+        "flagged_reasons": {"3": ["low_depth", "high_dispersion"], "11": ["autosomal_imbalance"]},
+        "flagged_metrics": {},
+    }
+    parsed = parse_reference_report(payload, "screened.ccnv.ref_qc.json")
+    screening = parsed["screening"]
+    assert screening is not None
+    assert screening["action"] == "exclude"
+    assert screening["input_sample_count"] == 14
+    assert screening["retained_sample_count"] == 12
+    assert screening["flagged_count"] == 2
+    assert screening["excluded_count"] == 2
+    assert screening["flagged_pct"] == pytest.approx(2 / 14 * 100.0)
+    assert screening["excluded_pct"] == pytest.approx(2 / 14 * 100.0)
+    assert screening["reason_counts"] == {
+        "autosomal_imbalance": 1,
+        "high_dispersion": 1,
+        "low_depth": 1,
+    }
+    assert screening["reasons_summary"] == "autosomal_imbalance=1, high_dispersion=1, low_depth=1"
+
+    ov = parsed["overview"]
+    assert ov["screening_action"] == "exclude"
+    assert ov["screening_input_samples"] == 14
+    assert ov["screening_flagged"] == 2
+    assert ov["screening_excluded"] == 2
+    assert ov["screening_excluded_pct"] == pytest.approx(2 / 14 * 100.0)
+
+    empty_screening = copy.deepcopy(payload)
+    empty_screening["cohort"]["screening"] = {
+        "action": "exclude",
+        "input_sample_count": 0,
+        "retained_sample_count": 0,
+        "flagged_count": 0,
+        "excluded_count": 0,
+        "flagged_indices": [],
+        "reason_counts": {},
+        "flagged_reasons": {},
+        "flagged_metrics": {},
+    }
+    parsed_empty = parse_reference_report(empty_screening, "empty_screening.ccnv.ref_qc.json")
+    assert parsed_empty["screening"]["flagged_pct"] is None
+    assert parsed_empty["screening"]["excluded_pct"] is None
+    assert parsed_empty["screening"]["reasons_summary"] is None
+
+    bad_type = copy.deepcopy(payload)
+    bad_type["cohort"]["screening"] = []
+    with pytest.raises(TypeError, match="bad_type.json"):
+        parse_reference_report(bad_type, "bad_type.json")
+
+    missing_key = copy.deepcopy(payload)
+    del missing_key["cohort"]["screening"]["reason_counts"]
+    with pytest.raises(KeyError, match="missing_key.json"):
+        parse_reference_report(missing_key, "missing_key.json")
+
+    bad_count = copy.deepcopy(payload)
+    bad_count["cohort"]["screening"]["flagged_count"] = True
+    with pytest.raises(TypeError, match="bad_count.json"):
+        parse_reference_report(bad_count, "bad_count.json")
+
+    bad_reasons = copy.deepcopy(payload)
+    bad_reasons["cohort"]["screening"]["reason_counts"] = {"low_depth": "1"}
+    with pytest.raises(TypeError, match="bad_reasons.json"):
+        parse_reference_report(bad_reasons, "bad_reasons.json")
+
+
+def test_render_cohort_screening_sections_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None:
+    config.preserve_module_raw_data = True
+    config.strict = True
+
+    excluded_ref = _germline_cohort_payload()
+    excluded_ref["reference_path"] = "ref_excluded.ccnv"
+    excluded_ref["cohort"]["screening"] = {
+        "action": "exclude",
+        "input_sample_count": 14,
+        "retained_sample_count": 12,
+        "flagged_count": 2,
+        "excluded_count": 2,
+        "flagged_indices": [3, 11],
+        "reason_counts": {
+            "low_depth": 1,
+            "autosomal_imbalance": 1,
+            "custom_future_reason": 1,
+        },
+        "flagged_reasons": {},
+        "flagged_metrics": {},
+    }
+
+    warn_ref = _germline_cohort_payload()
+    warn_ref["reference_path"] = "ref_warned.ccnv"
+    warn_ref["cohort"]["screening"] = {
+        "action": "warn",
+        "input_sample_count": 10,
+        "retained_sample_count": 10,
+        "flagged_count": 1,
+        "excluded_count": 0,
+        "flagged_indices": [2],
+        "reason_counts": {"sex_anomaly": 1},
+        "flagged_reasons": {},
+        "flagged_metrics": {},
+    }
+
+    clean_ref = _germline_cohort_payload()
+    clean_ref["reference_path"] = "ref_clean.ccnv"
+    clean_ref["cohort"]["screening"] = {
+        "action": "exclude",
+        "input_sample_count": 12,
+        "retained_sample_count": 12,
+        "flagged_count": 0,
+        "excluded_count": 0,
+        "flagged_indices": [],
+        "reason_counts": {},
+        "flagged_reasons": {},
+        "flagged_metrics": {},
+    }
+
+    flat_ref = _flat_ref_payload()
+
+    module = _make_module(
+        [
+            _make_log_file(excluded_ref, "ref_excluded.ccnv.ref_qc.json", ""),
+            _make_log_file(warn_ref, "ref_warned.ccnv.ref_qc.json", ""),
+            _make_log_file(clean_ref, "ref_clean.ccnv.ref_qc.json", ""),
+            _make_log_file(flat_ref, "flat.ccnv.reference_qc.json", ""),
+        ],
+        monkeypatch,
+    )
+    assert parse_ccnv_reference(module) == 4
+
+    sections_by_anchor = {str(s.anchor): s for s in module.sections}
+    assert "ccnv-reference-screening" in sections_by_anchor
+    assert "ccnv-reference-screening-reasons" in sections_by_anchor
+
+    screening_alerts = sections_by_anchor["ccnv-reference-screening"].alerts
+    assert any(a.level == "warning" and a.affected_samples == ["ref_warned"] for a in screening_alerts)
+    assert any(a.level == "info" and a.affected_samples == ["ref_excluded"] for a in screening_alerts)
+
+    reason_alerts = sections_by_anchor["ccnv-reference-screening-reasons"].alerts
+    assert any(a.level == "info" and a.affected_samples == ["ref_clean"] for a in reason_alerts)
+
+    saved_ov = report.saved_raw_data["multiqc_ccnv_reference"]
+    assert saved_ov["ref_excluded"]["screening_excluded"] == 2
+    assert saved_ov["ref_warned"]["screening_action"] == "warn"
+    assert "screening_action" not in saved_ov["flat_equCab"]
+    for row in saved_ov.values():
+        assert all(v is not None and not isinstance(v, (list, dict)) for v in row.values())

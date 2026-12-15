@@ -17,6 +17,7 @@ from .common import (
     int_col,
     iter_json_reports,
     pct_col,
+    require_int,
 )
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,63 @@ COHORT_SEX_CATEGORIES: dict[str, dict[str, str]] = {
     "male": {"name": "Male", "color": "#377eb8"},
     "other": {"name": "Other", "color": "#999999"},
 }
+
+SCREENING_REASON_CATEGORIES: dict[str, dict[str, str]] = {
+    "low_depth": {"name": "Low Depth", "color": "#d73027"},
+    "empty_autosome": {"name": "Empty Autosome", "color": "#f46d43"},
+    "autosomal_imbalance": {"name": "Autosomal Imbalance", "color": "#fdae61"},
+    "sex_anomaly": {"name": "Sex Anomaly", "color": "#8073ac"},
+    "high_dispersion": {"name": "High Dispersion", "color": "#4575b4"},
+}
+
+
+def _parse_cohort_screening(raw_screening: Any, filename: str) -> dict[str, Any] | None:
+    if raw_screening is None:
+        return None
+    if not isinstance(raw_screening, dict):
+        raise TypeError(f"Invalid 'screening' object in ccnv reference QC report {filename}")
+    try:
+        action = raw_screening["action"]
+        input_sample_count = require_int(
+            raw_screening["input_sample_count"], "screening.input_sample_count", "reference", filename
+        )
+        retained_sample_count = require_int(
+            raw_screening["retained_sample_count"], "screening.retained_sample_count", "reference", filename
+        )
+        flagged_count = require_int(raw_screening["flagged_count"], "screening.flagged_count", "reference", filename)
+        excluded_count = require_int(raw_screening["excluded_count"], "screening.excluded_count", "reference", filename)
+        raw_reason_counts = raw_screening["reason_counts"]
+    except KeyError as err:
+        raise KeyError(f"Missing required field {err} in ccnv reference QC report {filename}") from err
+
+    if not isinstance(action, str):
+        raise TypeError(f"Invalid 'screening.action' in ccnv reference QC report {filename}")
+    if not isinstance(raw_reason_counts, dict):
+        raise TypeError(f"Invalid 'screening.reason_counts' object in ccnv reference QC report {filename}")
+
+    reason_counts: dict[str, int] = {}
+    for reason, count in raw_reason_counts.items():
+        if not isinstance(reason, str):
+            raise TypeError(f"Invalid 'screening.reason_counts' key in ccnv reference QC report {filename}")
+        reason_counts[reason] = require_int(count, f"screening.reason_counts.{reason}", "reference", filename)
+
+    flagged_pct = (100.0 * flagged_count / input_sample_count) if input_sample_count > 0 else None
+    excluded_pct = (100.0 * excluded_count / input_sample_count) if input_sample_count > 0 else None
+    reasons_summary = (
+        ", ".join(f"{reason}={count}" for reason, count in sorted(reason_counts.items())) if reason_counts else None
+    )
+
+    return {
+        "action": action,
+        "input_sample_count": input_sample_count,
+        "retained_sample_count": retained_sample_count,
+        "flagged_count": flagged_count,
+        "excluded_count": excluded_count,
+        "flagged_pct": flagged_pct,
+        "excluded_pct": excluded_pct,
+        "reason_counts": reason_counts,
+        "reasons_summary": reasons_summary,
+    }
 
 
 def _branch_label(branch_name: str) -> str:
@@ -124,6 +182,8 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
         n_quarantined = len(quarantined) if isinstance(quarantined, list) else None
         raw_reason = sex_inference.get("reason")
         sex_inference_reason = str(raw_reason) if raw_reason is not None else None
+
+    screening = _parse_cohort_screening(cohort.get("screening"), filename)
 
     branches: dict[str, dict[str, Any]] = {}
     for branch_name, b_raw in branches_raw.items():
@@ -235,6 +295,16 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
         "min_mappability": min_mappability,
         "messages": "; ".join(messages) if messages else None,
     }
+    if screening is not None:
+        overview.update(
+            {
+                "screening_action": screening["action"],
+                "screening_input_samples": screening["input_sample_count"],
+                "screening_flagged": screening["flagged_count"],
+                "screening_excluded": screening["excluded_count"],
+                "screening_excluded_pct": screening["excluded_pct"],
+            }
+        )
     if prenatal is not None:
         overview.update(
             {
@@ -256,6 +326,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
         "sex_inference_cutoff": sex_inference_cutoff,
         "sex_inference_passed": sex_inference_passed,
         "sex_inference_reason": sex_inference_reason,
+        "screening": screening,
         "prenatal": prenatal,
     }
 
@@ -287,6 +358,7 @@ def parse_ccnv_reference(module: BaseMultiqcModule) -> int:
     branch_export = _add_branch_sections(module, records)
     _add_cohort_sex_section(module, records)
     _add_sex_inference_section(module, records)
+    _add_cohort_screening_section(module, records)
     _add_prenatal_section(module, records)
 
     overview_export = {ref_name: drop_none(rec["overview"]) for ref_name, rec in records.items()}
@@ -319,6 +391,24 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
         "n_male": int_col("Male", "Number of male samples in reference cohort", "Blues"),
         "sex_source": {"title": "Sex Source", "description": "Source of cohort sex labels", "scale": False},
         "n_quarantined": int_col("Quarantined", "Cohort samples quarantined as sex-inference outliers", "OrRd"),
+        "screening_action": {
+            "title": "Screening Action",
+            "description": "Pre-reference cohort anomaly screening action (exclude, warn, or fail)",
+            "scale": False,
+            "hidden": True,
+        },
+        "screening_flagged": int_col(
+            "Screened Flagged",
+            "Cohort samples flagged during pre-reference anomaly screening",
+            "YlOrRd",
+            hidden=True,
+        ),
+        "screening_excluded": int_col(
+            "Screened Excluded",
+            "Cohort samples excluded during pre-reference anomaly screening",
+            "OrRd",
+            hidden=True,
+        ),
         "pca_components": int_col(
             "PCA Components", "Number of PCA components retained in the reference model", "Greens"
         ),
@@ -588,6 +678,125 @@ def _add_sex_inference_section(module: BaseMultiqcModule, records: dict[str, dic
                 "boxpoints": "all",
             },
         ),
+    )
+
+
+def _add_cohort_screening_section(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
+    screened = {ref_name: rec["screening"] for ref_name, rec in records.items() if rec["screening"] is not None}
+    if not screened:
+        return
+
+    headers: dict[str, ColumnDict] = {
+        "action": {
+            "title": "Action",
+            "description": "Pre-reference cohort anomaly screening policy (exclude, warn, or fail)",
+            "scale": False,
+        },
+        "input_sample_count": int_col("Input Samples", "Total control samples submitted for screening", "Blues"),
+        "retained_sample_count": int_col(
+            "Retained Samples", "Control samples retained for reference fitting after screening", "Greens"
+        ),
+        "flagged_count": int_col("Flagged", "Control samples flagged by one or more anomaly checks", "YlOrRd"),
+        "flagged_pct": pct_col("Flagged %", "Percentage of input control samples flagged", "YlOrRd"),
+        "excluded_count": int_col("Excluded", "Control samples excluded from reference fitting", "OrRd"),
+        "excluded_pct": pct_col("Excluded %", "Percentage of input control samples excluded", "OrRd"),
+        "reasons_summary": {
+            "title": "Reason Counts",
+            "description": "Counts of flagged control samples by screening anomaly category",
+            "scale": False,
+        },
+    }
+
+    alerts: list[SectionAlert] = []
+    warn_retained = sorted(
+        ref_name for ref_name, data in screened.items() if data["action"] == "warn" and data["flagged_count"] > 0
+    )
+    if warn_retained:
+        alerts.append(
+            count_alert(
+                warn_retained,
+                "flagged anomalous control samples that were retained under `warn` action.",
+                noun="reference",
+                level="warning",
+            )
+        )
+    excluded_refs = sorted(ref_name for ref_name, data in screened.items() if data["excluded_count"] > 0)
+    if excluded_refs:
+        alerts.append(
+            count_alert(
+                excluded_refs,
+                "excluded anomalous control samples during pre-reference screening.",
+                noun="reference",
+                level="info",
+            )
+        )
+
+    table_data = {
+        ref_name: drop_none({k: v for k, v in data.items() if k != "reason_counts"})
+        for ref_name, data in screened.items()
+    }
+    module.add_section(
+        name="Reference Cohort Screening",
+        anchor="ccnv-reference-screening",
+        description="Pre-reference cohort anomaly screening verdicts and sample retention counts.",
+        plot=table.plot(
+            table_data,
+            headers,
+            pconfig={
+                "id": "ccnv-reference-screening-table",
+                "title": "ccnv: Reference Cohort Screening",
+                "namespace": "ccnv",
+                "col1_header": "Reference",
+            },
+        ),
+        alerts=alerts or None,
+    )
+
+    reason_plot_data = {
+        ref_name: positive_reasons
+        for ref_name, data in screened.items()
+        if (positive_reasons := {r: c for r, c in data["reason_counts"].items() if c > 0})
+    }
+    if not reason_plot_data:
+        return
+
+    cats: dict[str, dict[str, str]] = {
+        reason: SCREENING_REASON_CATEGORIES[reason]
+        for reason in SCREENING_REASON_CATEGORIES
+        if any(reason in row for row in reason_plot_data.values())
+    }
+    for row in reason_plot_data.values():
+        for reason in row:
+            if reason not in cats:
+                cats[reason] = {"name": reason.replace("_", " ").title()}
+
+    clean_refs = sorted(set(screened) - set(reason_plot_data))
+    reason_alert = (
+        count_alert(
+            clean_refs,
+            "had zero flagged samples and is hidden from this plot.",
+            "had zero flagged samples and are hidden from this plot.",
+            noun="reference",
+        )
+        if clean_refs
+        else None
+    )
+
+    module.add_section(
+        name="Reference Cohort Screening Reasons",
+        anchor="ccnv-reference-screening-reasons",
+        description="Breakdown of pre-reference screening anomaly flags per reference cohort (a sample may trigger multiple checks).",
+        plot=bargraph.plot(
+            reason_plot_data,
+            cats,
+            pconfig={
+                "id": "ccnv-reference-screening-reasons-plot",
+                "title": "ccnv: Reference Cohort Screening Reasons",
+                "ylab": "Flagged Checks",
+                "cpswitch": True,
+            },
+        ),
+        alerts=reason_alert,
     )
 
 
