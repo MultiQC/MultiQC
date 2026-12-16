@@ -443,6 +443,7 @@ def parse_multi_html(module: BaseMultiqcModule):
     alerts: dict[str, SectionData] = defaultdict(SectionData)
     plots: dict[tuple, dict] = defaultdict(lambda: defaultdict(dict))
     plot_help: dict[tuple[str, str, str], dict[str, str]] = defaultdict(dict)
+    sample_sources: dict[str, Path] = {}
 
     for file in module.find_log_files("cellranger/multi_html"):
         path = Path(file["root"]) / file["fn"]
@@ -478,6 +479,15 @@ def parse_multi_html(module: BaseMultiqcModule):
             for entry in per_sample:
                 sample_data = entry["data"]
                 sample = module.clean_s_name(sample_data["id"], file)
+                if sample in sample_sources:
+                    log.warning(
+                        "Duplicate sample name %r in Cell Ranger multi reports: keeping %s, skipping %s",
+                        sample,
+                        sample_sources[sample],
+                        path,
+                    )
+                    continue
+                sample_sources[sample] = path
                 module.add_software_version(crm_version, sample)
                 module.add_data_source(file, sample, module="cellranger", section="multi")
                 general.data[sample] = {}
