@@ -3,10 +3,12 @@
 import json
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from multiqc import BaseMultiqcModule
 from multiqc.modules.cellranger.utils import SectionData
@@ -248,6 +250,63 @@ def _assign_neutral_scales(headers):
             index += 1
 
 
+class _MetricIdentity(NamedTuple):
+    category: str
+    group_header: str | None
+    group: str | None
+    metric_key: str
+    title: str
+    occurrence: int
+    part: str
+
+
+@dataclass
+class _MetricSection:
+    data: dict[str, dict[_MetricIdentity, Any]] = field(default_factory=dict)
+    headers: dict[_MetricIdentity, dict] = field(default_factory=dict)
+
+
+def _metric_column_keys(identities: Iterable[_MetricIdentity], table_id: str) -> dict[_MetricIdentity, str]:
+    def slugify(value: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+
+    group_types = {
+        "Physical library ID": "physical-library",
+        "Fastq ID": "fastq",
+        "Probe barcode ID": "probe",
+        "CMO Name": "cmo",
+    }
+    # Keys use title[__part][__group-type__group][__occ-N]. Append __metric-KEY
+    # to every column sharing a base key, after considering the whole table.
+    bases = {}
+    for identity in identities:
+        fields = [slugify(identity.title) or "metric"]
+        if identity.part != "value":
+            fields.append(identity.part)
+        if identity.group_header is not None or identity.group is not None:
+            group_header = identity.group_header or "group"
+            fields.append(group_types.get(group_header, slugify(group_header)))
+        if identity.group is not None:
+            fields.append(slugify(identity.group))
+        if identity.occurrence != 1:
+            fields.append(f"occ-{identity.occurrence}")
+        bases[identity] = "__".join(fields)
+
+    counts = Counter(bases.values())
+    keys = {}
+    owners: dict[str, _MetricIdentity] = {}
+    for identity, base in bases.items():
+        key = f"{base}__metric-{slugify(identity.metric_key)}" if counts[base] > 1 else base
+        if key in owners:
+            raise ValueError(
+                f"Cell Ranger multi column key collision in table {table_id!r}: "
+                f"{key!r} maps to both {owners[key]!r} and {identity!r}"
+            )
+        owners[key] = identity
+        keys[identity] = key
+    return keys
+
+
 def _collect_metrics(metrics, level, sample, tables, general):
     seen: dict[tuple, list] = defaultdict(list)
     for metric in metrics:
@@ -285,7 +344,7 @@ def _collect_metrics(metrics, level, sample, tables, general):
         else:
             metric_formatting = {"scale": False} if metric["config"]["type"] == "String" else {}
         for part, suffix, value, formatting in _metric_values(metric):
-            column = json.dumps([*identity, len(values), part], ensure_ascii=True, separators=(",", ":"))
+            column = _MetricIdentity(*identity, len(values), part)
             group_label = f" ({group_header}: {group})" if group is not None else ""
             title_group_label = (
                 "" if title == group_header and group_header in {"Probe barcode ID", "CMO Name"} else group_label
@@ -298,7 +357,10 @@ def _collect_metrics(metrics, level, sample, tables, general):
                 **formatting,
                 **_consistent_threshold_formatting(metric_formatting, section.headers.get(column)),
             }
-            section.update_sample({column: value} if value is not None else {}, {column: header}, sample)
+            row = section.data.setdefault(sample, {})
+            if value is not None:
+                row[column] = value
+            section.headers[column] = header
             if (
                 preferred is not None
                 and part == "value"
@@ -441,7 +503,7 @@ def parse_multi_html(module: BaseMultiqcModule):
     """Parse QC from Cell Ranger multi 10.1.x web summaries."""
     general = SectionData()
     parameters = SectionData()
-    tables: dict[tuple, SectionData] = defaultdict(SectionData)
+    tables: dict[tuple, _MetricSection] = defaultdict(_MetricSection)
     alerts: dict[str, SectionData] = defaultdict(SectionData)
     plots: dict[tuple, dict] = defaultdict(lambda: defaultdict(dict))
     plot_help: dict[tuple[str, str, str], dict[str, str]] = defaultdict(dict)
@@ -540,30 +602,37 @@ def parse_multi_html(module: BaseMultiqcModule):
 
     exports = {}
     for (slug, anchor, table_id, export, title, namespace), section in tables.items():
-        rows = {sample: values for sample, values in section.data.items() if sample in general.data}
-        if rows:
+        sample_rows = {sample: values for sample, values in section.data.items() if sample in general.data}
+        if sample_rows:
+            plot_id = f"cellranger-multi-{slug}-{table_id}"
+            keys = _metric_column_keys(section.headers, plot_id)
             groups = {
-                identity[2]
-                for key in section.headers
-                if (identity := json.loads(key))[1] == "Physical library ID"
-                and any(key in row for row in rows.values())
+                identity.group
+                for identity in section.headers
+                if identity.group_header == "Physical library ID"
+                and any(identity in row for row in sample_rows.values())
             }
             if len(groups) == 1:
                 suffix = f" (Physical library ID: {next(iter(groups))})"
-                for key, header in section.headers.items():
-                    if json.loads(key)[1] == "Physical library ID":
+                for identity, header in section.headers.items():
+                    if identity.group_header == "Physical library ID":
                         for field in ("title", "description"):
                             header[field] = header[field].replace(suffix, "")
-            _assign_neutral_scales(section.headers)
+            headers = {keys[identity]: header for identity, header in section.headers.items()}
+            rows = {
+                sample: {keys[identity]: value for identity, value in row.items()}
+                for sample, row in sample_rows.items()
+            }
+            _assign_neutral_scales(headers)
             sections[SECTION_ORDER.index(slug), 1].append(
                 {
                     "name": title,
                     "anchor": f"cellranger-multi-{slug}-{anchor}",
                     "plot": table.plot(
                         rows,
-                        _html_table_headers(section.headers),
+                        _html_table_headers(headers),
                         {
-                            "id": f"cellranger-multi-{slug}-{table_id}",
+                            "id": plot_id,
                             "title": f"Cell Ranger multi: {title}",
                             "namespace": namespace,
                         },
