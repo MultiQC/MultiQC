@@ -362,6 +362,16 @@ def _html_table_headers(headers):
     }
 
 
+def _format_parameter_value(value: str | bool) -> str:
+    text = str(value)
+    normalized = text.lower()
+    if normalized in {"true", "yes"}:
+        return "Enabled"
+    if normalized in {"false", "no"}:
+        return "Disabled"
+    return text
+
+
 def _collect_tab_data(tabs, level, sample, alerts, plots, plot_help, parameters):
     for tab_key, slug in TAB_MODALITIES.items():
         tab = tabs.get(tab_key)
@@ -386,7 +396,11 @@ def _collect_tab_data(tabs, level, sample, alerts, plots, plot_help, parameters)
             for name, value in parameter_table["rows"]:
                 if name in PARAMETERS and isinstance(value, str) and not re.search(r"[/\\]|^~", value):
                     key = f"{slug}_{level}_{name}"
-                    parameters.update_sample({key: value}, {key: {"title": f"{slug.upper()} {level}: {name}"}}, sample)
+                    parameters.update_sample(
+                        {key: _format_parameter_value(value)},
+                        {key: {"title": f"{slug.upper()} {level}: {name}"}},
+                        sample,
+                    )
         for plot_key in PLOT_TYPES:
             card = content.get(plot_key)
             plot = card["plot"] if card is not None else None
@@ -475,7 +489,7 @@ def parse_multi_html(module: BaseMultiqcModule):
                 for key, title in DESIGN_FIELDS.items():
                     value = experimental_design[key]
                     if isinstance(value, bool) or value in ("RTL", "CMO", "OCM"):
-                        parameters.update_sample({key: str(value)}, {key: {"title": title}}, sample)
+                        parameters.update_sample({key: _format_parameter_value(value)}, {key: {"title": title}}, sample)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ValueError(f"{path}: Invalid Cell Ranger multi structure: {exc}") from exc
 
