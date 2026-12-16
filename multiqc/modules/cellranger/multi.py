@@ -347,7 +347,9 @@ def _collect_metrics(metrics, level, sample, tables, general):
             column = _MetricIdentity(*identity, len(values), part)
             group_label = f" ({group_header}: {group})" if group is not None else ""
             title_group_label = (
-                "" if title == group_header and group_header in {"Probe barcode ID", "CMO Name"} else group_label
+                f" ({group})"
+                if group is not None and title == group_header and group_header in {"Probe barcode ID", "CMO Name"}
+                else group_label
             )
             disambiguator = f" [{len(values)}]" if len(values) > 1 else ""
             header = {
@@ -415,11 +417,20 @@ def _merge_barcode_traces(traces):
 
 
 def _html_table_headers(headers):
+    # MultiQC's table exporter uses visible titles as keys. Keep titles unique within
+    # each table so columns with the same title cannot overwrite each other in the export.
+    titles = {key: header["title"] for key, header in headers.items()}
+    while True:
+        counts = Counter(titles.values())
+        if all(count == 1 for count in counts.values()):
+            break
+        titles = {key: f"{title} [{key}]" if counts[title] > 1 else title for key, title in titles.items()}
+
     # MultiQC interpolates these into HTML; the Bootstrap tooltip displays the description as text.
     return {
         key: {
             **header,
-            "title": escape(header["title"]),
+            "title": escape(titles[key]),
             "description": escape(header["description"]),
         }
         for key, header in headers.items()
