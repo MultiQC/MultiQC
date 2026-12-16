@@ -84,20 +84,19 @@ GENERAL_METRICS = {
     ("library", "sequencing_saturation"): ("sequencing saturation", "Sequencing saturation (library)", None),
 }
 VISIBLE_METRICS = {
-    "Cells",
+    "cells",
     "cells assigned to a sample",
     "cells with productive v-j spanning pair",
     "fraction antibody reads usable",
     "fraction cmo reads usable",
     "fraction reads in cells",
-    "Mean reads per cell",
-    "Median genes per cell",
-    "Median UMI counts per cell",
-    "Number of reads",
-    "Sequencing saturation",
+    "mean reads per cell",
+    "median genes per cell",
+    "median umi counts per cell",
+    "number of reads",
+    "sequencing saturation",
     "vdj cells",
 }
-VISIBLE_METRICS = {title.lower() for title in VISIBLE_METRICS}
 SECTION_TITLES = {
     ("gex", "cell-metrics"): "Gene-Expression: Cell Metrics",
     ("gex", "library-metrics"): "Gene-Expression: Library Metrics Summary",
@@ -134,6 +133,8 @@ SECTION_DESCRIPTIONS = {
     "flex-library-metrics": "Library-level cell and UMI counts and percentages by Flex probe barcode, with associated sample IDs.",
     "parameters": "Selected run settings and library parameters for each sample.",
 }
+# Higher values are better for all metrics in this list. _threshold_formatting highlights low values,
+# so a metric where lower is better needs its own comparison before it can be added here.
 THRESHOLD_METRICS = {
     ("gex", "sample", "total_singlets"),
     ("gex", "library", "cell_associated_partitions"),
@@ -213,8 +214,9 @@ def _threshold_formatting(config, metric_key):
         for severity in ("warn", "error"):
             threshold = alert[f"{severity}_threshold"]
             if threshold is not None:
-                # The selected 10.1 JSON alerts set if_metric_is to null, so infer
-                # comparisons from the alert text (e.g. VDJ's "Ideal >= 10").
+                # The selected 10.1 alerts set if_metric_is to null. Choose comparisons to match
+                # the alert text without parsing it: "Ideal > 70%" warns at <= 70%, while VDJ's
+                # "Ideal >= 10" warns at < 10.
                 comparator = "le"
                 if severity == "error":
                     comparator = "eq" if threshold == 0 else "lt"
@@ -481,10 +483,8 @@ def parse_multi_html(module: BaseMultiqcModule):
                 sample = module.clean_s_name(sample_data["id"], file)
                 if sample in sample_sources:
                     log.warning(
-                        "Duplicate sample name %r in Cell Ranger multi reports: keeping %s, skipping %s",
-                        sample,
-                        sample_sources[sample],
-                        path,
+                        f"Duplicate sample name {sample!r} in Cell Ranger multi reports: "
+                        f"keeping {sample_sources[sample]}, skipping {path}",
                     )
                     continue
                 sample_sources[sample] = path

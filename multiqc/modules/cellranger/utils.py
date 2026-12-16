@@ -9,10 +9,6 @@ class SectionData:
         self.data = {}
         self.headers = {}
 
-    def update(self, data: dict[str, dict], headers: dict[str, dict]):
-        self.data.update(data)
-        self.headers.update(headers)
-
     def update_sample(self, data: dict[str, Any], headers: dict[str, dict], sample: str):
         if sample not in self.data:
             self.data[sample] = {}
