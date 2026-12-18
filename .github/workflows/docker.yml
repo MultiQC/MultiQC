@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to main supersedes the :dev build; release builds always finish
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   build:
     if: github.repository == 'MultiQC/MultiQC'
