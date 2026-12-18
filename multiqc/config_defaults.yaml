@@ -23,6 +23,8 @@ custom_logo_url: null
 custom_logo_title: null
 custom_logo_width: null
 custom_favicon: null # Path to custom favicon (SVG recommended for all sizes)
+og_image: "https://multiqc.info/og/report.png?v={version}"
+allow_search_indexing: false
 custom_css_files: []
 simple_output: false
 template: "default"
@@ -490,6 +492,7 @@ module_order:
   - peddy
   - percolator
   - haplocheck
+  - haplogrep3
   - somalier
   - methylqa
   - mosdepth

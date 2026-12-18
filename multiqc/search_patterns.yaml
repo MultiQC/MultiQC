@@ -267,6 +267,21 @@ cellranger/count_html:
   - fn: "*.html"
     contents: '"command": "Cell Ranger", "subcommand": "count"'
     num_lines: 20
+cellranger/multi_html:
+  - fn: "*.html"
+    num_lines: 20
+    contents_re: '^\s*const\s+data\s*=\s*\{\s*"page_title"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*"pipeline_version"\s*:\s*"\d+\.\d+\.\d+"\s*,\s*"library"\s*:\s*\{\s*"data"\s*:'
+    # Check the whole file for explicit command markers that rule out multi reports.
+    exclude_contents:
+      - '"command":"Cell Ranger","subcommand":"count"'
+      - '"command": "Cell Ranger", "subcommand": "count"'
+      - '"command":"Cell Ranger","subcommand":"vdj"'
+      - '"command": "Cell Ranger", "subcommand": "vdj"'
+      - '"command":"Space Ranger","subcommand":"count"'
+      - '"command": "Space Ranger", "subcommand": "count"'
+  - fn: "*.html"
+    num_lines: 20
+    contents_re: '.*"subcommand": ?"multi".*'
 cellranger/vdj_html:
   - fn: "*.html"
     contents: '"command":"Cell Ranger","subcommand":"vdj"'
@@ -327,9 +342,12 @@ deacon:
   contents: '"version": "deacon'
   num_lines: 30
 dedup:
-  fn: "*.json"
-  contents: '"tool_name": "DeDup"'
-  num_lines: 20
+  - fn: "*.json"
+    contents: '"tool_name": "DeDup"'
+    num_lines: 20
+  - fn: "*.json"
+    contents: '"tool_name": "dedup-rs"'
+    num_lines: 20
 deeptools/bamPEFragmentSizeTable:
   contents: "	Frag. Sampled	Frag. Len. Min.	Frag. Len. 1st. Qu.	Frag. Len. Mean	Frag. Len. Median	Frag. Len. 3rd Qu."
   num_lines: 1
@@ -548,6 +566,9 @@ gtdbtk:
 haplocheck:
   contents: '"Sample"	"Contamination Status"	"Contamination Level"	"Distance"	"Sample Coverage"'
   num_lines: 10
+haplogrep3:
+  contents: '"SampleID"	"Haplogroup"	"Rank"	"Quality"'
+  num_lines: 1
 happy:
   fn: "*.summary.csv"
   contents: "Type,Filter,TRUTH"
@@ -1032,6 +1053,18 @@ riker/basic_quality_dist:
   fn: "*.quality-score-distribution.txt"
   contents_re: "^sample\\b.*\\bfrac_bases\\b"
   num_lines: 1
+riker/error_indel:
+  fn: "*.error-indel.txt"
+  contents_re: "^sample\\b.*\\bfrac_indel_error\\b"
+  num_lines: 1
+riker/error_mismatch:
+  fn: "*.error-mismatch.txt"
+  contents_re: "^sample\\b.*\\bfrac_error\\b"
+  num_lines: 1
+riker/error_overlap:
+  fn: "*.error-overlap.txt"
+  contents_re: "^sample\\b.*\\boverlapping_read_bases\\b"
+  num_lines: 1
 riker/gcbias_detail:
   fn: "*.gcbias-detail.txt"
   contents_re: "^sample\\b.*\\bnormalized_coverage\\b"
@@ -1059,6 +1092,14 @@ riker/wgs_metrics:
 riker/wgs_coverage:
   fn: "*.wgs-coverage.txt"
   contents_re: "^sample\\b.*\\bbases_at_or_above\\b"
+  num_lines: 1
+rmats/read_outcomes:
+  fn: "*read_outcomes_by_bam.txt"
+  contents_re: "^USED: \\d+$"
+  num_lines: 2
+rmats/summary:
+  fn: "*.txt"
+  contents_re: "^EventType\t(EventTypeDescription\t)?TotalEventsJC\tTotalEventsJCEC\tSignificantEventsJC\t"
   num_lines: 1
 rockhopper:
   fn: "summary.txt"

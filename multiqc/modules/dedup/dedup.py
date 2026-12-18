@@ -11,6 +11,10 @@ log = logging.getLogger(__name__)
 
 class MultiqcModule(BaseMultiqcModule):
     """
+    The module also reads the reports of [dedup-rs](https://github.com/apeltzer/dedup-rs), a Rust port
+    of DeDup that writes the same `.dedup.json` files. Their versions are listed as dedup-rs in the
+    software versions.
+
     By default, tables show read counts in thousands.
     To customise this, you can set the following MultiQC config variables:
 
@@ -79,9 +83,17 @@ class MultiqcModule(BaseMultiqcModule):
         s_name = self.clean_s_name(parsed_json["metadata"]["sample_name"], f)
         self.add_data_source(f, s_name)
 
-        # Add version info
+        # Add version info. dedup-rs, a Rust port of DeDup, writes the same report under its own name.
         version = parsed_json["metadata"]["version"]
-        self.add_software_version(version, s_name)
+        if parsed_json["metadata"]["tool_name"] == "dedup-rs":
+            self.add_software_version(
+                version,
+                s_name,
+                software_name="dedup-rs",
+                license_url="https://github.com/apeltzer/dedup-rs/blob/main/LICENSE",
+            )
+        else:
+            self.add_software_version(version, s_name)
 
         metrics_dict = parsed_json["metrics"]
 
