@@ -127,6 +127,7 @@ bowtie1 = "multiqc.modules.bowtie1:MultiqcModule"
 bowtie2 = "multiqc.modules.bowtie2:MultiqcModule"
 busco = "multiqc.modules.busco:MultiqcModule"
 bustools = "multiqc.modules.bustools:MultiqcModule"
+ccnv = "multiqc.modules.ccnv:MultiqcModule"
 ccs = "multiqc.modules.ccs:MultiqcModule"
 cellranger = "multiqc.modules.cellranger:MultiqcModule"
 cellranger_arc = "multiqc.modules.cellranger_arc:MultiqcModule"
@@ -242,6 +243,7 @@ rna_seqc = "multiqc.modules.rna_seqc:MultiqcModule"
 ribotish = "multiqc.modules.ribotish:MultiqcModule"
 ribowaltz = "multiqc.modules.ribowaltz:MultiqcModule"
 riker = "multiqc.modules.riker:MultiqcModule"
+rmats = "multiqc.modules.rmats:MultiqcModule"
 rockhopper = "multiqc.modules.rockhopper:MultiqcModule"
 ribodetector = "multiqc.modules.ribodetector:MultiqcModule"
 rsem = "multiqc.modules.rsem:MultiqcModule"
@@ -316,8 +318,12 @@ disco = "multiqc.templates.disco"
 
 [tool.setuptools.packages.find]
 include = ["multiqc*"]
-# Untracked build leftovers in a dev checkout
-exclude = ["*.__pycache__", "*.node_modules", "*.node_modules.*"]
+exclude = [
+  # Untracked build leftovers in a dev checkout
+  "*.__pycache__", "*.node_modules", "*.node_modules.*",
+  # Module tests run from the source checkout, so users don't need them
+  "*.tests", "*.tests.*",
+]
 
 [tool.setuptools.package-data]
 "*" = ["*"]
