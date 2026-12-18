@@ -1,0 +1,40 @@
+name: "All checks"
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  all-checks-pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for the PR's other workflows to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions/runs?event=pull_request&head_sha=${{ github.event.pull_request.head.sha }}&per_page=100
+        run: |
+          # A close/reopen leaves the commit's older, cancelled runs in place, so judge only each workflow's newest run
+          latest_runs() {
+            gh api --paginate "$RUNS" --jq '.workflow_runs[] | select(.path != ".github/workflows/all_checks.yml")' \
+              | jq -s 'group_by(.workflow_id) | map(max_by(.run_number))[]'
+          }
+          # Path-filtered workflows never create a run, so there is nothing to wait on
+          # for them; this pause lets the workflows that do run register first.
+          sleep 30
+          while latest_runs | jq -r 'select(.status != "completed") | .name' | grep -q .; do
+            sleep 30
+          done
+          failed=$(latest_runs | jq -r 'select(.conclusion | IN("success", "skipped", "neutral") | not) | "\(.name): \(.conclusion)"')
+          if [ -n "$failed" ]; then
+            echo "::error::Some checks did not pass"
+            echo "$failed"
+            exit 1
+          fi

@@ -1046,11 +1046,31 @@ def render_html(
             col_to_modal_headers.pop(col_anchor, None)
             logger.debug(f"Removing header {col_key} from table, as no data")
 
+    # Save the raw values to a file if requested
+    if dt.pconfig.save_file:
+        fname = dt.pconfig.raw_data_fn or f"multiqc_{dt.anchor}"
+        flatten_raw_vals: dict[str, dict[str, ValueT]] = {}
+        for g_name, g_data in group_to_sample_to_anchor_to_val.items():
+            for s_name, s_data in g_data.items():
+                flatten_raw_vals[str(s_name)] = {str(k): v for k, v in s_data.items()}
+        report.write_data_file(flatten_raw_vals, fname)
+        if config.data_dump_file_write_raw:
+            report.write_data_file(flatten_raw_vals, fname, data_format="json")
+            report.saved_raw_data_keys[fname] = None
+
+    # Pandoc ignores CSS. Filter the columns used for both headers and cells
+    # only after collecting all values for the data files.
+    static_output = config.simple_output or config.make_pdf
+    if static_output:
+        col_to_th = {anchor: th for anchor, th in col_to_th.items() if not col_to_hidden[anchor]}
+        if not col_to_th:
+            return "", ""
+
     # Put everything together
     html = ""
 
     # Buttons above the table
-    if not config.simple_output and add_control_panel:
+    if not static_output and add_control_panel:
         # Copy Table Button
         buttons: list[str] = []
 
@@ -1200,13 +1220,14 @@ def render_html(
         """
 
     # Build the table itself
+    sortlist = "" if static_output else _get_sortlist_js(dt)
     collapse_class = (
         "mqc-table-collapse" if len(group_to_sample_to_anchor_to_td) > 10 and config.collapse_tables else ""
     )
     html += f"""
         <div id="{dt.anchor}_container" class="mqc_table_container">
             <div class="table-responsive mqc-table-responsive {collapse_class}" data-collapsed="{str(collapse_class != "").lower()}">
-                <table id="{dt.anchor}" class="table table-sm mqc_table mqc_per_sample_table" data-title="{table_title}" data-sortlist="{_get_sortlist_js(dt)}">
+                <table id="{dt.anchor}" class="table table-sm mqc_table mqc_per_sample_table" data-title="{table_title}" data-sortlist="{sortlist}">
         """
 
     # Build the header row
@@ -1232,6 +1253,8 @@ def render_html(
                 all_samples_empty = False
                 break
         if all_samples_empty:
+            if static_output:
+                continue
             group_classes.append("row-empty")
         esc_g_name = escape(g_name)
         for number_in_group, s_name in enumerate(group_to_sample_to_anchor_to_td[g_name]):
@@ -1266,21 +1289,9 @@ def render_html(
         )
     html += "</div>"
 
-    # Save the raw values to a file if requested
-    if dt.pconfig.save_file:
-        fname = dt.pconfig.raw_data_fn or f"multiqc_{dt.anchor}"
-        flatten_raw_vals: dict[str, dict[str, ValueT]] = {}
-        for g_name, g_data in group_to_sample_to_anchor_to_val.items():
-            for s_name, s_data in g_data.items():
-                flatten_raw_vals[str(s_name)] = {str(k): v for k, v in s_data.items()}
-        report.write_data_file(flatten_raw_vals, fname)
-        if config.data_dump_file_write_raw:
-            report.write_data_file(flatten_raw_vals, fname, data_format="json")
-            report.saved_raw_data_keys[fname] = None
-
     # Build the bootstrap modal to customise columns and order
     modal = ""
-    if not config.simple_output and add_control_panel and not _is_configure_columns_disabled(len(col_to_th)):
+    if not static_output and add_control_panel and not _is_configure_columns_disabled(len(col_to_th)):
         modal = _configuration_modal(
             table_anchor=dt.anchor,
             title=table_title,
