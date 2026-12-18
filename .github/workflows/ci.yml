@@ -112,9 +112,10 @@ jobs:
         env:
           TEST_PATHS: ${{ steps.select.outputs.paths }}
           TEST_K: ${{ steps.select.outputs.k }}
+          PY_COLORS: "1"
         run: |
           # shellcheck disable=SC2086 # TEST_PATHS must split into one argument per path
-          pytest -vv -n ${{ env.worker_cores }} ${coverage:+--cov=multiqc --cov-report=xml} $TEST_PATHS ${TEST_K:+-k "$TEST_K"}
+          pytest -n ${{ env.worker_cores }} -o verbosity_assertions=2 --durations=10 ${coverage:+--cov=multiqc --cov-report=xml} $TEST_PATHS ${TEST_K:+-k "$TEST_K"}
 
       # A partial run would make project coverage look like it dropped
       - name: "Upload coverage to Codecov"
