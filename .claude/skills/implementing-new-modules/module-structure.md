@@ -18,7 +18,7 @@ for the code _inside_ a module (parsing, plots, alerts) live in
 multiqc/modules/toolname/
 ├── __init__.py
 ├── toolname.py
-└── tests/
+└── tests/               # optional, see "Testing" in AGENTS.md
     ├── __init__.py
     └── test_toolname.py
 ```
@@ -147,10 +147,9 @@ multiqc/modules/toolname/
 ├── toolname.py          # Orchestrator
 ├── subtool1.py          # First subtool parser
 ├── subtool2.py          # Second subtool parser
-└── tests/
+└── tests/               # optional, see "Testing" in AGENTS.md
     ├── __init__.py
-    ├── test_subtool1.py
-    └── test_subtool2.py
+    └── test_subtool1.py
 ```
 
 ### **init**.py
@@ -313,67 +312,21 @@ def add_section(module: BaseMultiqcModule, data: Dict[str, Dict]):
 
 ## Test File Template
 
-### tests/test_subtool.py
+Optional: most modules need none, as the test-data example files are the
+test. When a test is warranted, read the input from test-data rather than
+embedding sample output, and assert values a module run can't check.
+
+### tests/test_toolname.py
 
 ```python
-"""Tests for the toolname subtool module"""
-
-import pytest
-
 from multiqc.modules.toolname.subtool import parse_report
+from multiqc.utils import testing
 
 
-# Sample output with all columns
-SAMPLE_FULL = """header1\theader2\theader3
-value1\tvalue2\tvalue3
-"""
-
-# Sample with minimal columns
-SAMPLE_MINIMAL = """header1\theader2\theader3
-value1\tvalue2\tvalue3
-"""
-
-# Empty file
-SAMPLE_EMPTY = """header1\theader2\theader3
-"""
-
-# Invalid format
-SAMPLE_INVALID = """wrong\theaders
-data\there
-"""
-
-
-class TestParseReport:
-    """Tests for parse_report function"""
-
-    def test_parse_full_output(self):
-        """Test parsing output with all columns"""
-        result = parse_report(SAMPLE_FULL)
-        assert len(result) == 1
-        # Add specific assertions
-
-    def test_parse_minimal_output(self):
-        """Test parsing minimal output"""
-        result = parse_report(SAMPLE_MINIMAL)
-        assert len(result) == 1
-
-    def test_parse_empty_file(self):
-        """Test parsing empty file returns empty dict"""
-        result = parse_report(SAMPLE_EMPTY)
-        assert result == {}
-
-    def test_parse_invalid_format(self):
-        """Test parsing invalid format returns empty dict"""
-        result = parse_report(SAMPLE_INVALID)
-        assert result == {}
-
-    def test_fallback_sample_name(self):
-        """Test fallback sample name for stdin input"""
-        stdin_data = """header1\theader2\theader3
--\tvalue2\tvalue3
-"""
-        result = parse_report(stdin_data, fallback_sample_name="my_sample")
-        assert "my_sample" in result
+def test_parse_report_values():
+    path = testing.data_dir() / "modules/toolname/v1.2.0/sample1.subtool.txt"
+    result = parse_report(path.read_text())
+    assert result["sample1"]["total_reads"] == 123456
 ```
 
 ---
