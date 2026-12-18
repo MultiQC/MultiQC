@@ -149,8 +149,8 @@ class MultiqcModule(BaseMultiqcModule):
     #### Overrepresented sequences
 
     The overrepresented sequences table shows the most common sequences found,
-    measured by the number of samples they occur as overrepresented; ties are broken
-    by the total number of reads and  then alphabetically by the sequence itself.
+    measured by the number of samples they occur as overrepresented. Ties are broken
+    by the other metric and then alphabetically by the sequence itself.
     By default, the table shows top 20 sequences. This can be customised in the config:
 
     ```yaml
@@ -1250,19 +1250,12 @@ class MultiqcModule(BaseMultiqcModule):
         top_n = getattr(config, "fastqc_config", {}).get("top_overrepresented_sequences", 20)
         by = getattr(config, "fastqc_config", {}).get("top_overrepresented_sequences_by", "samples")
         if by == "samples":
-            overrep_sorted = sorted(
-                overrep_by_sample.items(),
-                key=lambda kv: (-kv[1], -overrep_total_cnt[kv[0]], kv[0]),
-            )
-            by_secondary = "total_count"
+            sort_col, secondary_col = "samples", "total_count"
+            primary, secondary = overrep_by_sample, overrep_total_cnt
         else:
-            overrep_sorted = sorted(
-                overrep_total_cnt.items(),
-                key=lambda kv: (-kv[1], -overrep_by_sample[kv[0]], kv[0]),
-            )
-            by = "total_count"
-            by_secondary = "samples"
-        top_seqs = overrep_sorted[:top_n]
+            sort_col, secondary_col = "total_count", "samples"
+            primary, secondary = overrep_total_cnt, overrep_by_sample
+        top_seqs = sorted(primary, key=lambda s: (-primary[s], -secondary[s], s))[:top_n]
         table_data: dict[str, dict[str, Any]] = {
             seq: {
                 "sequence": seq,
@@ -1270,16 +1263,18 @@ class MultiqcModule(BaseMultiqcModule):
                 "total_count": overrep_total_cnt[seq],
                 "samples": overrep_by_sample[seq],
             }
-            for seq, _ in top_seqs
+            for seq in top_seqs
         }
 
-        table_data = dict(sorted(table_data.items(), key=lambda x: (-x[1][by], -x[1][by_secondary], x[1]["sequence"])))
-
         ranked_by = (
-            "the number of samples they occur in" if by == "samples" else "the number of occurrences across all samples"
+            "the number of samples they occur in"
+            if sort_col == "samples"
+            else "the number of occurrences across all samples"
         )
         ranked_secondary = (
-            "the number of occurrences across all samples" if by == "samples" else "the number of samples they occur in"
+            "the number of occurrences across all samples"
+            if sort_col == "samples"
+            else "the number of samples they occur in"
         )
         self.add_section(
             name="Top overrepresented sequences",
@@ -1324,8 +1319,8 @@ class MultiqcModule(BaseMultiqcModule):
                     "sort_rows": False,
                     "rows_are_samples": False,
                     "defaultsort": [
-                        {"column": by, "direction": "desc"},
-                        {"column": by_secondary, "direction": "desc"},
+                        {"column": sort_col, "direction": "desc"},
+                        {"column": secondary_col, "direction": "desc"},
                         {"column": "Overrepresented sequence", "direction": "asc"},
                     ],
                 },
