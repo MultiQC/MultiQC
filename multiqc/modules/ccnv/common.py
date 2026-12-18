@@ -31,6 +31,12 @@ CCNV_DEFAULT_SAMPLE_NAME = "SAMPLE"
 
 SUPPORTED_SCHEMA_MAJORS: frozenset[str] = frozenset({"2", "3"})
 
+# Translucent so the cell text stays readable in light and dark themes
+PASS_BG = "rgba(92, 184, 92, 0.4)"
+WARN_BG = "rgba(240, 173, 78, 0.4)"
+FAIL_BG = "rgba(217, 83, 79, 0.4)"
+VERDICT_BG = {"PASS": PASS_BG, "WARN": WARN_BG, "FAIL": FAIL_BG}
+
 
 def to_pct(val: ValueT) -> ValueT:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
@@ -338,16 +344,20 @@ def add_fragmentomics_section(
             "format": "{:.4f}",
             "scale": "RdYlGn",
         },
-        "frag_warnings": {"title": "Warnings", "description": "Pre-analytical fragmentomics warnings", "scale": False},
+        "frag_warnings": {
+            "title": "Warnings",
+            "description": "Pre-analytical fragmentomics warnings",
+            "scale": False,
+            "bgcols": {
+                rec["metrics"]["frag_warnings"]: WARN_BG
+                for rec in frag_records.values()
+                if rec["metrics"]["frag_warnings"]
+            },
+        },
     }
 
-    alerts: list[SectionAlert] = []
-    warned = sorted(s_name for s_name, rec in frag_records.items() if rec["fragmentomics_warnings"])
-    if warned:
-        alerts.append(count_alert(warned, "triggered fragmentomics warnings (see Warnings column).", level="warning"))
     missing = sorted(set(records) - set(frag_records))
-    if missing:
-        alerts.append(count_alert(missing, "did not include fragmentomics metadata."))
+    alert = count_alert(missing, "did not include fragmentomics metadata.") if missing else None
 
     table_data = {s_name: drop_none(rec["metrics"]) for s_name, rec in frag_records.items()}
     module.add_section(
@@ -361,5 +371,5 @@ def add_fragmentomics_section(
             headers,
             pconfig={"id": table_id, "title": plot_title, "namespace": "ccnv"},
         ),
-        alerts=alerts or None,
+        alerts=alert,
     )

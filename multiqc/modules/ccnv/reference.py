@@ -11,6 +11,7 @@ from multiqc.plots.table_object import ColumnDict
 from multiqc.types import SectionAlert
 
 from .common import (
+    VERDICT_BG,
     count_alert,
     drop_none,
     extract_run_version,
@@ -377,6 +378,7 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
             "title": "Verdict",
             "description": "Overall reference usability verdict (PASS, WARN, or FAIL)",
             "scale": False,
+            "bgcols": VERDICT_BG,
         },
         "mode": {"title": "Mode", "description": "Reference model mode (germline or prenatal)", "scale": False},
         "flat": {
@@ -451,27 +453,12 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
         "messages": {"title": "Messages", "description": "Reference QC diagnostic messages", "scale": False},
     }
 
-    alerts: list[SectionAlert] = []
-    failed = sorted(ref_name for ref_name, rec in records.items() if rec["overall_verdict"] == "FAIL")
-    if failed:
-        alerts.append(
-            count_alert(
-                failed,
-                "failed reference usability QC (`FAIL`; see Messages column).",
-                noun="reference",
-                level="danger",
-            )
-        )
-    warned = sorted(ref_name for ref_name, rec in records.items() if rec["overall_verdict"] == "WARN")
-    if warned:
-        alerts.append(
-            count_alert(
-                warned,
-                "completed reference QC with warnings (`WARN`; see Messages column).",
-                noun="reference",
-                level="warning",
-            )
-        )
+    # bgcols keys are exact cell values, so map each row's messages to its verdict's colour
+    headers["messages"]["bgcols"] = {
+        rec["overview"]["messages"]: VERDICT_BG[rec["overall_verdict"]]
+        for rec in records.values()
+        if rec["overview"].get("messages") and rec["overall_verdict"] in ("WARN", "FAIL")
+    }
 
     table_data = {ref_name: drop_none(rec["overview"]) for ref_name, rec in records.items()}
     module.add_section(
@@ -488,7 +475,6 @@ def _add_overview_section(module: BaseMultiqcModule, records: dict[str, dict[str
                 "col1_header": "Reference",
             },
         ),
-        alerts=alerts or None,
     )
 
 
@@ -503,7 +489,12 @@ def _add_branch_sections(module: BaseMultiqcModule, records: dict[str, dict[str,
         return {}
 
     headers: dict[str, ColumnDict] = {
-        "verdict": {"title": "Verdict", "description": "Branch usability verdict", "scale": False},
+        "verdict": {
+            "title": "Verdict",
+            "description": "Branch usability verdict",
+            "scale": False,
+            "bgcols": VERDICT_BG,
+        },
         "n_bins": int_col("Total Bins", "Total bins in branch", "Blues"),
         "n_valid": int_col("Valid Bins", "Unmasked bins with finite prototype distances", "Greens"),
         "n_masked": int_col("Masked Bins", "Masked bins excluded from branch", "OrRd"),
@@ -537,6 +528,11 @@ def _add_branch_sections(module: BaseMultiqcModule, records: dict[str, dict[str,
         "message": {"title": "Message", "description": "Branch QC diagnostic message", "scale": False},
     }
 
+    headers["message"]["bgcols"] = {
+        row["message"]: VERDICT_BG[row["verdict"]]
+        for row in branch_rows.values()
+        if row["message"] and row["verdict"] in ("WARN", "FAIL")
+    }
     table_data = {row_key: drop_none(row) for row_key, row in branch_rows.items()}
     module.add_section(
         name="Reference Branch QC",

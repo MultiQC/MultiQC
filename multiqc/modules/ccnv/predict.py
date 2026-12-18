@@ -6,10 +6,11 @@ from typing import Any
 from multiqc import BaseMultiqcModule
 from multiqc.plots import bargraph, table
 from multiqc.plots.table_object import ColumnDict
-from multiqc.types import SectionAlert
 
 from .common import (
+    FAIL_BG,
     FILTER_DROP_CATEGORIES,
+    WARN_BG,
     add_filter_drops_section,
     add_fragmentomics_section,
     count_alert,
@@ -464,9 +465,10 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             "scale": False,
         },
         "prenatal_sca_is_aneuploid_label": {
-            "title": "SCA Aneuploid",
+            "title": "SCA Status",
             "description": "Whether sex chromosome aneuploidy was detected",
             "scale": False,
+            "bgcols": {"Aneuploid": FAIL_BG},
         },
         "prenatal_sca_confidence": {
             "title": "SCA Confidence",
@@ -491,11 +493,6 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             max_val=None,
             hidden=True,
         ),
-        "prenatal_is_twin_label": {
-            "title": "Is Twin",
-            "description": "Whether sample was classified as a twin pregnancy",
-            "scale": False,
-        },
         "prenatal_twin_call": {
             "title": "Twin Call",
             "description": "Predicted twin sex pair (populated for twin pregnancies)",
@@ -556,41 +553,30 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             "hidden": True,
         },
         "prenatal_low_ff_warning_label": {
-            "title": "Low FF Warning",
+            "title": "FF Check",
             "description": "Whether fetal fraction fell below the warning threshold",
             "scale": False,
+            "bgcols": {"Low": WARN_BG},
         },
         "prenatal_warnings": {
             "title": "Warnings",
             "description": "Prenatal QC warnings emitted by ccnv",
             "scale": False,
+            "bgcols": {
+                rec["metrics"]["prenatal_warnings"]: WARN_BG
+                for rec in prenatal_records.values()
+                if rec["metrics"]["prenatal_warnings"]
+            },
         },
     }
 
     table_data: dict[str, dict[str, Any]] = {}
     for s_name, rec in prenatal_records.items():
         row = drop_none(rec["metrics"])
-        row["prenatal_sca_is_aneuploid_label"] = "Yes" if rec["sca_is_aneuploid"] else "No"
-        row["prenatal_is_twin_label"] = "Yes" if rec["metrics"]["prenatal_is_twin"] else "No"
-        row["prenatal_low_ff_warning_label"] = "Yes" if rec["low_ff_warning"] else "No"
+        # "No" would get MultiQC's default red badge
+        row["prenatal_sca_is_aneuploid_label"] = "Aneuploid" if rec["sca_is_aneuploid"] else "OK"
+        row["prenatal_low_ff_warning_label"] = "Low" if rec["low_ff_warning"] else "OK"
         table_data[s_name] = row
-
-    alerts: list[SectionAlert] = []
-    aneuploid = sorted(s_name for s_name, rec in prenatal_records.items() if rec["sca_is_aneuploid"])
-    if aneuploid:
-        alerts.append(
-            count_alert(
-                aneuploid,
-                "flagged with a sex chromosome aneuploidy (SCA) call.",
-                "flagged with sex chromosome aneuploidy (SCA) calls.",
-                level="danger",
-            )
-        )
-    warned = sorted(
-        s_name for s_name, rec in prenatal_records.items() if rec["low_ff_warning"] or rec["prenatal_warnings"]
-    )
-    if warned:
-        alerts.append(count_alert(warned, "triggered prenatal QC warnings (see Warnings column).", level="warning"))
 
     module.add_section(
         name="Prenatal Summary",
@@ -601,7 +587,6 @@ def _add_prenatal_summary_table(module: BaseMultiqcModule, prenatal_records: dic
             headers,
             pconfig={"id": "ccnv-predict-prenatal-table", "title": "ccnv: Prenatal QC", "namespace": "ccnv"},
         ),
-        alerts=alerts or None,
     )
 
 
