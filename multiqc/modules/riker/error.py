@@ -8,6 +8,7 @@ the sample, and is the one reported here.
 
 import logging
 from collections.abc import Callable
+from typing import Any
 
 from multiqc.plots import bargraph
 from multiqc.plots.bargraph import BarPlotConfig
@@ -27,7 +28,7 @@ def parse_reports(module):
 
 def _is_overall_row(row) -> bool:
     """The `all / all` row holds the overall (unstratified) metrics for a sample."""
-    return row.get("stratifier") == "all" and row.get("covariate") == "all"
+    return row["stratifier"] == "all" and row["covariate"] == "all"
 
 
 def _read_overall_rows(
@@ -35,7 +36,7 @@ def _read_overall_rows(
     search_key: str,
     section: str,
     columns: dict[str, tuple[str, Callable]],
-) -> dict[str, dict[str, float | int | None]]:
+) -> dict[str, dict[str, Any]]:
     """
     Collect the overall (`all / all`) row for each sample from one kind of error file.
 
@@ -43,20 +44,23 @@ def _read_overall_rows(
     can differ from riker's column name: the mismatch and indel files both have a `q_score`
     column, and they share the General Stats namespace, so the indel one is renamed.
     """
-    data_by_sample: dict[str, dict[str, float | int | None]] = {}
+    data_by_sample: dict[str, dict[str, Any]] = {}
 
     for f in module.find_log_files(search_key, filehandles=True):
         for row in read_tsv(f["f"], source=f["fn"]):
-            sample = row.get("sample")
-            # skip the stratified rows, only the overall row is used for the summary.
-            if not sample or not _is_overall_row(row):
-                continue
-            s_name = module.clean_s_name(sample, f)
             try:
-                data_by_sample[s_name] = {key: parse(row[col]) for key, (col, parse) in columns.items()}
-            except (KeyError, TypeError, ValueError) as e:
+                sample = row["sample"]
+                # skip the stratified rows, only the overall row is used for the summary.
+                if not sample or not _is_overall_row(row):
+                    continue
+                values = {key: parse(row[col]) for key, (col, parse) in columns.items()}
+            except KeyError as e:
+                raise KeyError(f"riker: column {e} not found in {f['fn']}") from e
+            except (TypeError, ValueError) as e:
                 log.warning(f"riker: skipping row in {f['fn']} for sample {sample}: {e}")
                 continue
+            s_name = module.clean_s_name(sample, f)
+            data_by_sample[s_name] = values
             module.add_data_source(f, s_name, section=section)
 
     return module.ignore_samples(data_by_sample)
@@ -154,29 +158,17 @@ def _parse_indel(module) -> set:
     return set(data_by_sample.keys())
 
 
-# Overlap disagreement categories: (riker column, label, explanation).
+# Overlap disagreement categories: (riker column, label).
 _OVERLAP_CATEGORIES = [
-    (
-        "bases_mismatching_ref_and_mate",
-        "Read differs from mate and reference",
-        "likely sequencing error",
-    ),
-    (
-        "bases_matching_mate_but_not_ref",
-        "Read and mate agree, differ from reference",
-        "likely pre-sequencing error, e.g. PCR or DNA damage",
-    ),
-    (
-        "bases_in_three_way_disagreement",
-        "Read, mate and reference all differ",
-        "",
-    ),
+    ("bases_mismatching_ref_and_mate", "Read differs from mate and reference"),
+    ("bases_matching_mate_but_not_ref", "Read and mate agree, differ from reference"),
+    ("bases_in_three_way_disagreement", "Read, mate and reference all differ"),
 ]
 
 
 def _parse_overlap(module) -> set:
     columns: dict[str, tuple[str, Callable]] = {"overlapping_read_bases": ("overlapping_read_bases", to_int)}
-    columns.update({col: (col, to_int) for col, _, _ in _OVERLAP_CATEGORIES})
+    columns.update({col: (col, to_int) for col, _ in _OVERLAP_CATEGORIES})
     data_by_sample = _read_overall_rows(module, "riker/error_overlap", section="error_overlap", columns=columns)
     if not data_by_sample:
         return set()
@@ -190,10 +182,10 @@ def _parse_overlap(module) -> set:
         total = row["overlapping_read_bases"]
         if not total:
             continue
-        bar_data[s_name] = {col: 100.0 * (row[col] or 0) / total for col, _, _ in _OVERLAP_CATEGORIES}
+        bar_data[s_name] = {col: 100.0 * row[col] / total for col, _ in _OVERLAP_CATEGORIES}
 
     if bar_data:
-        cats = {col: {"name": label} for col, label, _ in _OVERLAP_CATEGORIES}
+        cats = {col: {"name": label} for col, label in _OVERLAP_CATEGORIES}
         pconfig = BarPlotConfig(
             id=f"{module.anchor}_error_overlap",
             title=f"{module.name}: Overlapping read pair disagreements",

@@ -358,6 +358,13 @@ def test_error_without_overall_row_is_skipped(run_riker_module):
         run_riker_module("HG00240.error-mismatch.txt", content)
 
 
+def test_error_missing_column_raises(run_riker_module):
+    """A missing mandatory column means the format changed, so fail loudly naming the file."""
+    content = ERROR_MISMATCH_TSV.replace("\tstratifier", "\tstrat", 1)
+    with pytest.raises(KeyError, match="stratifier.*HG00240.error-mismatch.txt"):
+        run_riker_module("HG00240.error-mismatch.txt", content)
+
+
 def test_basic_base_distribution_data_file_has_all_bases(run_riker_module):
     """The persisted data file must include the per-cycle fraction for every base, not just A."""
     from multiqc import config
