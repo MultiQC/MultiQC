@@ -95,7 +95,7 @@ class MultiqcModule(BaseMultiqcModule):
         for line in lines[1:]:
             columns = line.strip().split("\t")
             sample_name = columns[0]  # First column is the sample name
-            s_name = sample_name.replace("_haplocheck", "").replace('"', "")  # Clean sample name and remove quotes
+            s_name = self.clean_s_name(sample_name.replace("_haplocheck", "").replace('"', ""), f)
             values = columns[1:]
             self.add_data_source(f, s_name)
 
