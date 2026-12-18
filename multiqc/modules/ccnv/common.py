@@ -26,6 +26,11 @@ FRAGMENTOMICS_WARNING_LABELS: dict[str, str] = {
     "WARN_HIGH_LEUKOCYTE_DNA": "High leukocyte DNA (>5% HMW)",
 }
 
+# ccnv writes "SAMPLE" when no explicit sample name is given; fall back to the cleaned filename.
+CCNV_DEFAULT_SAMPLE_NAME = "SAMPLE"
+
+SUPPORTED_SCHEMA_MAJORS: frozenset[str] = frozenset({"2", "3"})
+
 
 def to_pct(val: ValueT) -> ValueT:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
@@ -152,6 +157,29 @@ def extract_run_version(raw: dict[str, Any]) -> str | None:
     return None
 
 
+def resolve_sample_name(module: BaseMultiqcModule, sample: Any, f: LoadedFileDict[str]) -> str:
+    """Resolve sample name from JSON metadata, falling back to cleaned filename for default sentinel."""
+    if isinstance(sample, str) and sample and sample != CCNV_DEFAULT_SAMPLE_NAME:
+        return module.clean_s_name(sample, f)
+    return f["s_name"]
+
+
+def parse_schema_version(raw: dict[str, Any], stage: str, filename: str) -> str | None:
+    """Validate optional ccnv schema_version and warn on unrecognized major versions."""
+    version = raw.get("schema_version")
+    if version is None:
+        return None
+    if not isinstance(version, str):
+        raise TypeError(f"Invalid 'schema_version' in ccnv {stage} QC report {filename}")
+    major = version.split(".", 1)[0].strip()
+    if major not in SUPPORTED_SCHEMA_MAJORS:
+        log.warning(
+            f"Unrecognized ccnv schema_version '{version}' in {filename}; "
+            f"supported major versions: {', '.join(sorted(SUPPORTED_SCHEMA_MAJORS))}"
+        )
+    return version
+
+
 def iter_json_reports(module: BaseMultiqcModule, sp_key: str) -> Iterator[tuple[LoadedFileDict[str], dict[str, Any]]]:
     """Yield decoded JSON objects for files matched by a ccnv search pattern."""
     for f in module.find_log_files(sp_key):
@@ -173,7 +201,7 @@ def parse_fragmentomics(raw_frag: Any, stage: str, filename: str) -> tuple[dict[
     if raw_frag is None:
         return None
     if not isinstance(raw_frag, dict):
-        raise KeyError(f"Invalid 'fragmentomics' object in ccnv {stage} QC report {filename}")
+        raise TypeError(f"Invalid 'fragmentomics' object in ccnv {stage} QC report {filename}")
     try:
         raw_warnings = raw_frag["warnings"]
         warnings = [FRAGMENTOMICS_WARNING_LABELS.get(w, w) for w in raw_warnings]

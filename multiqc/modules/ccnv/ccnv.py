@@ -16,19 +16,18 @@ class MultiqcModule(BaseMultiqcModule):
     sequencing across germline and prenatal (NIPT/cfDNA) workflows. Full documentation is
     available at [matthdsm.github.io/ccnv](https://matthdsm.github.io/ccnv/).
 
-    This module parses the stage-tagged structured QC JSON files written by:
+    This module parses the stage-tagged structured QC JSON files (schema versions `2.x` and
+    `3.x`) written by:
 
-    - `ccnv extract` (`<prefix>.ccnv.extract_qc.json`, schema version `2.0.0`): binning layout,
-      paired-end status, target-contig read accounting (kept autosomal/sex reads, mate
-      deduplication, quality filter drops), and pre-analytical fragmentomics metrics and warnings.
-    - `ccnv predict` (`<prefix>.ccnv.predict_qc.json`, schema version `2.0.0`): read filtering
-      drops, bin usability, genomic inflation (`lambda_gc`), CNV gain/loss/discordant segment
-      counts, pre-analytical fragmentomics metrics and warnings, and prenatal fetal fraction
-      estimators, sex chromosome aneuploidy (SCA), twin classification, segment origin breakdown,
-      and limits of detection.
-    - `ccnv ref-gc` (`<prefix>.ccnv.ref_gc_qc.json`, schema version `2.0.0`): pre-parsed FASTA
-      GC track binning layout, contig count and combined length, valid vs. masked bin counts,
-      and mean GC content.
+    - `ccnv extract` (`<prefix>.ccnv.extract_qc.json`): binning layout, paired-end status,
+      target-contig read accounting (kept autosomal/sex reads, mate deduplication, quality
+      filter drops), and pre-analytical fragmentomics metrics and warnings.
+    - `ccnv predict` (`<prefix>.ccnv.predict_qc.json`): read filtering drops, bin usability,
+      genomic inflation (`lambda_gc`), CNV gain/loss/discordant segment counts, pre-analytical
+      fragmentomics metrics and warnings, and prenatal fetal fraction estimators, sex chromosome
+      aneuploidy (SCA), twin classification, segment origin breakdown, and limits of detection.
+    - `ccnv ref-gc` (`<prefix>.ccnv.ref_gc_qc.json`): pre-parsed FASTA GC track binning layout,
+      contig count and combined length, valid vs. masked bin counts, and mean GC content.
     - `ccnv reference` and `ccnv ref-qc` (`<prefix>.ccnv.reference_qc.json` and
       `<prefix>.ccnv.ref_qc.json`): overall and per-branch usability verdicts (`PASS`, `WARN`,
       `FAIL`), bin masking and prototype distance dispersion, cohort sex composition,

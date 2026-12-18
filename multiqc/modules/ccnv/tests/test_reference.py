@@ -317,6 +317,24 @@ def test_parse_malformed_or_missing_required_raises() -> None:
     with pytest.raises(TypeError, match="bad_branches.ccnv.reference_qc.json"):
         parse_reference_report(bad_branches, "bad_branches.ccnv.reference_qc.json")
 
+    bad_sex_inf = _flat_ref_payload()
+    bad_sex_inf["cohort"]["sex_inference"] = "not-a-dict"
+    with pytest.raises(TypeError, match="bad_sex_inf.json"):
+        parse_reference_report(bad_sex_inf, "bad_sex_inf.json")
+
+    bad_branch_entry = _flat_ref_payload(branches={"autosomal": "not-a-dict"})
+    with pytest.raises(TypeError, match="bad_branch_entry.json"):
+        parse_reference_report(bad_branch_entry, "bad_branch_entry.json")
+
+    bad_sig = _germline_cohort_payload()
+    bad_sig["branches"]["male_sex"]["signal_contig_metrics"] = "not-a-dict"
+    with pytest.raises(TypeError, match="bad_sig.json"):
+        parse_reference_report(bad_sig, "bad_sig.json")
+
+    bad_prenatal = _flat_ref_payload(prenatal="not-a-dict")
+    with pytest.raises(TypeError, match="bad_prenatal.json"):
+        parse_reference_report(bad_prenatal, "bad_prenatal.json")
+
     broken_param = _flat_ref_payload()
     del broken_param["parameters"]["bin_size"]
     with pytest.raises(KeyError, match="broken_param.json"):

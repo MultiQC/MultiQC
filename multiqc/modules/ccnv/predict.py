@@ -18,9 +18,11 @@ from .common import (
     int_col,
     iter_json_reports,
     parse_fragmentomics,
+    parse_schema_version,
     pct_col,
     proportion_pct_col,
     read_count_col,
+    resolve_sample_name,
 )
 
 log = logging.getLogger(__name__)
@@ -51,8 +53,8 @@ ORIGIN_LABELS: dict[str, str] = {
 
 def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv predict QC JSON dict into structured metrics."""
+    schema_version = parse_schema_version(raw, "predict", filename)
     try:
-        schema_version = raw["schema_version"]
         mode = raw["mode"]
         sample = raw["sample"]
         sex = raw["sex"]
@@ -128,7 +130,7 @@ def parse_predict_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     low_ff_warning = False
     if has_prenatal:
         if not isinstance(prenatal, dict):
-            raise KeyError(f"Invalid 'prenatal' object in ccnv predict QC report {filename}")
+            raise TypeError(f"Invalid 'prenatal' object in ccnv predict QC report {filename}")
         try:
             gestation = prenatal["gestation"]
             fetal_sex = prenatal["fetal_sex"]
@@ -250,13 +252,10 @@ def parse_ccnv_predict(module: BaseMultiqcModule) -> int:
     for f, raw in iter_json_reports(module, "ccnv/predict"):
         parsed = parse_predict_report(raw, f["fn"])
 
-        sample = parsed["sample"]
-        s_name = (
-            module.clean_s_name(sample, f) if isinstance(sample, str) and sample and sample != "SAMPLE" else f["s_name"]
-        )
+        s_name = resolve_sample_name(module, parsed["sample"], f)
 
         if s_name in records:
-            log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
+            log.warning(f"Duplicate predict sample name '{s_name}' in {f['fn']}; overwriting previous record")
 
         module.add_data_source(f, s_name=s_name, section="predict")
         module.add_software_version(parsed["version"], s_name)

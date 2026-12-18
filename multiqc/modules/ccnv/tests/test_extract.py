@@ -166,13 +166,30 @@ def test_parse_extract_without_run_and_zero_denominators() -> None:
     assert parsed["metrics"]["pct_mate_dedup"] is None
 
 
-def test_parse_extract_malformed_or_missing_required_raises() -> None:
+def test_parse_extract_malformed_or_missing_required_raises(caplog: pytest.LogCaptureFixture) -> None:
     with pytest.raises(KeyError, match="other.ccnv.extract_qc.json"):
         parse_extract_report({"tool": "other"}, "other.ccnv.extract_qc.json")
 
     bad_type = _paired_end_payload(read_metrics=None)
     with pytest.raises(TypeError, match="bad_type.ccnv.extract_qc.json"):
         parse_extract_report(bad_type, "bad_type.ccnv.extract_qc.json")
+
+    bad_frag = _paired_end_payload(fragmentomics="invalid")
+    with pytest.raises(TypeError, match="bad_frag.ccnv.extract_qc.json"):
+        parse_extract_report(bad_frag, "bad_frag.ccnv.extract_qc.json")
+
+    bad_schema = _paired_end_payload(schema_version=2)
+    with pytest.raises(TypeError, match="bad_schema.ccnv.extract_qc.json"):
+        parse_extract_report(bad_schema, "bad_schema.ccnv.extract_qc.json")
+
+    with caplog.at_level("WARNING", logger="multiqc.modules.ccnv.common"):
+        parsed_v3 = parse_extract_report(_paired_end_payload(schema_version="3.0.0"), "v3.ccnv.extract_qc.json")
+        assert parsed_v3["metrics"]["schema_version"] == "3.0.0"
+        assert not caplog.records
+
+        parsed_v9 = parse_extract_report(_paired_end_payload(schema_version="9.0.0"), "v9.ccnv.extract_qc.json")
+        assert parsed_v9["metrics"]["schema_version"] == "9.0.0"
+        assert any("9.0.0" in rec.message and "v9.ccnv.extract_qc.json" in rec.message for rec in caplog.records)
 
     broken = _paired_end_payload()
     del broken["read_metrics"]["filter_mapq"]
@@ -213,6 +230,8 @@ def test_render_extract_cohort_alerts_and_version(monkeypatch: pytest.MonkeyPatc
 
     gs_headers = report.general_stats_headers[SectionKey("ccnv")]
     assert all(col["namespace"] == "ccnv: extract" for col in gs_headers.values())
+    assert gs_headers[ColumnKey("reads_kept")]["title"] == "Extract Kept"
+    assert gs_headers[ColumnKey("reads_kept")]["hidden"] is True
     gs_rows = report.general_stats_data[SectionKey("ccnv")]
     assert gs_rows[SampleGroup("extract_paired_end")][0].data[ColumnKey("reads_kept")] == 72
 
@@ -252,7 +271,9 @@ def test_render_extract_all_zero_plots_keep_sections_with_alerts(monkeypatch: py
         assert sections[anchor].alerts[0].affected_samples == ["extract_single_end"]
 
 
-def test_extract_fallback_naming_fullnames_invalid_and_ignore(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_extract_fallback_naming_fullnames_invalid_and_ignore(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     config.preserve_module_raw_data = True
     fallback = _single_end_payload(sample="SAMPLE")
     dup = _single_end_payload(sample="SAMPLE")
@@ -267,7 +288,9 @@ def test_extract_fallback_naming_fullnames_invalid_and_ignore(monkeypatch: pytes
         ],
         monkeypatch,
     )
-    assert parse_ccnv_extract(mod_clean) == 2
+    with caplog.at_level("WARNING", logger="multiqc.modules.ccnv.extract"):
+        assert parse_ccnv_extract(mod_clean) == 2
+    assert any("Duplicate extract sample name 'my_bam'" in rec.message for rec in caplog.records)
     assert set(report.saved_raw_data["multiqc_ccnv_extract"].keys()) == {"my_bam", ".ccnv.extract_qc.json"}
     assert report.saved_raw_data["multiqc_ccnv_extract"]["my_bam"]["num_bins"] == 99
 

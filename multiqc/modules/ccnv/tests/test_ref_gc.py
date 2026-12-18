@@ -113,6 +113,10 @@ def test_parse_ref_gc_missing_or_malformed_fields_raise() -> None:
     with pytest.raises(TypeError, match="bad_bins.ccnv.ref_gc_qc.json"):
         parse_ref_gc_report(bad_num_bins, "bad_bins.ccnv.ref_gc_qc.json")
 
+    bad_schema = _ref_gc_payload(schema_version=3)
+    with pytest.raises(TypeError, match="bad_schema.ccnv.ref_gc_qc.json"):
+        parse_ref_gc_report(bad_schema, "bad_schema.ccnv.ref_gc_qc.json")
+
 
 def test_ref_gc_naming_and_fullnames(monkeypatch: pytest.MonkeyPatch) -> None:
     config.preserve_module_raw_data = True

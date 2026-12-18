@@ -13,6 +13,7 @@ from .common import (
     extract_run_version,
     int_col,
     iter_json_reports,
+    parse_schema_version,
     pct_col,
     proportion_pct_col,
     require_int,
@@ -28,6 +29,7 @@ GC_BIN_STATUS_CATEGORIES: dict[str, dict[str, str]] = {
 
 def parse_ref_gc_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv ref-gc QC JSON dict into structured metrics."""
+    schema_version = parse_schema_version(raw, "ref-gc", filename)
     try:
         bin_size = require_int(raw["bin_size"], "bin_size", "ref-gc", filename)
         contigs = require_int(raw["contigs"], "contigs", "ref-gc", filename)
@@ -53,7 +55,7 @@ def parse_ref_gc_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     pct_masked_bins = (100.0 * masked_bins / num_bins) if num_bins > 0 else None
 
     metrics: dict[str, Any] = {
-        "schema_version": raw.get("schema_version"),
+        "schema_version": schema_version,
         "bin_size": bin_size,
         "contigs": contigs,
         "total_length_bp": total_length_bp,

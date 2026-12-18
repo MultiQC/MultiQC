@@ -17,8 +17,10 @@ from .common import (
     int_col,
     iter_json_reports,
     parse_fragmentomics,
+    parse_schema_version,
     pct_col,
     read_count_col,
+    resolve_sample_name,
 )
 
 log = logging.getLogger(__name__)
@@ -34,8 +36,8 @@ READ_DISPOSITION_CATEGORIES: dict[str, dict[str, str]] = {
 
 def parse_extract_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv extract QC JSON dict into structured metrics."""
+    schema_version = parse_schema_version(raw, "extract", filename)
     try:
-        schema_version = raw["schema_version"]
         sample = raw["sample"]
         bin_size = raw["bin_size"]
         paired_end = bool(raw["paired_end"])
@@ -114,13 +116,10 @@ def parse_ccnv_extract(module: BaseMultiqcModule) -> int:
     for f, raw in iter_json_reports(module, "ccnv/extract"):
         parsed = parse_extract_report(raw, f["fn"])
 
-        sample = parsed["sample"]
-        s_name = (
-            module.clean_s_name(sample, f) if isinstance(sample, str) and sample and sample != "SAMPLE" else f["s_name"]
-        )
+        s_name = resolve_sample_name(module, parsed["sample"], f)
 
         if s_name in records:
-            log.debug(f"Duplicate extract sample name found! Overwriting: {s_name}")
+            log.warning(f"Duplicate extract sample name '{s_name}' in {f['fn']}; overwriting previous record")
 
         module.add_data_source(f, s_name=s_name, section="extract")
         module.add_software_version(parsed["version"], s_name)
@@ -159,7 +158,7 @@ def parse_ccnv_extract(module: BaseMultiqcModule) -> int:
 
 def _add_general_stats(module: BaseMultiqcModule, records: dict[str, dict[str, Any]]) -> None:
     headers: dict[str, ColumnDict] = {
-        "reads_kept": read_count_col("Kept Reads", "Target-contig reads kept during extraction"),
+        "reads_kept": read_count_col("Extract Kept", "Target-contig reads kept during extraction", hidden=True),
         "pct_reads_filtered": pct_col(
             "% Filtered", "Percentage of target-contig reads excluded by quality filters", "OrRd"
         ),

@@ -297,13 +297,21 @@ def test_parse_malformed_or_missing_required_raises() -> None:
     with pytest.raises(TypeError, match="bad_type.ccnv.predict_qc.json"):
         parse_predict_report(bad_type, "bad_type.ccnv.predict_qc.json")
 
+    bad_prenatal = _germline_payload(prenatal=["not", "a", "dict"])
+    with pytest.raises(TypeError, match="bad_prenatal.ccnv.predict_qc.json"):
+        parse_predict_report(bad_prenatal, "bad_prenatal.ccnv.predict_qc.json")
+
+    bad_frag = _germline_payload(fragmentomics=["not", "a", "dict"])
+    with pytest.raises(TypeError, match="bad_frag.ccnv.predict_qc.json"):
+        parse_predict_report(bad_frag, "bad_frag.ccnv.predict_qc.json")
+
     broken = _germline_payload()
     del broken["read_metrics"]["effective_reads_kept"]
     with pytest.raises(KeyError, match="broken.json"):
         parse_predict_report(broken, "broken.json")
 
 
-def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     config.preserve_module_raw_data = True
     config.strict = True
 
@@ -352,9 +360,11 @@ def test_render_mixed_cohort_and_alerts(monkeypatch: pytest.MonkeyPatch) -> None
         _make_log_file(prenatal_twin, "twin.json", "twin"),
     ]
     module = _make_module(files, monkeypatch)
-    count = parse_ccnv_predict(module)
+    with caplog.at_level("WARNING", logger="multiqc.modules.ccnv.predict"):
+        count = parse_ccnv_predict(module)
 
     assert count == 5
+    assert any("Duplicate predict sample name 'dup_sample'" in rec.message for rec in caplog.records)
     assert report.software_versions["ccnv"]["ccnv"] == ["1.2.0"]
     assert set(report.saved_raw_data["multiqc_ccnv_predict"].keys()) == {
         "fallback_sample",

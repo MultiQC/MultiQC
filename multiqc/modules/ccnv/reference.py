@@ -16,6 +16,7 @@ from .common import (
     extract_run_version,
     int_col,
     iter_json_reports,
+    parse_schema_version,
     pct_col,
     require_int,
 )
@@ -104,6 +105,7 @@ def _branch_label(branch_name: str) -> str:
 
 def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]:
     """Parse a decoded ccnv reference / ref-qc QC JSON dict into structured metrics."""
+    schema_version = parse_schema_version(raw, "reference", filename)
     try:
         overall_verdict = raw["overall_verdict"]
         worst_severity = raw["worst_severity"]
@@ -165,7 +167,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
     n_quarantined: int | None = None
     if sex_inference is not None:
         if not isinstance(sex_inference, dict):
-            raise KeyError(f"Invalid 'sex_inference' object in ccnv reference QC report {filename}")
+            raise TypeError(f"Invalid 'sex_inference' object in ccnv reference QC report {filename}")
         try:
             sex_inference_cutoff = sex_inference["cutoff"]
             raw_fractions = sex_inference["fractions"]
@@ -188,7 +190,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
     branches: dict[str, dict[str, Any]] = {}
     for branch_name, b_raw in branches_raw.items():
         if not isinstance(b_raw, dict):
-            raise KeyError(f"Invalid branch '{branch_name}' in ccnv reference QC report {filename}")
+            raise TypeError(f"Invalid branch '{branch_name}' in ccnv reference QC report {filename}")
         try:
             n_bins = b_raw["n_bins"]
             n_valid = b_raw["n_valid"]
@@ -222,7 +224,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
         signal_n_usable: int | None = None
         if sig_raw is not None:
             if not isinstance(sig_raw, dict):
-                raise KeyError(f"Invalid 'signal_contig_metrics' in ccnv reference QC report {filename}")
+                raise TypeError(f"Invalid 'signal_contig_metrics' in ccnv reference QC report {filename}")
             try:
                 signal_contig = sig_raw["signal_contig"]
                 signal_n_bins = sig_raw["n_bins"]
@@ -258,7 +260,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
     raw_prenatal = raw.get("prenatal")
     if raw_prenatal is not None:
         if not isinstance(raw_prenatal, dict):
-            raise KeyError(f"Invalid 'prenatal' object in ccnv reference QC report {filename}")
+            raise TypeError(f"Invalid 'prenatal' object in ccnv reference QC report {filename}")
         try:
             prenatal = {
                 "usable_autosomal_bins": raw_prenatal["usable_autosomal_bins"],
@@ -270,7 +272,7 @@ def parse_reference_report(raw: dict[str, Any], filename: str) -> dict[str, Any]
             raise KeyError(f"Missing required field {err} in ccnv reference QC report {filename}") from err
 
     overview: dict[str, Any] = {
-        "schema_version": raw.get("schema_version"),
+        "schema_version": schema_version,
         "overall_verdict": overall_verdict,
         "worst_severity": worst_severity,
         "mode": mode,
