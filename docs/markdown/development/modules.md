@@ -286,19 +286,21 @@ module here in an appropriate position.
 
 ### Tests
 
-Tests are written for [pytest](https://docs.pytest.org/), and placed in the `tests/`
-subdirectory within the module directory.
+The main tests for a module are its example files in the
+[test-data](https://github.com/MultiQC/test-data) repository. MultiQC has a
+[blanket test](https://github.com/MultiQC/MultiQC/blob/main/tests/test_modules_run.py) that runs
+each module in strict mode on its data in test-data and checks that it didn't crash or warn,
+and that it found samples. When you fix a bug in a module, add a file that shows the
+problem to test-data. The test-data repository's
+[AGENTS.md](https://github.com/MultiQC/test-data/blob/main/AGENTS.md) describes the folder
+layout, the README each folder needs and the pull request order.
 
-MultiQC has a [blanket test](https://github.com/MultiQC/MultiQC/blob/main/tests/test_modules_run.py) that just checks
-that each module didn't crash when being run on the corresponding data in [test-data](https://github.com/MultiQC/test-data),
-and added _something_ into the report. However, users are encouraged to write more
-comprehensive tests that take the specific module logic into account. For some examples,
-consider checking:
-
-- the [samtools flagstat](https://github.com/MultiQC/MultiQC/blob/main/multiqc/modules/samtools/tests/test_flagstat.py)
-  test that verifies some logic in the `flagstat` submodule of the `samtools` module;
-- the [picard tools](https://github.com/MultiQC/MultiQC/blob/main/multiqc/modules/picard/tests/test_picard.py)
-  test that checks that every submodule for each Picard tool worked correctly.
+Write extra [pytest](https://docs.pytest.org/) tests only for logic that a module run
+can't check, such as a calculation or exact parsed values. Put them in a `tests/`
+subdirectory within the module directory, and read input files from test-data
+rather than copying them into the MultiQC repository. For an example, see the
+[samtools flagstat](https://github.com/MultiQC/MultiQC/blob/main/multiqc/modules/samtools/tests/test_flagstat.py)
+test that verifies some logic in the `flagstat` submodule of the `samtools` module.
 
 ### MultiqcModule Class
 

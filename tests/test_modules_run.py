@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+import multiqc
 from multiqc import BaseMultiqcModule, config, parse_logs, report, reset
 from multiqc.base_module import ModuleNoSamplesFound
 from multiqc.core.update_config import ClConfig, update_config
@@ -469,3 +470,50 @@ def test_top_modules_do_not_add_unfiltered_run(tmp_path, repeat_module):
     for module, name in zip(report.modules, names):
         assert module.saved_raw_data is not None
         assert set(module.saved_raw_data[f"multiqc_trimmomatic_trimmomatic_{name}"]) == {name}
+
+
+def test_fastqc_repeated_module_length_plot_data_files(tmp_path):
+    """Each FastQC instance saves its sequence length distribution under its own anchor."""
+    for group in ["raw", "trimmed"]:
+        group_dir = tmp_path / "input" / group
+        group_dir.mkdir(parents=True)
+        (group_dir / "fastqc_data.txt").write_text(
+            "##FastQC\t0.12.1\n"
+            ">>Basic Statistics\tpass\n"
+            "#Measure\tValue\n"
+            f"Filename\t{group}_sample.fastq\n"
+            "File type\tConventional base calls\n"
+            "Encoding\tSanger / Illumina 1.9\n"
+            "Total Sequences\t10\n"
+            "Sequences flagged as poor quality\t0\n"
+            "Sequence length\t30-50\n"
+            "%GC\t50\n"
+            ">>END_MODULE\n"
+            ">>Sequence Length Distribution\tpass\n"
+            "#Length\tCount\n"
+            "30-40\t4\n"
+            "40-50\t6\n"
+            ">>END_MODULE\n"
+        )
+
+    output = tmp_path / "output"
+    result = multiqc.run(
+        tmp_path / "input",
+        cfg=ClConfig(
+            output_dir=output,
+            strict=True,
+            no_version_check=True,
+            no_ai=True,
+            module_order=[
+                {"fastqc": {"name": "FastQC (raw)", "anchor": "fastqc_raw", "path_filters": ["*/raw/*"]}},
+                {"fastqc": {"name": "FastQC (trimmed)", "anchor": "fastqc_trimmed", "path_filters": ["*/trimmed/*"]}},
+            ],
+        ),
+    )
+    assert result.sys_exit_code == 0
+
+    data_dir = output / "multiqc_data"
+    for group in ["raw", "trimmed"]:
+        counts = data_dir / f"fastqc_{group}_sequence_length_distribution_plot_Counts.txt"
+        assert counts.read_text().splitlines()[1].split("\t")[0] == f"{group}_sample"
+    assert not list(data_dir.glob("fastqc_sequence_length_distribution_plot*"))

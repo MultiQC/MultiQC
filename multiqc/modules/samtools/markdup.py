@@ -21,7 +21,7 @@ def parse_samtools_markdup(module) -> int:
         raw_d = {}
         for line in f["f"].splitlines():
             if ":" in line:
-                key, value = line.split(":")
+                key, value = line.split(":", 1)
                 try:
                     value = int(value.strip())
                 except ValueError:
