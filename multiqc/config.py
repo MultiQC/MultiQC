@@ -77,6 +77,8 @@ custom_logo_url: str
 custom_logo_title: str
 custom_logo_width: int
 custom_favicon: str | None
+og_image: str | None
+allow_search_indexing: bool
 custom_css_files: list[str]
 simple_output: bool
 template: str

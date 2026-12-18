@@ -136,7 +136,7 @@ def test_other_tools_total_reads_key_value_file_is_ignored_quietly(run_fgumi, ca
         pytest.param({"A.clip.txt": CLIP, "A.filter.txt": FILTER}, "fgbio", {"A": "fgbio"}, id="config-fgbio"),
     ],
 )
-def test_one_module_reports_each_clipping_metrics_file(tmp_path, layout, shared_files_module, expected):
+def test_one_module_reports_each_clipping_metrics_file(tmp_path, monkeypatch, layout, shared_files_module, expected):
     # fgumi clip and fgbio ClipBam metrics are identical; exactly one module may report each file.
     from multiqc import config, report
     from multiqc.base_module import ModuleNoSamplesFound
@@ -145,7 +145,7 @@ def test_one_module_reports_each_clipping_metrics_file(tmp_path, layout, shared_
 
     config.reset()
     if shared_files_module is not None:
-        config.fgumi_config = {"shared_files_module": shared_files_module}
+        monkeypatch.setattr(config, "fgumi_config", {"shared_files_module": shared_files_module}, raising=False)
     paths = []
     for name, content in layout.items():
         path = tmp_path / name
