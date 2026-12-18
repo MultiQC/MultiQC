@@ -68,7 +68,7 @@ def _read_overall_rows(
 
 def _pct(x):
     """riker reports error rates as fractions; MultiQC shows them as percentages."""
-    return x * 100 if x is not None else None
+    return x * 100.0 if x is not None else None
 
 
 def _parse_mismatch(module) -> set:
