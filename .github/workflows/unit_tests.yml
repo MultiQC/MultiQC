@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     strategy:
       matrix:
         python-version: ["3.10", "3.15"]
@@ -43,6 +44,18 @@ jobs:
       - name: "Install MultiQC"
         run: pip install -e '.[dev]'
 
+      - name: "Select tests for module-only PRs"
+        id: select
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
+          BASE_PATTERNS_URL: repos/${{ github.repository }}/contents/multiqc/search_patterns.yaml?ref=${{ github.event.pull_request.base.sha }}
+          BASE_SEARCH_PATTERNS: ${{ runner.temp }}/base_search_patterns.yaml
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "$BASE_PATTERNS_URL" > "$BASE_SEARCH_PATTERNS"
+          gh api --paginate "$PR_FILES" --jq '.[] | .filename, .previous_filename // empty' | python scripts/select_pr_tests.py >> "$GITHUB_OUTPUT"
+
       - name: "Download test data"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,9 +64,16 @@ jobs:
           persist-credentials: false
 
       - name: "Run unit tests"
-        run: pytest -vv -n ${{ env.worker_cores }} --cov=multiqc --cov-report=xml
+        env:
+          TEST_PATHS: ${{ steps.select.outputs.paths }}
+          TEST_K: ${{ steps.select.outputs.k }}
+        run: |
+          # shellcheck disable=SC2086 # TEST_PATHS must split into one argument per path
+          pytest -vv -n ${{ env.worker_cores }} --cov=multiqc --cov-report=xml $TEST_PATHS ${TEST_K:+-k "$TEST_K"}
 
+      # A partial run would make project coverage look like it dropped
       - name: "Upload coverage to Codecov"
+        if: steps.select.outputs.paths == ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./coverage.xml
