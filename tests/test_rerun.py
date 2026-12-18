@@ -569,3 +569,20 @@ def test_rerun_parquet_follows_module_order(tmp_path):
     config_file.write_text("top_modules:\n  - samtools\n")
     multiqc.parse_logs(featurecounts_dir, parquet, config_files=[config_file], strict=True)
     assert [m.id for m in report.modules] == ["samtools", "featurecounts"]
+
+    # Repeated modules are placed by anchor, not just by module id
+    multiqc.reset()
+    config_file = tmp_path / "repeated.yaml"
+    config_file.write_text(
+        "module_order:\n"
+        "  - samtools:\n      anchor: samtools_a\n"
+        "  - featurecounts\n"
+        "  - samtools:\n      anchor: samtools_b\n"
+    )
+    run_b_dir = tmp_path / "run_b"
+    multiqc.run(
+        samtools_dir, featurecounts_dir, cfg=ClConfig(output_dir=run_b_dir, config_files=[config_file], strict=True)
+    )
+    multiqc.reset()
+    multiqc.parse_logs(run_b_dir / "multiqc_data" / "multiqc.parquet", config_files=[config_file], strict=True)
+    assert [m.anchor for m in report.modules] == ["samtools_a", "featurecounts", "samtools_b"]
