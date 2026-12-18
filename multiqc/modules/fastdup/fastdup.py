@@ -1,7 +1,6 @@
 import logging
 import math
 import re
-from typing import Dict, Optional, Tuple
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import bargraph, linegraph
@@ -21,10 +20,10 @@ COUNT_FIELDS = (
 )
 
 
-def parse_report(contents: str) -> Tuple[Dict, Dict[int, Optional[float]]]:
+def parse_report(contents: str) -> tuple[dict, dict[int, float | None]]:
     """Parse the single aggregate metrics row and predicted-yield histogram."""
-    metrics: Dict = {}
-    histogram: Dict[int, Optional[float]] = {}
+    metrics: dict = {}
+    histogram: dict[int, float | None] = {}
     keys = []
     block = None
     for line in contents.splitlines():
@@ -114,8 +113,8 @@ class MultiqcModule(BaseMultiqcModule):
             license="MIT License",
             license_url="https://github.com/zzhofict/FastDup/blob/main/LICENSE",
         )
-        self.metrics: Dict[str, Dict] = {}
-        self.histograms: Dict[str, Dict[int, Optional[float]]] = {}
+        self.metrics: dict[str, dict] = {}
+        self.histograms: dict[str, dict[int, float | None]] = {}
 
         for f in self.find_log_files("fastdup"):
             try:
