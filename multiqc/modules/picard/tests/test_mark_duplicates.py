@@ -43,3 +43,17 @@ def test_mark_duplicates_ignores_repeated_table_header(parse_mark_duplicates):
     stats = parse_mark_duplicates("Example_101_102.metrics")
     (row,) = stats.values()
     assert row["READ_PAIRS_EXAMINED"] == 438_650_952 + 337_047_583
+
+
+def test_mark_duplicates_skipped_report_does_not_leak_into_next(parse_mark_duplicates, tmp_path):
+    data_dir = testing.data_dir() / "modules/picard/MarkDuplicates"
+    zero_reads = (data_dir / "SRR1067503_1.fastq.gz_bowtie_srtd.bam_picardDupMetrics.txt").read_text()
+    zero_reads = zero_reads.replace("Unknown Library\t17810525\t0\t", "Unknown Library\t0\t0\t")
+    valid = (data_dir / "SRR1067500_1.fastq.gz_bowtie_srtd.bam_picardDupMetrics.txt").read_text()
+    concatenated = tmp_path / "concatenated.metrics.txt"
+    concatenated.write_text(zero_reads + valid)
+
+    stats = parse_mark_duplicates(str(concatenated))
+    assert list(stats) == ["SRR1067500_1"]
+    assert stats["SRR1067500_1"]["LIBRARY"] == "Unknown Library"
+    assert stats["SRR1067500_1"]["PERCENT_DUPLICATION"] == 0.160307

@@ -69,8 +69,6 @@ def parse_reports(
         data_by_sample[s_name] = parsed_data
         module.add_data_source(f, s_name, section="DuplicationMetrics")
 
-        return True
-
     # Go through logs and find Metrics
     for f in module.find_log_files(sp_key, filehandles=True):
         s_name = f["s_name"]
@@ -112,13 +110,13 @@ def parse_reports(
                         if recompute_merged_metrics
                         else {k: values[0] for k, values in parsed_lists.items()}
                     )
-                    if save_table_results(s_name, keys, parsed_data, recompute_merged_metrics):
-                        # Reset for next file if returned True
-                        s_name = None
-                        parsed_lists = defaultdict(list)
-                        keys = None
-                        in_stats_block = False
-                        recompute_merged_metrics = False
+                    save_table_results(s_name, keys, parsed_data, recompute_merged_metrics)
+                    # Reset even if the table was skipped, so it can't leak into a concatenated next report
+                    s_name = None
+                    parsed_lists = defaultdict(list)
+                    keys = None
+                    in_stats_block = False
+                    recompute_merged_metrics = False
                     continue
 
                 if not merge_multiple_libraries and parsed_lists:
