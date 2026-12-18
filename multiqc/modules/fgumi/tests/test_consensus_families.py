@@ -51,10 +51,10 @@ def test_duplex_ab_ba_heatmaps_and_min_strand_line(run_fgumi):
         pytest.param(2, 1, False, id="configured-cap"),
     ],
 )
-def test_per_sample_heatmaps_are_capped_for_large_runs(run_fgumi, n_samples, cap, expect_heatmaps):
+def test_per_sample_heatmaps_are_capped_for_large_runs(run_fgumi, monkeypatch, n_samples, cap, expect_heatmaps):
     # Two heatmap sections per sample would swamp a large report; above the cap only the cross-sample line stays.
     if cap is not None:
-        config.fgumi_config = {"max_duplex_heatmap_samples": cap}
+        monkeypatch.setattr(config, "fgumi_config", {"max_duplex_heatmap_samples": cap}, raising=False)
     files = {f"S{i:02d}.duplex_family_sizes.txt": DUPLEX_AB_BA for i in range(n_samples)}
     module = run_fgumi(files)
     assert len(module.samples_parsed_by_tool["consensus_families"]) == n_samples
