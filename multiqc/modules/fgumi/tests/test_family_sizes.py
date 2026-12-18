@@ -150,14 +150,16 @@ FGBIO_ONLY = FGBIO_ERROR_RATE  # a file only fgbio writes
         pytest.param({"A.family_sizes.txt": HIST}, "fgumi", ["fgbio"], {"A": "fgbio"}, id="only-fgbio-running"),
     ],
 )
-def test_one_module_reports_each_family_size_histogram(tmp_path, layout, shared_files_module, modules, expected):
+def test_one_module_reports_each_family_size_histogram(
+    tmp_path, monkeypatch, layout, shared_files_module, modules, expected
+):
     # fgumi and fgbio GroupReadsByUmi histograms are identical; exactly one module may report each file.
     from multiqc import config
     from multiqc.modules.fgbio import MultiqcModule as FgbioModule
 
     config.reset()
     if shared_files_module is not None:
-        config.fgumi_config = {"shared_files_module": shared_files_module}
+        monkeypatch.setattr(config, "fgumi_config", {"shared_files_module": shared_files_module}, raising=False)
     paths = []
     for name, content in layout.items():
         path = tmp_path / name
