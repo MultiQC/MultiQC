@@ -59,7 +59,7 @@ jobs:
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
 
   mypy:
-    name: "mypy (py${{ matrix.python-version }})"
+    name: mypy
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -82,7 +82,7 @@ jobs:
       - run: mypy tests
 
   unit-tests:
-    name: "unit tests (py${{ matrix.python-version }})"
+    name: unit tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -147,7 +147,7 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   integration:
-    name: "integration (py${{ matrix.python-version }})"
+    name: integration
     needs: changes
     if: needs.changes.outputs.modules == 'true'
     runs-on: ubuntu-latest
