@@ -2901,9 +2901,9 @@ table_columns_name:
 
 #### `table_columns_placement`
 
-**Type**: <code>Dict[str, Dict[str, float]]</code>
+**Type**: <code>Dict[str, Union[float, Dict[str, float]]]</code>
 
-Reorder table columns. Top-level keys are module IDs, inner keys are column IDs, values are float sort weights (lower is further left).
+Reorder table columns. Top-level keys are module IDs mapping column IDs to float sort weights, or column IDs mapping straight to a weight (lower is further left).
 
 **Example**:
 
@@ -2913,6 +2913,7 @@ table_columns_placement:
     percent_duplicates: 900
     percent_gc: 800
     total_sequences: 700
+  reads_mapped: 900
 ```
 
 #### `table_columns_visible`
