@@ -164,3 +164,39 @@ custom_logo_url: "https://customlogo.com"
       </a>"""
 
         assert without_trailing_whitespace(expected_logo_html) in without_trailing_whitespace(report_html)
+
+
+class TestShareMetadata:
+    """Tests for the link-preview and search metadata in the report head."""
+
+    def test_default_head_tags(self, sample_data_file: Path, tmp_path: Path) -> None:
+        multiqc.run(sample_data_file, cfg=ClConfig(force=True, output_dir=str(tmp_path), title='Run "7" & <x>'))
+        html = (tmp_path / "Run-7--x_multiqc_report.html").read_text()
+
+        assert (
+            f'<meta property="og:image" content="https://multiqc.info/og/report.png?v={multiqc.config.version}">'
+            in html
+        )
+        assert '<meta property="og:title" content="Run &#34;7&#34; &amp; &lt;x&gt;: MultiQC Report">' in html
+        assert '<meta name="robots" content="noindex, nofollow">' in html
+        # Custom content section names are the user's own text, so stay out of the description
+        assert "data_mqc" not in html.split('og:description" content="')[1].split('"')[0]
+
+    def test_opt_outs(self, sample_data_file: Path, tmp_path: Path) -> None:
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("og_image: null\nallow_search_indexing: true\n")
+        multiqc.run(sample_data_file, cfg=ClConfig(force=True, output_dir=str(tmp_path), config_files=[config_file]))
+        html = (tmp_path / "multiqc_report.html").read_text()
+
+        assert "og:image" not in html
+        assert "twitter:card" not in html
+        assert 'name="robots"' not in html
+
+    def test_report_comment_used_as_description(self, sample_data_file: Path, tmp_path: Path) -> None:
+        multiqc.run(
+            sample_data_file,
+            cfg=ClConfig(force=True, output_dir=str(tmp_path), report_comment="Run <b>42</b>: lane 3 rerun"),
+        )
+        html = (tmp_path / "multiqc_report.html").read_text()
+
+        assert '<meta property="og:description" content="Run 42: lane 3 rerun">' in html

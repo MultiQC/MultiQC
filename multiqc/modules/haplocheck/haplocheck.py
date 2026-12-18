@@ -1,7 +1,7 @@
-from typing import Dict, Union
+import logging
+
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import table
-import logging
 
 log = logging.getLogger(__name__)
 
@@ -17,7 +17,7 @@ class MultiqcModule(BaseMultiqcModule):
             license="MIT License",
             license_url="https://github.com/genepi/haplocheck/blob/master/LICENSE",
         )
-        haplocheck_data: Dict = dict()
+        haplocheck_data: dict = {}
 
         for f in self.find_log_files("haplocheck"):
             haplocheck_data.update(self.parse_logs(f))
@@ -84,8 +84,8 @@ class MultiqcModule(BaseMultiqcModule):
 
         self.general_stats_addcols(haplocheck_data, headers)
 
-    def parse_logs(self, f: str) -> Dict[str, Dict[str, Union[float, str]]]:
-        parsed_data: Dict[str, Dict[str, Union[float, str]]] = {}
+    def parse_logs(self, f: str) -> dict[str, dict[str, float | str]]:
+        parsed_data: dict[str, dict[str, float | str]] = {}
         file_content = f["f"]
         lines = file_content.strip().splitlines()
 
@@ -95,7 +95,7 @@ class MultiqcModule(BaseMultiqcModule):
         for line in lines[1:]:
             columns = line.strip().split("\t")
             sample_name = columns[0]  # First column is the sample name
-            s_name = sample_name.replace("_haplocheck", "").replace('"', "")  # Clean sample name and remove quotes
+            s_name = self.clean_s_name(sample_name.replace("_haplocheck", "").replace('"', ""), f)
             values = columns[1:]
             self.add_data_source(f, s_name)
 

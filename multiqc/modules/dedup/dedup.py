@@ -11,6 +11,10 @@ log = logging.getLogger(__name__)
 
 class MultiqcModule(BaseMultiqcModule):
     """
+    The module also reads the reports of [dedup-rs](https://github.com/apeltzer/dedup-rs), a Rust port
+    of DeDup that writes the same `.dedup.json` files. Their versions are listed as dedup-rs in the
+    software versions.
+
     By default, tables show read counts in thousands.
     To customise this, you can set the following MultiQC config variables:
 
@@ -33,13 +37,13 @@ class MultiqcModule(BaseMultiqcModule):
         )
 
         # Find and load any DeDup reports
-        self.dedup_data = dict()
+        self.dedup_data = {}
 
         for f in self.find_log_files("dedup", filehandles=True):
             try:
                 self.parseJSON(f)
             except KeyError:
-                logging.warning(f"Error loading file {f['fn']}")
+                log.warning(f"Error loading file {f['fn']}")
 
         # Filter to strip out ignored sample names
         self.dedup_data = self.ignore_samples(self.dedup_data)
@@ -69,19 +73,27 @@ class MultiqcModule(BaseMultiqcModule):
             # Check for Keys existing
             if "metrics" not in parsed_json or "metadata" not in parsed_json:
                 log.debug(f"DeDup JSON missing essential keys - skipping sample: '{f['fn']}'")
-                return None
+                return
         except JSONDecodeError as e:
             log.debug(f"Could not parse DeDup JSON: '{f['fn']}'")
             log.debug(e)
-            return None
+            return
 
         # Get sample name from JSON first
         s_name = self.clean_s_name(parsed_json["metadata"]["sample_name"], f)
         self.add_data_source(f, s_name)
 
-        # Add version info
+        # Add version info. dedup-rs, a Rust port of DeDup, writes the same report under its own name.
         version = parsed_json["metadata"]["version"]
-        self.add_software_version(version, s_name)
+        if parsed_json["metadata"]["tool_name"] == "dedup-rs":
+            self.add_software_version(
+                version,
+                s_name,
+                software_name="dedup-rs",
+                license_url="https://github.com/apeltzer/dedup-rs/blob/main/LICENSE",
+            )
+        else:
+            self.add_software_version(version, s_name)
 
         metrics_dict = parsed_json["metrics"]
 
