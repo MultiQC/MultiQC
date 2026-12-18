@@ -3,18 +3,22 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from bs4 import BeautifulSoup
 
 import multiqc
+from multiqc import report
 from multiqc.base_module import BaseMultiqcModule
 from multiqc.core.update_config import ClConfig
-from multiqc.modules.fastqc.sequence_content import restore_sequence_content, sequence_content_html
+from multiqc.plots.seqcontent import SeqContentNormalizedInputData, convert_legacy_sections
+from multiqc.types import Anchor
+
+PLOT_ANCHOR = Anchor("fastqc_per_base_sequence_content_plot")
+FASTQC_CONTAINER = "fastqc_per_base_sequence_content_plot_div"
 
 
-def run_report(inputs: list[Path], output: Path) -> Path:
+def run_report(inputs: list[Path], output: Path, strict: bool = True) -> Path:
     result = multiqc.run(
         *inputs,
-        cfg=ClConfig(output_dir=output, strict=True, no_version_check=True, no_ai=True),
+        cfg=ClConfig(output_dir=output, strict=strict, no_version_check=True, no_ai=True),
     )
     assert result.sys_exit_code == 0
     return output / "multiqc_data" / "multiqc.parquet"
@@ -22,8 +26,8 @@ def run_report(inputs: list[Path], output: Path) -> Path:
 
 def fastqc_input(path: Path, sample: str, adenine: int) -> Path:
     path.mkdir()
-    report = path / "fastqc_data.txt"
-    report.write_text(
+    report_file = path / "fastqc_data.txt"
+    report_file.write_text(
         "##FastQC\t0.12.1\n"
         ">>Basic Statistics\tpass\n"
         "#Measure\tValue\n"
@@ -41,169 +45,116 @@ def fastqc_input(path: Path, sample: str, adenine: int) -> Path:
         "2\t25\t25\t25\t25\n"
         ">>END_MODULE\n"
     )
-    return report
+    return report_file
 
 
-def sequence_content(output: Path) -> dict:
-    html = (output / "multiqc_report.html").read_text()
-    soup = BeautifulSoup(html, "html.parser")
-    assert len(soup.select("#fastqc_per_base_sequence_content_plot_div")) == 1
-    assert len(soup.select("#fastqc_seq_heatmap")) == 1
-    payloads = soup.select("script.fastqc_seq_content")
-    assert len(payloads) == 1
-    assert "function fastqc_module(" in html
-    assert "/* CSS for the FastQC MultiQC Module */" in html
-    payload = payloads[0].string
-    assert payload is not None
-    anchor, samples = json.loads(payload)
-    assert anchor == "fastqc"
-    return samples
+def legacy_html(container: str, payload: str) -> str:
+    """The custom HTML that FastQC and DRAGEN-FastQC wrote before the seqcontent plot type."""
+    return (
+        f'<div id="{container}"><div id="plot" class="hc-plot"></div></div>'
+        f'<script type="application/json" class="fastqc_seq_content">{payload}</script>'
+    )
 
 
-@pytest.mark.parametrize(("n_reports", "include_raw"), [(1, False), (2, False), (2, True)])
-def test_fastqc_parquet_roundtrip(tmp_path, n_reports, include_raw):
-    inputs = [fastqc_input(tmp_path / f"input{i}", f"sample{i}", 20 + i * 10) for i in range(n_reports)]
-    parquets = [run_report([source], tmp_path / f"original{i}") for i, source in enumerate(inputs)]
-    direct = tmp_path / "direct"
-    run_report(inputs, direct)
-
-    restored = tmp_path / "restored"
-    if include_raw:
-        parquets[-1] = inputs[-1]
-    restored_parquet = run_report(parquets, restored)
-    assert sequence_content(restored) == sequence_content(direct)
-    assert set(sequence_content(restored)) == {f"sample{i}" for i in range(n_reports)}
-
-    # A second roundtrip must not append another copy of the custom plot.
-    again = tmp_path / "again"
-    run_report([restored_parquet], again)
-    assert sequence_content(again) == sequence_content(direct)
+def legacy_fastqc_bins(adenine: float) -> dict:
+    # FastQC keyed bins by start position and kept the original "base" label in the values
+    return {
+        "1": {"base": 1.0, "g": 25, "a": adenine, "t": 50 - adenine, "c": 25},
+        "10": {"base": "10-14", "g": 25, "a": 25, "t": 25, "c": 25},
+    }
 
 
-def test_fastqc_parquet_overlapping_samples(tmp_path):
-    first = run_report([fastqc_input(tmp_path / "first", "sample", 20)], tmp_path / "run_first")
-    second = run_report([fastqc_input(tmp_path / "second", "sample", 40)], tmp_path / "run_second")
-    output = tmp_path / "combined"
-    run_report([first, second], output)
-    samples = sequence_content(output)
-    assert list(samples) == ["sample"]
-    assert samples["sample"]["1"]["a"] == 40
+def adenine_by_sample(inputs) -> dict[str, dict[str, float]]:
+    return {s: {b.label: b.a for b in bins} for s, bins in inputs.data.items()}
 
 
-def test_fastqc_legacy_parquet_assets_are_not_paths(tmp_path):
-    parquet = run_report([fastqc_input(tmp_path / "input", "sample", 20)], tmp_path / "original")
+def parquet_adenine_by_sample(parquet: Path) -> dict[str, dict[str, float]]:
+    df = pl.read_parquet(parquet).filter((pl.col("anchor") == PLOT_ANCHOR) & pl.col("plot_input_data").is_not_null())
+    # A merged report also keeps the row loaded from its input parquet, so read the merged row
+    data = max((json.loads(row)["data"] for row in df["plot_input_data"]), key=len)
+    return {s: {b["label"]: b["a"] for b in bins} for s, bins in data.items()}
+
+
+def make_legacy_parquet(parquet: Path, output: Path, payload: str | None = None) -> Path:
+    """Rewrite a current parquet so its sequence content heatmap is stored as the old custom HTML."""
     df = pl.read_parquet(parquet)
-    modules = json.loads(df.filter(pl.col("type") == "run_metadata")["modules"][0])
-    for module in modules:
-        if module["anchor"] == "fastqc":
-            # Older parquet stores only HTML, without module IDs or asset metadata.
-            module.pop("id", None)
-            module["js"] = {"../../untrusted.js": str(tmp_path / "untrusted.js")}
-            module["css"] = {"assets/css/untrusted.css": "https://example.invalid/asset.css"}
-    legacy = tmp_path / "legacy_multiqc.parquet"
-    df.with_columns(
-        pl.when(pl.col("type") == "run_metadata")
-        .then(pl.lit(json.dumps(modules)))
-        .otherwise(pl.col("modules"))
-        .alias("modules")
-    ).write_parquet(legacy)
-    output = tmp_path / "restored"
-    run_report([legacy], output)
-    assert set(sequence_content(output)) == {"sample"}
-    assert "untrusted.js" not in (output / "multiqc_report.html").read_text()
-
-
-def test_fastqc_custom_anchor_and_escaped_sample():
-    module = BaseMultiqcModule(name="Trimmed reads", anchor="trimmed")
-    sample = "</script><b>marker</b>"
-    content = sequence_content_html("trimmed", "trimmed_content_plot", {sample: {"1": {"a": 25}}})
-    module.add_section(name="Base content", anchor="custom_content", content=content)
-    restore_sequence_content(module)
-    soup = BeautifulSoup(module.sections[0].content, "html.parser")
-    assert soup.find("b") is None
-    payload = soup.select_one("script.fastqc_seq_content")
-    assert payload is not None and payload.string is not None
-    assert json.loads(payload.string) == [
-        "trimmed",
-        {sample: {"1": {"a": 25}}},
-    ]
-    assert len(module.js) == len(module.css) == 1
-
-
-def test_fastqc_restoration_leaves_other_content_unchanged():
-    module = BaseMultiqcModule(name="Other tool", anchor="other")
-    content = '<p>fastqc_seq_content mentioned as plain text</p><script type="application/json">{}</script>'
-    module.add_section(name="Other content", anchor="other_content", content=content)
-    restore_sequence_content(module)
-    assert module.sections[0].content == content
-    assert not module.js and not module.css
-
-
-def test_fastqc_restoration_rejects_mismatched_payload():
-    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
-    module.add_section(
-        name="Base content",
-        anchor="base_content",
-        content=sequence_content_html("different_module", "content_plot", {"sample": {}}),
-    )
-    with pytest.raises(ValueError, match="Invalid FastQC sequence content"):
-        restore_sequence_content(module)
-
-
-def test_fastqc_restoration_leaves_dragen_fastqc_unchanged():
-    module = BaseMultiqcModule(name="DRAGEN-FastQC", anchor="dragen-fastqc")
-    content = (
-        '<div id="dragen_fastqc_per_base_sequence_content_plot_div"></div>'
-        '<script type="application/json" class="fastqc_seq_content">["dragen-fastqc", {}]</script>'
-    )
-    module.add_section(name="Content", anchor="dragen_content", content=content)
-    restore_sequence_content(module)
-    assert module.sections[0].content == content
-    assert not module.js and not module.css
-
-
-def test_fastqc_restoration_combines_duplicate_sections():
-    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
-    module.add_section(name="A", anchor="content", content=sequence_content_html("fastqc", "plot", {"s1": {}}))
-    module.add_section(name="B", anchor="other", content="<p>other</p>")
-    module.add_section(name="C", anchor="content-1", content=sequence_content_html("fastqc", "plot-1", {"s2": {}}))
-    restore_sequence_content(module)
-    assert [s.anchor for s in module.sections] == ["content", "other"]
-    payload = BeautifulSoup(module.sections[0].content, "html.parser").select_one("script.fastqc_seq_content")
-    assert payload is not None and payload.string is not None
-    assert set(json.loads(payload.string)[1]) == {"s1", "s2"}
-
-
-def test_fastqc_merge_keeps_section_position():
-    previous = BaseMultiqcModule(name="FastQC", anchor="fastqc")
-    previous.add_section(name="Quality", anchor="quality", content="<p>q</p>")
-    previous.add_section(name="Content", anchor="content", content=sequence_content_html("fastqc", "plot", {"s": {}}))
-    previous.add_section(name="Status", anchor="status", content="<p>s</p>")
-    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
-    module.add_section(name="Quality", anchor="quality", content="<p>q</p>")
-    module.add_section(name="Status", anchor="status", content="<p>s</p>")
-    restore_sequence_content(module, previous)
-    assert [s.name for s in module.sections] == ["Quality", "Content", "Status"]
-
-
-def test_fastqc_parquet_bad_payload_keeps_modules(tmp_path):
-    first = run_report([fastqc_input(tmp_path / "first", "sample1", 20)], tmp_path / "run_first")
-    second = run_report([fastqc_input(tmp_path / "second", "sample2", 40)], tmp_path / "run_second")
-    df = pl.read_parquet(second)
+    samples = {s: legacy_fastqc_bins(bins["1"]) for s, bins in parquet_adenine_by_sample(parquet).items()}
     modules = json.loads(df.filter(pl.col("type") == "run_metadata")["modules"][0])
     for module in modules:
         for section in module["sections"]:
-            section["content"] = section["content"].replace('["fastqc", ', '["wrong", ')
-    bad = tmp_path / "bad_multiqc.parquet"
-    df.with_columns(
+            if section.get("plot_anchor") == PLOT_ANCHOR:
+                section["plot_anchor"] = None
+                section["content"] = legacy_html(FASTQC_CONTAINER, payload or json.dumps([module["anchor"], samples]))
+    df.filter(pl.col("anchor") != PLOT_ANCHOR).with_columns(
         pl.when(pl.col("type") == "run_metadata")
         .then(pl.lit(json.dumps(modules)))
         .otherwise(pl.col("modules"))
         .alias("modules")
-    ).write_parquet(bad)
+    ).write_parquet(output)
+    return output
+
+
+def test_convert_legacy_fastqc_section():
+    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
+    html = legacy_html(FASTQC_CONTAINER, json.dumps(["fastqc", {"s1": legacy_fastqc_bins(20)}]))
+    module.add_section(name="Per Base Sequence Content", anchor="content", content=html)
+    convert_legacy_sections(module)
+    section = module.sections[0]
+    assert section.plot_anchor == PLOT_ANCHOR
+    assert section.content == ""
+    inputs = report.plot_input_data[PLOT_ANCHOR]
+    assert isinstance(inputs, SeqContentNormalizedInputData)
+    assert adenine_by_sample(inputs) == {"s1": {"1": 20, "10-14": 25}}
+
+
+def test_convert_legacy_dragen_section():
+    module = BaseMultiqcModule(name="DRAGEN-FastQC", anchor="dragen-fastqc")
+    # Older DRAGEN reports keyed the payload "dragen_fastqc", not the module anchor
+    samples = {"s1_R1": {"7.0": {"base": 7.0, "a": 30, "c": 20, "g": 20, "t": 30}}}
+    html = legacy_html("dragen_fastqc_per_base_sequence_content_plot_div", json.dumps(["dragen_fastqc", samples]))
+    module.add_section(name="Per-Position Sequence Content", anchor="content", content=html)
+    convert_legacy_sections(module)
+    anchor = module.sections[0].plot_anchor
+    assert anchor == "dragen_fastqc_per_base_sequence_content_plot"
+    inputs = report.plot_input_data[anchor]
+    assert adenine_by_sample(inputs) == {"s1_R1": {"7": 30}}
+    assert inputs.pconfig.title == "DRAGEN-QC: Per-Position Sequence Content"
+
+
+def test_convert_leaves_other_content_unchanged():
+    module = BaseMultiqcModule(name="Other tool", anchor="other")
+    content = '<p>fastqc_seq_content mentioned as plain text</p><script type="application/json">{}</script>'
+    module.add_section(name="Other content", anchor="other_content", content=content)
+    convert_legacy_sections(module)
+    assert module.sections[0].content == content
+    assert module.sections[0].plot_anchor is None
+    assert not report.plot_input_data
+
+
+def test_convert_rejects_invalid_payload():
+    module = BaseMultiqcModule(name="FastQC", anchor="fastqc")
+    html = legacy_html(FASTQC_CONTAINER, '"bad"')
+    module.add_section(name="Content", anchor="content", content=html)
+    with pytest.raises(ValueError, match="Invalid sequence content"):
+        convert_legacy_sections(module)
+    assert module.sections[0].content == html
+
+
+@pytest.mark.parametrize("include_raw", [False, True])
+def test_legacy_parquet_restores_heatmap(tmp_path, include_raw):
+    current = run_report([fastqc_input(tmp_path / "input1", "sample1", 20)], tmp_path / "run1")
+    legacy = make_legacy_parquet(current, tmp_path / "legacy_multiqc.parquet")
+    inputs = [legacy, fastqc_input(tmp_path / "input2", "sample2", 40)] if include_raw else [legacy]
+    restored = run_report(inputs, tmp_path / "restored")
+    expected = {"sample1": {"1": 20, "10-14": 25}}
+    if include_raw:
+        expected["sample2"] = {"1": 40, "2": 25}
+    assert parquet_adenine_by_sample(restored) == expected
+
+
+def test_legacy_parquet_bad_payload_keeps_module(tmp_path):
+    current = run_report([fastqc_input(tmp_path / "input1", "sample1", 20)], tmp_path / "run1")
+    bad = make_legacy_parquet(current, tmp_path / "bad_multiqc.parquet", payload='"bad"')
     output = tmp_path / "combined"
-    result = multiqc.run(first, bad, cfg=ClConfig(output_dir=output, no_version_check=True, no_ai=True))
-    assert result.sys_exit_code == 0
-    html = (output / "multiqc_report.html").read_text()
-    assert 'id="fastqc_per_base_sequence_content_plot_div"' in html
-    assert "sample1" in html
+    run_report([bad, fastqc_input(tmp_path / "input2", "sample2", 40)], output, strict=False)
+    assert parquet_adenine_by_sample(output / "multiqc_data" / "multiqc.parquet") == {"sample2": {"1": 40, "2": 25}}

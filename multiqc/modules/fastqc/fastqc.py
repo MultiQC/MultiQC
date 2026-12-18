@@ -6,7 +6,6 @@
 ############################################################
 import dataclasses
 import logging
-import math
 import os
 import re
 import zipfile
@@ -17,12 +16,10 @@ from typing import Any, Literal, TypedDict, cast
 
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound, SampleGroupingConfig
-from multiqc.plots import bargraph, heatmap, linegraph, table
+from multiqc.plots import bargraph, heatmap, linegraph, seqcontent, table
 from multiqc.plots.linegraph import LinePlotConfig, Series
 from multiqc.plots.table_object import ColumnKey, InputRow, SampleName
 from multiqc.types import Anchor, LoadedFileDict, SectionAlert
-
-from .sequence_content import CSS, JS, restore_sequence_content, sequence_content_html
 
 log = logging.getLogger(__name__)
 
@@ -285,10 +282,6 @@ class MultiqcModule(BaseMultiqcModule):
         self._tools_found = set()
 
         log.info(f"Found {len(self.fastqc_data)} reports")
-
-        # Add to self.css and self.js to be included in template
-        self.css = CSS.copy()
-        self.js = JS.copy()
 
         # Colours to be used for plotting lines
         self.status_colours = {"pass": "#5cb85c", "warn": "#f0ad4e", "fail": "#d9534f", "default": "#999"}
@@ -743,38 +736,27 @@ class MultiqcModule(BaseMultiqcModule):
             statuses=status_dict if section_statuses else None,
         )
 
-    def merge(self, m: BaseMultiqcModule):
-        super().merge(m)
-        restore_sequence_content(self, m)
-
     def sequence_content_plot(self):
-        """Create the epic HTML for the FastQC sequence content heatmap"""
+        """Create the FastQC sequence content heatmap"""
 
-        data_by_sample: dict[str, dict[int, dict[str, int]]] = {}
+        data_by_sample: dict[str, dict[str, dict[str, float]]] = {}
         for s_name in sorted(self.fastqc_data.keys()):
             if self.fastqc_data[s_name].get("per_base_sequence_content") is None:
                 continue
 
-            data_by_sample[s_name] = {
-                int(_range_bp_to_num(d["base"], method="start")): d
-                for d in self.fastqc_data[s_name]["per_base_sequence_content"]
-            }
-
-            # Replace NaN with 0
-            for b in data_by_sample[s_name]:
-                for base in ["a", "c", "t", "g"]:
-                    if math.isnan(float(data_by_sample[s_name][b][base])):
-                        data_by_sample[s_name][b][base] = 0
-                    else:
-                        data_by_sample[s_name][b][base] = round(data_by_sample[s_name][b][base], 2)
+            bins: dict[str, dict[str, float]] = {}
+            for d in self.fastqc_data[s_name]["per_base_sequence_content"]:
+                # The generic report parser auto-casts single-position bases (e.g. "7")
+                # to float (7.0), while ranges (e.g. "10-14") fail that cast and stay
+                # str. Normalize both back to the "7" / "10-14" label format.
+                base = d["base"]
+                label = str(int(base)) if isinstance(base, float) else str(base)
+                bins[label] = {"a": d["a"], "c": d["c"], "g": d["g"], "t": d["t"]}
+            data_by_sample[s_name] = bins
 
         if len(data_by_sample) == 0:
             log.debug("sequence_content not found in FastQC reports")
             return
-
-        # Generate unique plot ID, needed in mqc_export_selectplots
-        anchor = report.save_htmlid(f"{self.anchor}_per_base_sequence_content_plot")
-        html = sequence_content_html(str(self.anchor), anchor, data_by_sample)
 
         self.add_section(
             name="Per Base Sequence Content",
@@ -809,7 +791,13 @@ class MultiqcModule(BaseMultiqcModule):
             by trimming and in most cases doesn't seem to adversely affect the downstream
             analysis._
             """,
-            content=html,
+            plot=seqcontent.plot(
+                data_by_sample,
+                {
+                    "id": f"{self.anchor}_per_base_sequence_content_plot",
+                    "title": "FastQC: Per Base Sequence Content",
+                },
+            ),
         )
 
     def gc_content_plot(self, section_statuses: dict[SampleName, str]):
