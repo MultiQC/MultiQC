@@ -1,0 +1,37 @@
+name: "All checks"
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  all-checks-pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      checks: read
+    steps:
+      - name: Wait for other check runs to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECK_RUNS: repos/${{ github.repository }}/commits/${{ github.event.pull_request.head.sha }}/check-runs?per_page=100
+        run: |
+          # Path-filtered workflows never create a check run, so there is nothing to wait on
+          # for them; this pause lets the workflows that do run register their jobs first.
+          sleep 30
+          while gh api --paginate "$CHECK_RUNS" \
+            --jq '.check_runs[] | select(.name != "all-checks-pass" and .status != "completed") | .name' | grep -q .; do
+            sleep 30
+          done
+          failed=$(gh api --paginate "$CHECK_RUNS" \
+            --jq '.check_runs[] | select(.name != "all-checks-pass" and (.conclusion | IN("success", "skipped", "neutral") | not)) | "\(.name): \(.conclusion)"')
+          if [ -n "$failed" ]; then
+            echo "::error::Some checks did not pass"
+            echo "$failed"
+            exit 1
+          fi
