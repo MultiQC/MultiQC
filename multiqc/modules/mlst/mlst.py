@@ -86,7 +86,7 @@ class MultiqcModule(BaseMultiqcModule):
             alleles = row.get("ALLELES", "").strip()
 
             try:
-                score: Optional[float] = float(raw_score)
+                score: float | None = float(raw_score)
             except (ValueError, TypeError):
                 score = None
 
