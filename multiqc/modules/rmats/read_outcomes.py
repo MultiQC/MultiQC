@@ -60,6 +60,9 @@ def parse_read_outcomes_file(lines) -> dict[str, dict[str, int]]:
         missing = [k for k in OUTCOMES if k not in counts]
         if missing:
             raise ValueError(f"BAM '{bam_path}' is missing read outcomes: {', '.join(missing)}")
+        unknown = [k for k in counts if k not in OUTCOMES and k != "TOTAL_FOR_BAM"]
+        if unknown:
+            raise ValueError(f"BAM '{bam_path}' has unknown read outcomes: {', '.join(unknown)}")
         summed = sum(v for k, v in counts.items() if k != "TOTAL_FOR_BAM")
         if summed != counts["TOTAL_FOR_BAM"]:
             raise ValueError(
@@ -91,7 +94,7 @@ def parse_rmats_read_outcomes(module: BaseMultiqcModule) -> int:
             continue
         for bam_path, counts in parsed.items():
             s_name = bam_sample_name(module, bam_path, f)
-            if s_name in data and data[s_name] != counts:
+            if s_name in data:
                 log.debug(f"Duplicate sample name found in {f['fn']}! Overwriting: {s_name}")
             sample: dict[str, int | float] = dict(counts)
             total = float(counts["TOTAL_FOR_BAM"])

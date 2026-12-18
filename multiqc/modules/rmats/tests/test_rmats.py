@@ -72,11 +72,11 @@ class TestParseReadOutcomes:
         with pytest.raises(ValueError, match="no TOTAL_FOR_BAM"):
             parse_read_outcomes_file(text.splitlines(True))
 
-    def test_unknown_outcome_is_kept(self):
+    def test_unknown_outcome_raises(self):
         text = outcome_block("a.bam").replace("CLIPPED: 0\n", "CLIPPED: 0\nNEW_REASON: 5\n")
         text = text.replace("TOTAL_FOR_BAM: 100", "TOTAL_FOR_BAM: 105")
-        result = parse_read_outcomes_file(text.splitlines(True))
-        assert result["a.bam"]["NEW_REASON"] == 5
+        with pytest.raises(ValueError, match="unknown read outcomes: NEW_REASON"):
+            parse_read_outcomes_file(text.splitlines(True))
 
 
 class TestParseSummary:

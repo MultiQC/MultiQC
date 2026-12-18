@@ -1056,6 +1056,7 @@ rmats/read_outcomes:
   contents_re: "^USED: \\d+$"
   num_lines: 2
 rmats/summary:
+  fn: "*.txt"
   contents_re: "^EventType\t(EventTypeDescription\t)?TotalEventsJC\tTotalEventsJCEC\tSignificantEventsJC\t"
   num_lines: 1
 rockhopper:
