@@ -6,9 +6,18 @@ import pytest
 from bs4 import BeautifulSoup
 
 import multiqc
+from multiqc import config, report, validation
 from multiqc.base_module import BaseMultiqcModule
 from multiqc.core.update_config import ClConfig
 from multiqc.modules.fastqc.sequence_content import restore_sequence_content, sequence_content_html
+
+
+@pytest.fixture(autouse=True)
+def reset():
+    yield
+    report.reset()
+    config.reset()
+    validation.reset()
 
 
 def run_report(inputs: list[Path], output: Path) -> Path:

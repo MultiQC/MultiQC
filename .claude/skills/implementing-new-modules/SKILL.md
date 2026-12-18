@@ -17,9 +17,12 @@ description: |
    Full step-by-step in [implementation-checklist.md](implementation-checklist.md).
 4. **Register**: add to `search_patterns.yaml` and `pyproject.toml`
    entry points.
-5. **Test**: unit tests for parsers, integration test via
-   `pytest tests/test_modules_run.py -k "toolname" -v`, and
-   `multiqc … --strict` on test data.
+5. **Test**: add example files to `MultiQC/test-data` (they are the main
+   test; read test-data's `AGENTS.md` first). Then run the module over them
+   with `MULTIQC_TEST_DATA_DIR=<test-data clone> pytest tests/test_modules_run.py -k "toolname" -v`,
+   after `uv sync` so the new module's entry point exists. Add a pytest in
+   the module's `tests/` only for logic a module run can't check (see
+   "Testing" in `AGENTS.md`).
 6. **Quality gate**: `prek run`, `ruff check`, `python .github/workflows/code_checks.py`, `mypy`.
 7. **PR**: brief summary, `<details>` for the full write-up, `Closes #XXXX`.
 
@@ -42,7 +45,7 @@ multiqc/modules/toolname/
 ├── toolname.py        # Orchestrator
 ├── subtool1.py        # parse_toolname_subtool1() function
 ├── subtool2.py        # parse_toolname_subtool2() function
-└── tests/
+└── tests/             # optional, see "Testing" in AGENTS.md
 ```
 
 Class skeletons and full file templates: [module-structure.md](module-structure.md).
@@ -64,4 +67,5 @@ Patterns for code _inside_ a module (parsing, plots, alerts, etc.):
 11. **Dropping the whole section when all samples are zero** — keep the section, pass `plot=None`, and add a `SectionAlert` via the `alerts=` parameter on `add_section()` listing affected samples. Don't append raw `<div class="alert ...">` HTML to `description` — use the `alerts` API.
 12. **Pre-filtering samples at parse time** — keep every sample in the main data dict so `write_data_file` is complete; filter at plot-render time.
 13. **Em-dashes (—) in any user-facing text** — descriptions, docstrings, alerts, PR text. AI tell. Use commas or split sentences.
-14. **Setting module config in tests by plain assignment** — `config.toolname_config = {...}` stays set for later tests on the same xdist worker, because `config.reset()` only clears keys in `config_defaults.yaml`. Tests then fail at random depending on order. Use `monkeypatch.setattr(config, "toolname_config", {...}, raising=False)`.
+14. **Test suites that duplicate test-data** — synthetic sample strings, copied fixture files, malformed-input matrices, or a test that only runs the module and checks that sections exist. Put a real example file in test-data instead; keep pytest for logic it can't check.
+15. **Setting module config in tests by plain assignment** — `config.toolname_config = {...}` stays set for later tests on the same xdist worker, because `config.reset()` only clears keys in `config_defaults.yaml`. Tests then fail at random depending on order. Use `monkeypatch.setattr(config, "toolname_config", {...}, raising=False)`.
