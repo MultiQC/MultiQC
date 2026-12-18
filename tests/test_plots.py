@@ -4,9 +4,11 @@ import tempfile
 from unittest.mock import patch
 
 import pytest
+from bs4 import BeautifulSoup
 
 from multiqc import config, report
 from multiqc.core.exceptions import RunError
+from multiqc.core.update_config import ClConfig, update_config
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
 from multiqc.plots.plot import (
@@ -17,8 +19,8 @@ from multiqc.plots.plot import (
     is_running_under_rosetta,
     process_batch_exports,
 )
-from multiqc.plots.table_object import ColumnDict, render_html
-from multiqc.types import Anchor
+from multiqc.plots.table_object import ColumnDict, InputRow, render_html
+from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
 from multiqc.validation import ModuleConfigValidationError
 
 
@@ -135,6 +137,83 @@ def test_table():
             pconfig=table.TableConfig(id="table", title="Table"),
         )
     )
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [ClConfig(template="simple"), ClConfig(make_pdf=True), ClConfig(cl_config=["make_pdf: true"])],
+    ids=["simple", "pdf", "pdf-config"],
+)
+def test_static_table_column_visibility(cfg):
+    update_config(cfg=cfg)
+    config.table_columns_visible = {"First": False, "Second": {"score": True}}
+    plot = table.plot_with_sections(
+        data={
+            SectionKey("first"): {
+                "group": [InputRow(SampleName("total"), {"score": 91})],
+                "hidden_only": {"score": 93},
+            },
+            SectionKey("second"): {
+                "group": [
+                    InputRow(SampleName("total"), {"score": 5, "count": 2, "extra": 92}),
+                    InputRow(SampleName("part"), {"score": 3}),
+                ]
+            },
+        },
+        headers={
+            SectionKey("first"): {ColumnKey("score"): {"namespace": "First", "title": "Old score"}},
+            SectionKey("second"): {
+                ColumnKey("score"): {"namespace": "Second", "title": "Score", "hidden": True},
+                ColumnKey("extra"): {"hidden": True},
+                ColumnKey("count"): {"title": "Count"},
+            },
+        },
+        pconfig=table.TableConfig(
+            id="stats", title="Stats", save_file=True, raw_data_fn="stats", defaultsort=[{"column": "Count"}]
+        ),
+    )
+    assert isinstance(plot, Plot)
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+
+    soup = BeautifulSoup(html, "html.parser")
+    assert [th.text for th in soup.select("thead th")] == ["Sample Name", "Score", "Count"]
+    assert [s.text for s in soup.select(".th-sample-name")] == ["total", "part"]
+    assert [[td.text for td in tr.select("td")] for tr in soup.select("tbody tr")] == [["5", "2"], ["3", ""]]
+    assert soup.select_one('table[data-sortlist=""]')
+    assert "column-hidden" not in html
+    assert not modal
+    write.assert_any_call(
+        {
+            "total": {"first-score": 91, "second-score": 5, "extra": 92, "count": 2},
+            "part": {"second-score": 3},
+            "hidden_only": {"first-score": 93},
+        },
+        "stats",
+    )
+
+
+@pytest.mark.parametrize("simple", [True, False])
+def test_table_all_columns_hidden(simple):
+    config.simple_output = simple
+    config.plots_force_flat = True
+    config.table_columns_visible = {"stats": False}
+    data = {"sample": {"x": 7, "y": 8}}
+    plot = table.plot(data, pconfig=table.TableConfig(id="stats", title="Stats", save_file=True, raw_data_fn="stats"))
+    assert isinstance(plot, Plot)
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+    write.assert_any_call(data, "stats")
+    if simple:
+        assert not html
+        assert not modal
+    else:
+        # Flat plots can still be embedded in interactive reports.
+        soup = BeautifulSoup(html, "html.parser")
+        assert [td.text for td in soup.select("td.column-hidden")] == ["7", "8"]
+        controls = BeautifulSoup(modal, "html.parser").select("input.mqc_table_col_visible")
+        assert len(controls) == 2
+        assert not any(control.has_attr("checked") for control in controls)
 
 
 def test_table_escapes_sample_names_and_values():
