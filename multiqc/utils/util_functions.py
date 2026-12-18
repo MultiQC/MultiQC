@@ -328,7 +328,7 @@ def scipy_hierarchy_linkage(distances: np.ndarray, method: str = "complete") -> 
     slot_ids = np.arange(n)
     slot_sizes = np.ones(n, dtype=int)
     # Active slots, ascending by cluster id
-    order = np.arange(n)
+    order: np.ndarray = np.arange(n)
     nearest = np.full(n, -1)
     nearest_dist = np.full(n, np.inf)
     stale = np.zeros(n, dtype=bool)

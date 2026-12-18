@@ -187,6 +187,19 @@ pconfig = {
 }
 ```
 
+The first dataset is shown by default. To show a different one when the report
+loads, set `"active": True` in its `data_labels` entry. This keeps the button
+order consistent across related plots while letting each choose its default:
+
+```python
+pconfig = {
+    "data_labels": [
+        {"name": "Percentages", "ylab": "Percentage"},
+        {"name": "Counts", "ylab": "Count", "active": True},
+    ]
+}
+```
+
 If supplying multiple datasets, you can also supply a list of category
 objects. Make sure that they are in the same order as the data.
 
