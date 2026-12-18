@@ -85,7 +85,11 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
 
             # *********************************************
             # RUN MODULE. Heavy part. Run module logic to parse logs and prepare plot data.
-            these_modules: BaseMultiqcModule | list[BaseMultiqcModule] = module_initializer()
+            try:
+                these_modules: BaseMultiqcModule | list[BaseMultiqcModule] = module_initializer()
+            finally:
+                # Otherwise they stick to the class and leak into later runs in the same session
+                del module_initializer.mod_cust_config, module_initializer.mod_id  # type: ignore[attr-defined]
             # END RUN MODULE
             # *********************************************
 
