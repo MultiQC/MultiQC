@@ -59,7 +59,7 @@ jobs:
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
 
   mypy:
-    name: "Mypy (Python ${{ matrix.python-version }})"
+    name: "mypy (py${{ matrix.python-version }})"
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -82,7 +82,7 @@ jobs:
       - run: mypy tests
 
   unit-tests:
-    name: "Unit tests (Python ${{ matrix.python-version }})"
+    name: "unit tests (py${{ matrix.python-version }})"
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -147,7 +147,7 @@ jobs:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   integration:
-    name: "Integration test (Python ${{ matrix.python-version }})"
+    name: "integration (py${{ matrix.python-version }})"
     needs: changes
     if: needs.changes.outputs.modules == 'true'
     runs-on: ubuntu-latest
@@ -180,7 +180,7 @@ jobs:
         run: multiqc -fv --strict test-data/data/modules
 
   windows:
-    name: "Windows smoke test"
+    name: "windows"
     needs: changes
     # Runs e.g. when the version is bumped, a module is added or a dependency is added
     if: needs.changes.outputs.pyproject == 'true'
@@ -206,7 +206,7 @@ jobs:
         run: |
           curl -fsSL https://github.com/MultiQC/test-data/archive/main.zip -o test-data.zip
           # 7-Zip 26+ refuses symlinks that point outside the archive (all under
-          # special_cases/, not used by this smoke test) and exits non-zero.
+          # special_cases/, not used by this job) and exits non-zero.
           # Ignore that, then verify the data we actually need was extracted.
           7z x test-data.zip -y -o"test-data" || true
           test -d test-data/test-data-main/data/modules
