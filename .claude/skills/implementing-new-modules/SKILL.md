@@ -64,3 +64,4 @@ Patterns for code _inside_ a module (parsing, plots, alerts, etc.):
 11. **Dropping the whole section when all samples are zero** — keep the section, pass `plot=None`, and add a `SectionAlert` via the `alerts=` parameter on `add_section()` listing affected samples. Don't append raw `<div class="alert ...">` HTML to `description` — use the `alerts` API.
 12. **Pre-filtering samples at parse time** — keep every sample in the main data dict so `write_data_file` is complete; filter at plot-render time.
 13. **Em-dashes (—) in any user-facing text** — descriptions, docstrings, alerts, PR text. AI tell. Use commas or split sentences.
+14. **Setting module config in tests by plain assignment** — `config.toolname_config = {...}` stays set for later tests on the same xdist worker, because `config.reset()` only clears keys in `config_defaults.yaml`. Tests then fail at random depending on order. Use `monkeypatch.setattr(config, "toolname_config", {...}, raising=False)`.
