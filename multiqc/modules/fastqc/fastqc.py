@@ -351,7 +351,7 @@ class MultiqcModule(BaseMultiqcModule):
         section = None
         s_headers = None
         for line in file_contents.splitlines():
-            m = re.search(r"##(FastQC|Falco)\t([\d\.]+)", line)
+            m = re.search(r"##(FastQC|Falco)\s([\d\.]+)", line)
             if m:
                 self.add_software_version(m.group(2), s_name, software_name=m.group(1))
                 self._tools_found.add(m.group(1))
