@@ -65,7 +65,11 @@ The rules to check the diff against live in the existing skill files — do not
 duplicate them here. Load whichever apply to the change type:
 
 - **All MultiQC code** → [../../../AGENTS.md](../../../AGENTS.md) (style, em-dash
-  ban, crash-loudly, helper-vs-inline, mandatory module rules).
+  ban, crash-loudly, helper-vs-inline, mandatory module rules, testing).
+- **New or changed tests** → "Testing" in AGENTS.md. 🔧 tests that duplicate
+  what test-data already checks (module runs that only check sections exist,
+  ignore-samples repeats, copied or synthetic fixtures, malformed-input
+  matrices); ask for a test-data file instead.
 - **New module / module change** → [../implementing-new-modules/SKILL.md](../implementing-new-modules/SKILL.md)
   "Common Pitfalls" section is the primary review checklist. Also load
   [../implementing-new-modules/implementation-checklist.md](../implementing-new-modules/implementation-checklist.md)
@@ -89,7 +93,9 @@ For a module PR:
 
 For a bug fix:
 
-- 🔧 A regression test exists (or rationale for why it can't).
+- 🔧 A regression test exists (or rationale for why it can't). For a module
+  bug, that is a test-data file with the edge case, plus a pytest only if a
+  module run can't detect the bug (e.g. wrong values rather than a crash).
 - 💡 Commit message says **why**, not just **what**.
 
 For any PR:
