@@ -311,6 +311,16 @@ class MultiQCConfig(BaseModel):
                 "Path to a custom favicon image to show in the browser tab.",
                 examples=["/path/to/favicon.ico", "./assets/favicon.png"],
             )
+            og_image: str | None = cfg(
+                "Absolute URL of the image shown when a link to the report is shared in Slack, Teams, social "
+                "media and so on. `{version}` is replaced with the MultiQC version. Set to `null` to leave it out.",
+                examples=["https://example.com/qc-share-card.png"],
+            )
+            allow_search_indexing: bool | None = cfg(
+                "Let search engines index the report. Off by default, as hosted reports often expose sample "
+                "names and results.",
+                examples=[True],
+            )
             custom_css_files: list[str] | None = cfg(
                 "Paths to additional CSS files to inline into the report. Useful for branding overrides.",
                 examples=[["./assets/custom.css", "/path/to/branding.css"]],
