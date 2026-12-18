@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast
 
 import jinja2
+from markupsafe import Markup
 
 from multiqc import config, report
 from multiqc.base_module import Section
@@ -619,7 +620,7 @@ def _write_html_report(to_stdout: bool, report_path: Path | None, return_html: b
     if hasattr(template_mod, "plot_font_family"):
         config.plot_font_family = template_mod.plot_font_family
 
-    report_output = j_template.render(report=report, config=config)
+    report_output = j_template.render(report=report, config=config, share_description=share_description())
     if to_stdout:
         print(report_output, file=sys.stdout)
     else:
@@ -641,6 +642,28 @@ def _write_html_report(to_stdout: bool, report_path: Path | None, return_html: b
 
     # Return HTML content if requested
     return report_output if return_html else None
+
+
+def share_description(max_tools: int = 6) -> str:
+    """One-line summary for link previews: the report comment if set, else e.g. "QC report for 48 samples · FastQC"."""
+    if config.report_comment and (comment := Markup(config.report_comment).striptags()):
+        return comment
+    gs_plot = report.plot_by_id.get(Anchor("general_stats_table"))
+    n_samples = gs_plot.n_samples if isinstance(gs_plot, ViolinPlot) else 0
+    # Only real tool modules: custom content and software versions can carry the user's own text
+    tools = list(
+        dict.fromkeys(m.name for m in report.modules if m.id in config.avail_modules and m.id != "custom_content")
+    )
+    if len(tools) > max_tools:
+        tools = tools[:max_tools] + [f"{len(tools) - max_tools} more"]
+    if not n_samples and not tools:
+        return "MultiQC: A modular tool to aggregate results from bioinformatics analyses across many samples into a single report"
+    summary = "QC report"
+    if n_samples:
+        summary += f" for {n_samples} sample{'s' if n_samples != 1 else ''}"
+    if tools:
+        summary += " · " + ", ".join(tools)
+    return summary
 
 
 def _write_pdf(report_path: Path) -> Path | None:
