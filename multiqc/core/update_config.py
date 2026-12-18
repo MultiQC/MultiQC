@@ -73,6 +73,7 @@ class ClConfig(BaseModel):
     ai_custom_context_window: int | None = None
     ai_prompt_short: str | None = None
     ai_prompt_full: str | None = None
+    ai_prompt_section: str | None = None
     no_ai: bool | None = None
     unknown_options: dict | None = None
     check_config: bool | None = None
@@ -237,6 +238,8 @@ def update_config(*analysis_dir, cfg: ClConfig | None = None, log_to_file=False,
         config.ai_prompt_short = cfg.ai_prompt_short
     if cfg.ai_prompt_full is not None:
         config.ai_prompt_full = cfg.ai_prompt_full
+    if cfg.ai_prompt_section is not None:
+        config.ai_prompt_section = cfg.ai_prompt_section
     if cfg.no_ai is not None:
         config.no_ai = cfg.no_ai
 
