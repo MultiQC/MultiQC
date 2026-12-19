@@ -24,7 +24,7 @@ PARSED_RESULTS = [
     {"name": "Below min length", "percentage": 0.0, "count": 0},
 ]
 
-MARK = zip(PARSABLE_LINES, PARSED_RESULTS)
+MARK = list(zip(PARSABLE_LINES, PARSED_RESULTS))
 
 CCS_LINES = [
     [""],
@@ -81,7 +81,7 @@ CCS_DATA = [
     },
 ]
 
-CCS = zip(CCS_LINES, CCS_DATA)
+CCS = list(zip(CCS_LINES, CCS_DATA))
 
 
 @pytest.mark.parametrize(["line", "data"], MARK)

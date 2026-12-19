@@ -1,0 +1,228 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      modules: ${{ steps.filter.outputs.modules }}
+      pyproject: ${{ steps.filter.outputs.pyproject }}
+      docker: ${{ steps.filter.outputs.docker }}
+    steps:
+      # Push events diff with git; pull requests use the API
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            code:
+              - "**"
+              - "!docs/**"
+              - "!*.md"
+            modules:
+              - "multiqc/modules/**"
+              - "pyproject.toml"
+            pyproject:
+              - "pyproject.toml"
+            docker:
+              # Build takes 30 min, so PRs only build it when the Dockerfile changes
+              - "Dockerfile"
+
+  # Job id is a required status check
+  prek:
+    name: prek
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+
+  tests:
+    name: tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.15"]
+    env:
+      # GitHub currently has 4 cores available for Linux runners
+      # https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#standard-github-hosted-runners-for-public-repositories
+      worker_cores: 4
+      # One version is enough, and coverage makes the 3.10 tests ~3x slower
+      coverage: ${{ matrix.python-version == '3.15' && 'true' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Python ${{ matrix.python-version }}"
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
+
+      - name: "Install MultiQC"
+        run: uv pip install -e '.[dev]'
+
+      - name: "Select tests for module-only PRs"
+        id: select
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
+          BASE_PATTERNS_URL: repos/${{ github.repository }}/contents/multiqc/search_patterns.yaml?ref=${{ github.event.pull_request.base.sha }}
+          BASE_SEARCH_PATTERNS: ${{ runner.temp }}/base_search_patterns.yaml
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "$BASE_PATTERNS_URL" > "$BASE_SEARCH_PATTERNS"
+          gh api --paginate "$PR_FILES" --jq '.[] | .filename, .previous_filename // empty' | python scripts/select_pr_tests.py >> "$GITHUB_OUTPUT"
+
+      - name: "Download test data"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MultiQC/test-data
+          path: test-data
+          persist-credentials: false
+
+      - name: "Run unit tests"
+        env:
+          TEST_PATHS: ${{ steps.select.outputs.paths }}
+          TEST_K: ${{ steps.select.outputs.k }}
+          PY_COLORS: "1"
+        run: |
+          # shellcheck disable=SC2086 # TEST_PATHS must split into one argument per path
+          pytest -n ${{ env.worker_cores }} -o verbosity_assertions=2 ${coverage:+--cov=multiqc --cov-report=xml} $TEST_PATHS ${TEST_K:+-k "$TEST_K"}
+
+      # A partial run would make project coverage look like it dropped
+      - name: "Upload coverage to Codecov"
+        if: env.coverage && steps.select.outputs.paths == ''
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: ./coverage.xml
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+      # Runs after a test failure too, so one push reports both
+      - name: "mypy multiqc"
+        if: ${{ !cancelled() }}
+        run: mypy multiqc
+
+      - name: "mypy tests"
+        if: ${{ !cancelled() }}
+        run: mypy tests
+
+  integration:
+    name: integration
+    needs: changes
+    if: needs.changes.outputs.modules == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.15"] # Oldest and newest supported Python versions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Python ${{ matrix.python-version }}"
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
+
+      - name: "Install MultiQC"
+        run: uv pip install .
+
+      - name: "Download test data"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MultiQC/test-data
+          path: test-data
+          persist-credentials: false
+
+      - name: "Run multiqc on all modules"
+        run: multiqc -fv --strict test-data/data/modules
+
+  windows:
+    name: "windows"
+    needs: changes
+    # Runs e.g. when the version is bumped, a module is added or a dependency is added
+    if: needs.changes.outputs.pyproject == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Set up Python"
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          activate-environment: true
+
+      - name: "Install MultiQC"
+        run: uv pip install .
+
+      # NB: download the zip instead of git clone, as Windows complains about
+      # reserved filenames and certain characters in the test data.
+      - name: "Download test data"
+        shell: bash
+        run: |
+          curl -fsSL https://github.com/MultiQC/test-data/archive/main.zip -o test-data.zip
+          # 7-Zip 26+ refuses symlinks that point outside the archive (all under
+          # special_cases/, not used by this job) and exits non-zero.
+          # Ignore that, then verify the data we actually need was extracted.
+          7z x test-data.zip -y -o"test-data" || true
+          test -d test-data/test-data-main/data/modules
+
+      # Flat plot export doesn't work on Windows, so force interactive plots.
+      # Only run selected modules: some fail when dumping plot JSON with
+      # UnicodeEncodeError: 'charmap' codec can't encode character '≥'.
+      - name: "Run MultiQC on selected modules"
+        run: multiqc --strict --interactive -m fastqc -m samtools -m kallisto -v test-data\test-data-main\data\modules\
+
+  # Pushes to main build and publish from docker.yml's own trigger
+  docker:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docker == 'true'
+    # A called workflow can't hold more than its caller grants; PR builds don't push
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+
+  # Job id is a required status check
+  all-checks-pass:
+    # Skipped counts as passing, so on success this never waits for a runner.
+    # A failed `changes` skips everything, so it must be listed too.
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    needs: [changes, prek, tests, integration, windows, docker]
+    runs-on: ubuntu-slim
+    steps:
+      - run: exit 1
