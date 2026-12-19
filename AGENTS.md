@@ -98,7 +98,8 @@ main test suite. `tests/test_modules_run.py` runs every module with
   that sections exist, repeat the sample-ignore check, copy example files
   into the repo as fixtures, build synthetic tool output where a real file
   could go in test-data, or parametrize long lists of malformed input.
-  One focused test per bug.
+  At most one focused test per bug, and only when the rules above call
+  for it.
 - Module tests go in `multiqc/modules/<module_id>/tests/` (with an
   `__init__.py`); core tests go in `tests/`. Module test directories are
   excluded from the built package. `tests/conftest.py` does not apply
