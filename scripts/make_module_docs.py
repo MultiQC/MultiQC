@@ -6,6 +6,8 @@ Usage:
     python scripts/make_docs.py <docs_repo_path>
 """
 
+import ast
+import inspect
 import json
 import subprocess
 from pathlib import Path
@@ -57,7 +59,8 @@ def main():
             }
         )
 
-        docstring = module_cls.__doc__ or ""
+        # Python 3.13+ expands tabs in __doc__, breaking TSV examples; read the raw source instead
+        docstring = ast.get_docstring(ast.parse(inspect.getsource(module_cls)).body[0], clean=False) or ""
 
         # Replace absolute URLs with relative, so that Docs CI can find broken links
         docstring = docstring.replace("https://docs.seqera.io/multiqc/", "../")

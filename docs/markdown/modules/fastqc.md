@@ -129,15 +129,16 @@ fastqc_config:
 #### Overrepresented sequences
 
 The overrepresented sequences table shows the most common sequences found,
-measured by the number of samples they occur as overrepresented. By default, the
-table shows top 20 sequences. This can be customised in the config:
+measured by the number of samples they occur as overrepresented. Ties are broken
+by the other metric and then alphabetically by the sequence itself.
+By default, the table shows top 20 sequences. This can be customised in the config:
 
 ```yaml
 fastqc_config:
   top_overrepresented_sequences: 50
 ```
 
-You can also choose to rank the top sequences by the total number of reads
+You can also choose to rank the top sequences primarily by the total number of reads
 rather than by number of samples:
 
 ```yaml

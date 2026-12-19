@@ -206,6 +206,30 @@ custom_favicon: /path/to/favicon.ico
 custom_favicon: ./assets/favicon.png
 ```
 
+#### `og_image`
+
+**Type**: <code>str</code> (default: `"https://multiqc.info/og/report.png?v={version}"`)
+
+Absolute URL of the image shown when a link to the report is shared in Slack, Teams, social media and so on. `{version}` is replaced with the MultiQC version. Set to `null` to leave it out.
+
+**Example**:
+
+```yaml
+og_image: https://example.com/qc-share-card.png
+```
+
+#### `allow_search_indexing`
+
+**Type**: <code>bool</code> (default: `false`)
+
+Let search engines index the report. Off by default, as hosted reports often expose sample names and results.
+
+**Example**:
+
+```yaml
+allow_search_indexing: true
+```
+
 #### `custom_css_files`
 
 **Type**: <code>List[str]</code>
@@ -296,6 +320,7 @@ Order in which modules appear in the report. Each entry is either a module ID, o
 - peddy
 - percolator
 - haplocheck
+- haplogrep3
 - somalier
 - methylqa
 - mosdepth
@@ -311,6 +336,7 @@ Order in which modules appear in the report. Each entry is either a module ID, o
 - rsem
 - rseqc
 - busco
+- orthofinder
 - checkm
 - bustools
 - goleft_indexcov
@@ -335,6 +361,7 @@ Order in which modules appear in the report. Each entry is either a module ID, o
 - bcftools
 - featurecounts
 - fgbio
+- fastdup
 - fgumi
 - dragen
 - dragen_fastqc
@@ -349,6 +376,8 @@ Order in which modules appear in the report. Each entry is either a module ID, o
 - vep
 - bakta
 - prokka
+- mlst
+- dnaapler
 - checkm2
 - qc3C
 - nanoq
@@ -863,6 +892,7 @@ Extensions stripped from sample names, eg. .gz, .fastq. Replaces the built-in li
 - .markdup
 - .read_distribution
 - .junction_annotation
+- _mgnifam_stats.json
 - .infer_experiment
 - .biotype
 - .ivar
@@ -876,6 +906,10 @@ Extensions stripped from sample names, eg. .gz, .fastq. Replaces the built-in li
 - .cutadapt
 - .qcML
 - .mosdepth
+- type: truncate
+  pattern: .thresholds.bed
+  module: mosdepth
+- .cramino
 - _gopeaks
 - .readCounts
 - .wgs_contig_mean_cov
@@ -924,6 +958,9 @@ Extensions stripped from sample names, eg. .gz, .fastq. Replaces the built-in li
 - _hifi_trimmer
 - .hifi_trimmer
 - _trimmer
+- type: truncate
+  pattern: .ccnv
+  module: ccnv
 ```
 
 </details>
@@ -1258,6 +1295,10 @@ adapterremoval:
   fn: "*.settings"
   contents: AdapterRemoval
   num_lines: 1
+adapterremoval/v3:
+  fn: "*.json"
+  contents: MikkelSchubert.github.io/adapterremoval/schemas/
+  num_lines: 5
 xenium/metrics:
   fn: metrics_summary.csv
   contents: num_cells_detected
@@ -1488,6 +1529,15 @@ busco:
   num_lines: 1
 bustools:
   fn: "*inspect.json"
+ccnv/extract:
+  fn: "*.ccnv.extract_qc.json"
+ccnv/predict:
+  fn: "*.ccnv.predict_qc.json"
+ccnv/ref_gc:
+  fn: "*.ccnv.ref_gc_qc.json"
+ccnv/reference:
+  - fn: "*.ccnv.reference_qc.json"
+  - fn: "*.ccnv.ref_qc.json"
 ccs/v4:
   contents: ZMWs generating CCS
   num_lines: 2
@@ -1526,6 +1576,22 @@ cellranger/count_html:
   - fn: "*.html"
     contents: '"command": "Cell Ranger", "subcommand": "count"'
     num_lines: 20
+cellranger/multi_html:
+  - fn: "*.html"
+    num_lines: 20
+    contents_re: "^\\s*const\\s+data\\s*=\\s*\\{\\s*\"page_title\"\\s*:\\s*\"(?:[^\"\
+      \\\\]|\\\\.)*\"\\s*,\\s*\"pipeline_version\"\\s*:\\s*\"\\d+\\.\\d+\\.\\d+\"\\\
+      s*,\\s*\"library\"\\s*:\\s*\\{\\s*\"data\"\\s*:"
+    exclude_contents:
+      - '"command":"Cell Ranger","subcommand":"count"'
+      - '"command": "Cell Ranger", "subcommand": "count"'
+      - '"command":"Cell Ranger","subcommand":"vdj"'
+      - '"command": "Cell Ranger", "subcommand": "vdj"'
+      - '"command":"Space Ranger","subcommand":"count"'
+      - '"command": "Space Ranger", "subcommand": "count"'
+  - fn: "*.html"
+    num_lines: 20
+    contents_re: '.*"subcommand": ?"multi".*'
 cellranger/vdj_html:
   - fn: "*.html"
     contents: '"command":"Cell Ranger","subcommand":"vdj"'
@@ -1546,8 +1612,11 @@ checkm:
       \ markers(?:\t| {3,})# marker sets.*"
     num_lines: 10
 checkm2:
-  contents: "Name\tCompleteness\tContamination\tCompleteness_Model_Used\tTranslation_Table_Used"
-  num_lines: 10
+  - contents: "Name\tCompleteness\tContamination\tCompleteness_Model_Used\tTranslation_Table_Used"
+    num_lines: 10
+  - contents: "Name\tCompleteness_General\tContamination\tCompleteness_Specific\t\
+      Completeness_Model_Used"
+    num_lines: 10
 checkqc:
   contents: instrument_and_reagent_type
   fn: "*.json"
@@ -1569,6 +1638,9 @@ conpair/concordance:
 conpair/contamination:
   contents: "Tumor sample contamination level: "
   num_lines: 3
+cramino:
+  contents_re: ^Yield \[Gb\] \(>25kb\)\t
+  num_lines: 10
 cutadapt:
   - contents: This is cutadapt
     exclude_contents_re: "Trim Galore version: (?:[2-9]|\\d{2,})\\."
@@ -1582,9 +1654,12 @@ deacon:
   contents: '"version": "deacon'
   num_lines: 30
 dedup:
-  fn: "*.json"
-  contents: '"tool_name": "DeDup"'
-  num_lines: 20
+  - fn: "*.json"
+    contents: '"tool_name": "DeDup"'
+    num_lines: 20
+  - fn: "*.json"
+    contents: '"tool_name": "dedup-rs"'
+    num_lines: 20
 deeptools/bamPEFragmentSizeTable:
   contents: "\tFrag. Sampled\tFrag. Len. Min.\tFrag. Len. 1st. Qu.\tFrag. Len. Mean\t\
     Frag. Len. Median\tFrag. Len. 3rd Qu."
@@ -1626,6 +1701,10 @@ diamond:
 disambiguate:
   contents: unique species A pairs
   num_lines: 2
+dnaapler:
+  fn: "*_all_reorientation_summary.tsv"
+  contents: Gene_Reoriented
+  num_lines: 2
 dragen/vc_metrics:
   fn: "*.vc_metrics.csv"
 dragen/gvcf_metrics:
@@ -1664,6 +1743,9 @@ dragen_fastqc:
   fn: "*.fastqc_metrics.csv"
 eigenstratdatabasetools:
   fn: "*_eigenstrat_coverage.json"
+fastdup:
+  contents_re: (?i)^# (?:.*[/\\])?fastdup(?:\.exe)?(?:\s|$)
+  num_lines: 10
 fastp:
   fn: "*.json"
   contents: '"before_filtering": {'
@@ -1690,9 +1772,14 @@ fgbio/errorratebyreadposition:
   contents: "read_number\tposition\tbases_total\terrors\terror_rate\ta_to_c_error_rate\t\
     a_to_g_error_rate\ta_to_t_error_rate\tc_to_a_error_rate\tc_to_g_error_rate\tc_to_t_error_rate"
   num_lines: 3
+fgbio/clipbam:
+  contents: "read_type\treads\treads_unmapped\treads_clipped_pre\treads_clipped_post"
+  num_lines: 1
+  shared: true
 fgumi/clip:
-  contents: "read_type\treads\treads_unmapped\treads_clipped_pre"
-  num_lines: 2
+  contents: "read_type\treads\treads_unmapped\treads_clipped_pre\treads_clipped_post"
+  num_lines: 1
+  shared: true
 fgumi/consensus_stats:
   contents: "key\tvalue\tdescription"
   num_lines: 2
@@ -1800,6 +1887,9 @@ haplocheck:
   contents: "\"Sample\"\t\"Contamination Status\"\t\"Contamination Level\"\t\"Distance\"\
     \t\"Sample Coverage\""
   num_lines: 10
+haplogrep3:
+  contents: "\"SampleID\"\t\"Haplogroup\"\t\"Rank\"\t\"Quality\""
+  num_lines: 1
 happy:
   fn: "*.summary.csv"
   contents: Type,Filter,TRUTH
@@ -1974,9 +2064,7 @@ mgikit/mgi_sample_reads:
 mgikit/mgi_undetermined_barcode:
   fn: "*.mgikit.undetermined_barcode"
 mgnifam:
-  fn: "*_stats.json"
-  contents: '"tool": "mgnifam"'
-  num_lines: 3
+  fn: "*_mgnifam_stats.json"
 minionqc:
   fn: summary.yaml
   contents: total.gigabases
@@ -1990,6 +2078,11 @@ mirtrace/contaminationbasic:
   fn: mirtrace-stats-contamination_basic.tsv
 mirtrace/mirnacomplexity:
   fn: mirtrace-stats-mirna-complexity.tsv
+mlst:
+  - contents: "FILE\tSCHEME\tST\tSTATUS\tSCORE\tALLELES"
+    num_lines: 1
+  - contents: FILE,SCHEME,ST,STATUS,SCORE,ALLELES
+    num_lines: 1
 mtnucratio:
   fn: "*mtnuc.json"
 mosdepth/summary:
@@ -1998,6 +2091,8 @@ mosdepth/global_dist:
   fn: "*.mosdepth.global.dist.txt"
 mosdepth/region_dist:
   fn: "*.mosdepth.region.dist.txt"
+mosdepth/thresholds_bed:
+  fn: "*.thresholds.bed.gz"
 motus:
   contents: Reads are aligned (by BWA) to marker gene sequences in the reference database
   num_lines: 2
@@ -2054,6 +2149,14 @@ nonpareil:
 optitype:
   contents: "\tA1\tA2\tB1\tB2\tC1\tC2\tReads\tObjective"
   num_lines: 1
+orthofinder/overall:
+  fn: Statistics_Overall.tsv
+  contents: Number of orthogroups
+  num_lines: 20
+orthofinder/per_species:
+  fn: Statistics_PerSpecies.tsv
+  contents: Number of genes in orthogroups
+  num_lines: 20
 pangolin:
   contents: pangolin_version
   num_lines: 1
@@ -2097,7 +2200,7 @@ somalier/samples:
   num_lines: 5
 somalier/pairs:
   fn: "*.pairs.tsv"
-  contents: hom_concordance
+  contents_re: ^#sample_a\tsample_b\trelatedness\tibs0\tibs2\t
   num_lines: 5
 sourmash/compare:
   fn: "*.labels.txt"
@@ -2289,6 +2392,18 @@ riker/basic_quality_dist:
   fn: "*.quality-score-distribution.txt"
   contents_re: ^sample\b.*\bfrac_bases\b
   num_lines: 1
+riker/error_indel:
+  fn: "*.error-indel.txt"
+  contents_re: ^sample\b.*\bfrac_indel_error\b
+  num_lines: 1
+riker/error_mismatch:
+  fn: "*.error-mismatch.txt"
+  contents_re: ^sample\b.*\bfrac_error\b
+  num_lines: 1
+riker/error_overlap:
+  fn: "*.error-overlap.txt"
+  contents_re: ^sample\b.*\boverlapping_read_bases\b
+  num_lines: 1
 riker/gcbias_detail:
   fn: "*.gcbias-detail.txt"
   contents_re: ^sample\b.*\bnormalized_coverage\b
@@ -2316,6 +2431,15 @@ riker/wgs_metrics:
 riker/wgs_coverage:
   fn: "*.wgs-coverage.txt"
   contents_re: ^sample\b.*\bbases_at_or_above\b
+  num_lines: 1
+rmats/read_outcomes:
+  fn: "*read_outcomes_by_bam.txt"
+  contents_re: "^USED: \\d+$"
+  num_lines: 2
+rmats/summary:
+  fn: "*.txt"
+  contents_re: "^EventType\t(EventTypeDescription\t)?TotalEventsJC\tTotalEventsJCEC\t\
+    SignificantEventsJC\t"
   num_lines: 1
 rockhopper:
   fn: summary.txt
