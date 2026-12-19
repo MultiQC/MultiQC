@@ -1,17 +1,24 @@
-import sys
-import tempfile
-from typing import Dict, List, Union
+import multiprocessing
+import platform
 from unittest.mock import patch
 
 import pytest
+from bs4 import BeautifulSoup
 
 from multiqc import config, report
 from multiqc.core.exceptions import RunError
+from multiqc.core.update_config import ClConfig, update_config
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
-from multiqc.plots.plot import Plot, process_batch_exports
-from multiqc.plots.table_object import ColumnDict
-from multiqc.types import Anchor
+from multiqc.plots.plot import (
+    BaseDataset,
+    BatchExportProcess,
+    ExportProcess,
+    Plot,
+    is_running_under_rosetta,
+)
+from multiqc.plots.table_object import ColumnDict, InputRow, render_html
+from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
 from multiqc.validation import ModuleConfigValidationError
 
 
@@ -84,6 +91,39 @@ def test_linegraph():
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][1]["pairs"]) == 3
 
 
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (12, "12"),
+        (12.0, "12"),
+        (1234.0, "1,234"),
+        (0.4492, "0.4492"),
+        (-0.7, "-0.7"),
+        (2.56, "2.56"),
+        (-0.0065, "-0.0065"),
+        (1234.5678, "1235"),
+        (12345.678, "12,346"),
+        (float("inf"), "inf"),
+        (float("-inf"), "-inf"),
+        (float("nan"), "nan"),
+        (None, "N/A"),
+        ("abc", "abc"),
+    ],
+)
+def test_fmt_value_for_llm(value, expected):
+    assert BaseDataset.fmt_value_for_llm(value) == expected
+
+
+def test_linegraph_ai_prompt_keeps_fractional_values():
+    plot = linegraph.plot(
+        {"Sample1": {0: 0.4492, 1: -0.7}},
+        linegraph.LinePlotConfig(id="linegraph_ai", title="Test: Line Graph AI"),
+    )
+    assert isinstance(plot, Plot)
+    prompt = plot.format_for_ai_prompt()
+    assert "0: 0.4492, 1: -0.7" in prompt
+
+
 def test_table():
     _verify_rendered(
         table.plot(
@@ -95,6 +135,132 @@ def test_table():
             pconfig=table.TableConfig(id="table", title="Table"),
         )
     )
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [ClConfig(template="simple"), ClConfig(make_pdf=True), ClConfig(cl_config=["make_pdf: true"])],
+    ids=["simple", "pdf", "pdf-config"],
+)
+def test_static_table_column_visibility(cfg):
+    update_config(cfg=cfg)
+    config.table_columns_visible = {"First": False, "Second": {"score": True}}
+    plot = table.plot_with_sections(
+        data={
+            SectionKey("first"): {
+                "group": [InputRow(SampleName("total"), {"score": 91})],
+                "hidden_only": {"score": 93},
+            },
+            SectionKey("second"): {
+                "group": [
+                    InputRow(SampleName("total"), {"score": 5, "count": 2, "extra": 92}),
+                    InputRow(SampleName("part"), {"score": 3}),
+                ]
+            },
+        },
+        headers={
+            SectionKey("first"): {ColumnKey("score"): {"namespace": "First", "title": "Old score"}},
+            SectionKey("second"): {
+                ColumnKey("score"): {"namespace": "Second", "title": "Score", "hidden": True},
+                ColumnKey("extra"): {"hidden": True},
+                ColumnKey("count"): {"title": "Count"},
+            },
+        },
+        pconfig=table.TableConfig(
+            id="stats", title="Stats", save_file=True, raw_data_fn="stats", defaultsort=[{"column": "Count"}]
+        ),
+    )
+    assert isinstance(plot, Plot)
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+
+    soup = BeautifulSoup(html, "html.parser")
+    assert [th.text for th in soup.select("thead th")] == ["Sample Name", "Score", "Count"]
+    assert [s.text for s in soup.select(".th-sample-name")] == ["total", "part"]
+    assert [[td.text for td in tr.select("td")] for tr in soup.select("tbody tr")] == [["5", "2"], ["3", ""]]
+    assert soup.select_one('table[data-sortlist=""]')
+    assert "column-hidden" not in html
+    assert not modal
+    write.assert_any_call(
+        {
+            "total": {"first-score": 91, "second-score": 5, "extra": 92, "count": 2},
+            "part": {"second-score": 3},
+            "hidden_only": {"first-score": 93},
+        },
+        "stats",
+    )
+
+
+@pytest.mark.parametrize("simple", [True, False])
+def test_table_all_columns_hidden(simple):
+    config.simple_output = simple
+    config.plots_force_flat = True
+    config.table_columns_visible = {"stats": False}
+    data = {"sample": {"x": 7, "y": 8}}
+    plot = table.plot(data, pconfig=table.TableConfig(id="stats", title="Stats", save_file=True, raw_data_fn="stats"))
+    assert isinstance(plot, Plot)
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+    write.assert_any_call(data, "stats")
+    if simple:
+        assert not html
+        assert not modal
+    else:
+        # Flat plots can still be embedded in interactive reports.
+        soup = BeautifulSoup(html, "html.parser")
+        assert [td.text for td in soup.select("td.column-hidden")] == ["7", "8"]
+        controls = BeautifulSoup(modal, "html.parser").select("input.mqc_table_col_visible")
+        assert len(controls) == 2
+        assert not any(control.has_attr("checked") for control in controls)
+
+
+def test_table_escapes_sample_names_and_values():
+    """Sample names and cell values come from tool output, so must not inject HTML."""
+    payload = "<img src=x onerror=alert(1)>"
+    plot = table.plot(
+        data={f"{payload}.fastq.gz": {"x": payload}},
+        headers={"x": {"title": "Metric X"}},
+        pconfig=table.TableConfig(id="table_xss", title="Table"),
+    )
+    assert isinstance(plot, Plot)
+    html, _ = render_html(
+        plot.datasets[0].dt,
+        violin_anchor=Anchor("violin_xss"),
+        module_anchor=Anchor("test"),
+        section_anchor=Anchor("test"),
+    )
+    assert payload not in html
+    assert "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+def test_table_cond_formatting_precedence():
+    """Conditional formatting precedence is defaults < module (column header) < user config."""
+
+    def render():
+        plot = table.plot(
+            data={"sample": {"status": "OK"}},
+            headers={
+                "status": {
+                    "title": "Status",
+                    "cond_formatting_rules": {"module_ok": [{"s_eq": "OK"}]},
+                    "cond_formatting_colours": [{"module_ok": "#123456"}],
+                }
+            },
+            pconfig=table.TableConfig(id="cond_formatting", title="Table"),
+        )
+        assert isinstance(plot, Plot)
+        html, _ = render_html(plot.datasets[0].dt, Anchor("violin"), Anchor("test"), Anchor("test"))
+        return html
+
+    # The default `pass` rule also matches "ok"
+    html = render()
+    assert "#123456" in html
+    assert "#5cb85c" not in html
+
+    config.update({"table_cond_formatting_rules": {"all_columns": {"pass": [{"s_eq": "ok"}]}}})
+    html = render()
+    assert "#5cb85c" in html
+    assert "#123456" not in html
 
 
 def test_violin():
@@ -116,6 +282,30 @@ def test_heatmap():
             pconfig=heatmap.HeatmapConfig(id="heatmap", title="Heatmap"),
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("samples_axis", "subtitle", "order_label"),
+    [(True, "3 samples", "Sorted by sample"), (False, None, "Unclustered")],
+)
+def test_heatmap_labels_follow_whether_an_axis_holds_samples(samples_axis, subtitle, order_label):
+    """
+    Rows are only counted as samples, and the unclustered order only called sorted by sample, when
+    an axis holds samples.
+    """
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=[[1, 2, 3], [3, 1, 2], [2, 3, 1]],
+            xcats=["A", "B", "C"],
+            ycats=["X", "Y", "Z"],
+            pconfig=heatmap.HeatmapConfig(
+                id="heatmap", title="Heatmap", xcats_samples=samples_axis, ycats_samples=samples_axis
+            ),
+        )
+    )
+    assert plot.datasets[0].dconfig.get("subtitle") == subtitle
+    buttons = "".join(plot.buttons(flat=False, module_anchor=Anchor("test"), section_anchor=Anchor("test")))
+    assert order_label in buttons
 
 
 def test_heatmap_clustering_produces_reordered_data():
@@ -276,6 +466,51 @@ def test_heatmap_clustering_cols_only():
             assert ds["rows_clustered"][ci][cj] == data[ci][orig_col_idx]
 
 
+@pytest.mark.parametrize(
+    "method, expected_order",
+    [
+        ("single", [7, 4, 1, 6, 0, 2, 3, 5]),
+        ("complete", [6, 0, 2, 3, 5, 7, 1, 4]),
+        ("average", [7, 6, 0, 2, 3, 5, 1, 4]),
+        ("weighted", [1, 6, 0, 2, 3, 5, 4, 7]),
+    ],
+)
+def test_heatmap_clustering_tie_order(method, expected_order):
+    """
+    Discrete values such as pass/warn/fail statuses give many exactly tied distances, so the
+    clustered row order depends on how ties are broken: the earliest rows merge first.
+    """
+    data = [
+        [0.25, 0.25, 0.25, 0.25],
+        [1.0, 0.25, 0.25, 0.5],
+        [0.25, 0.25, 0.25, 0.25],
+        [0.25, 0.25, 0.25, 0.25],
+        [1.0, 0.25, 1.0, 0.5],
+        [0.25, 0.25, 0.25, 0.25],
+        [0.5, 0.25, 0.5, 0.25],
+        [1.0, 1.0, 1.0, 0.25],
+    ]
+    ycats = [f"S{i}" for i in range(len(data))]
+
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=data,
+            xcats=["X1", "X2", "X3", "X4"],
+            ycats=ycats,
+            pconfig=heatmap.HeatmapConfig(
+                id=f"heatmap_cluster_ties_{method}",
+                title="Heatmap Cluster Ties",
+                cluster_rows=True,
+                cluster_cols=False,
+                cluster_method=method,
+            ),
+        )
+    )
+
+    ds = report.plot_data[plot.anchor]["datasets"][0]
+    assert ds["ycats_clustered"] == [ycats[i] for i in expected_order]
+
+
 def test_scatter():
     _verify_rendered(
         scatter.plot(
@@ -347,7 +582,7 @@ def test_boxplot_dynamic_boxpoints():
     config.box_min_threshold_no_points = 10
     config.box_min_threshold_outliers = 5
 
-    data_few: Dict[str, List[Union[int, float]]] = {
+    data_few: dict[str, list[int | float]] = {
         "Sample1": [1.0, 2.0, 3.0, 4.0, 5.0],
         "Sample2": [2.0, 3.0, 4.0, 5.0, 6.0],
     }
@@ -366,7 +601,7 @@ def test_boxplot_dynamic_boxpoints():
     report.reset()
 
     # Test with many samples (should show only outliers)
-    data_many: Dict[str, List[Union[int, float]]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(10)}
+    data_many: dict[str, list[int | float]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(10)}
 
     plot_many = _verify_rendered(
         box.plot(
@@ -382,7 +617,7 @@ def test_boxplot_dynamic_boxpoints():
     report.reset()
 
     # Test with very many samples (should show no points)
-    data_very_many: Dict[str, List[Union[int, float]]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(15)}
+    data_very_many: dict[str, list[int | float]] = {f"Sample{i}": [1.0, 2.0, 3.0, 4.0, 5.0] for i in range(15)}
 
     plot_very_many = _verify_rendered(
         box.plot(
@@ -732,7 +967,7 @@ def test_linegraph_axis_controlled_by_switches_string_instead_of_list():
         assert config.axis_controlled_by_switches is None
         errs = "\n".join(call.args[0] for call in err.mock_calls if call.args)
         assert "'axis_controlled_by_switches'" in errs
-        assert "List" in errs
+        assert "expected type 'list[Literal['xaxis', 'yaxis']]'" in errs
 
 
 def test_linegraph_axis_controlled_by_switches_in_plot():
@@ -779,59 +1014,6 @@ def test_linegraph_multiple_datasets():
     assert len(report.plot_data[plot.anchor]["datasets"]) == 2
 
 
-@pytest.mark.parametrize(
-    "development,export_plots,export_plot_formats",
-    [
-        (False, False, None),  # default mode - embed, no export
-        (False, True, None),  # embed + export all formats
-        (True, True, ["pdf"]),  # link png + export pdf (should also export png for html)
-        (True, False, None),  # link png + no export (should only export png)
-    ],
-)
-@pytest.mark.filterwarnings("ignore:setDaemon")
-@pytest.mark.skip(reason="Fails on CI")
-def test_flat_plot(tmp_path, monkeypatch, development, export_plot_formats, export_plots):
-    monkeypatch.setattr(tempfile, "mkdtemp", lambda *args, **kwargs: tmp_path)
-
-    plot_id = "test_plot"
-    plot = linegraph.plot(
-        {"Sample1": {0: 1, 1: 1}},
-        {"id": plot_id, "title": "Line Graph"},
-    )
-    assert isinstance(plot, Plot)
-
-    plot.flat = True
-    config.development = development
-    config.export_plots = export_plots
-    if export_plot_formats:
-        config.export_plot_formats = export_plot_formats
-
-    html = plot.add_to_report(
-        module_anchor=Anchor("test"), section_anchor=Anchor("test"), plots_dir_name=config.plots_dir_name
-    )
-    # Process any batched exports
-    process_batch_exports()
-
-    assert len(report.plot_data) == 0
-    assert html is not None
-    if not development:
-        assert f'<div class="mqc_mplplot" style="" id="{plot_id}"><img src="data:image/png;base64' in html
-        if not export_plots:
-            for fmt in ["png", "pdf", "svg"]:
-                assert not (tmp_path / f"multiqc_plots/{fmt}/{plot_id}.{fmt}").is_file()
-    else:
-        assert f'<div class="mqc_mplplot" style="" id="{plot_id}"><img src="multiqc_plots/png/{plot_id}.png' in html
-        assert (tmp_path / f"multiqc_plots/png/{plot_id}.png").is_file()
-        assert (tmp_path / f"multiqc_plots/png/{plot_id}.png").stat().st_size > 0
-        if not export_plots:
-            for fmt in ["pdf", "svg"]:
-                assert not (tmp_path / f"multiqc_plots/{fmt}/{plot_id}.{fmt}").is_file()
-    if export_plots:
-        for fmt in export_plot_formats or ["png", "pdf", "svg"]:
-            assert (tmp_path / f"multiqc_plots/{fmt}/{plot_id}.{fmt}").is_file()
-            assert (tmp_path / f"multiqc_plots/{fmt}/{plot_id}.{fmt}").stat().st_size > 0
-
-
 def test_missing_pconfig(reset):
     from multiqc import config
 
@@ -843,7 +1025,7 @@ def test_missing_pconfig(reset):
     ]
 
     _verify_rendered(linegraph.plot({"Sample1": {0: 1, 1: 1}}))
-    plot_id = list(report.plot_data.keys())[0]
+    plot_id = next(iter(report.plot_data.keys()))
     assert plot_id.startswith("lineplot-")
 
 
@@ -888,7 +1070,7 @@ def test_missing_id_and_title(strict, reset):
             errs = "\n".join(call.args[0] for call in log.mock_calls if call.args)
             assert "• 'id': missing required field" in errs
             assert "• 'title': missing required field" in errs
-        plot_id = list(report.plot_data.keys())[0]
+        plot_id = next(iter(report.plot_data.keys()))
         assert plot_id.startswith("lineplot-")
 
 
@@ -1042,7 +1224,7 @@ def test_dash_styles():
 def test_table_default_sort():
     from multiqc.plots.table_object import _get_sortlist_js
 
-    headers: Dict[str, ColumnDict] = {"x": {"title": "Metric X"}, "y": {"title": "Metric Y"}}
+    headers: dict[str, ColumnDict] = {"x": {"title": "Metric X"}, "y": {"title": "Metric Y"}}
     p = table.plot(
         data={
             "sample1": {"x": 1, "y": 2},
@@ -1077,7 +1259,7 @@ def test_table_custom_plot_config_hidden(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X"},
         "y": {"title": "Metric Y"},
         "z": {"title": "Metric Z"},
@@ -1115,7 +1297,7 @@ def test_table_custom_plot_config_scale(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X", "scale": "Blues"},  # This should be overridden
         "y": {"title": "Metric Y", "scale": "Reds"},  # This should be overridden
         "z": {"title": "Metric Z"},  # This should get RdYlGn
@@ -1154,7 +1336,7 @@ def test_table_custom_plot_config_multiple_properties(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X", "hidden": True},  # Should be overridden to False
         "y": {"title": "Metric Y"},
     }
@@ -1194,7 +1376,7 @@ def test_table_custom_plot_config_invalid_field(reset):
         }
     }
 
-    headers: Dict[str, ColumnDict] = {
+    headers: dict[str, ColumnDict] = {
         "x": {"title": "Metric X"},
         "y": {"title": "Metric Y"},
     }
@@ -1265,7 +1447,7 @@ def test_linegraph_custom_plot_config_y_bands(reset):
     shapes = plot.datasets[0].layout.get("shapes", [])
     y_band_shapes = [s for s in shapes if s["type"] == "rect" and s["xref"] == "paper"]
     assert len(y_band_shapes) == 3
-    band_y_values = sorted(set((s["y0"], s["y1"]) for s in y_band_shapes))
+    band_y_values = sorted({(s["y0"], s["y1"]) for s in y_band_shapes})
     assert (0, 40) in band_y_values
     assert (40, 80) in band_y_values
     assert (80, 100) in band_y_values
@@ -1522,3 +1704,38 @@ def test_linegraph_custom_plot_config_per_tab_with_plot_level_bands(reset):
     assert line0 == []
     assert len(line1) == 1
     assert line1[0]["y0"] == 15
+
+
+@pytest.mark.parametrize(
+    "ps_lines, expected",
+    [
+        ([b"root 1 /run/rosetta/rosetta /usr/bin/python3"], True),
+        ([b"root 1 /usr/bin/python3"], False),
+    ],
+)
+def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
+    """
+    Another process with UTF-8 in its command line must not break the check when the locale is ASCII
+    """
+    ps_output = b"\n".join(ps_lines + ["user 2 echo café – done".encode()])
+
+    def check_output(args, **kwargs):
+        if kwargs.get("universal_newlines") or kwargs.get("text"):
+            return ps_output.decode("ascii")  # what an ASCII locale does
+        return ps_output
+
+    is_running_under_rosetta.cache_clear()
+    try:
+        with (
+            patch("multiqc.plots.plot.platform.machine", return_value="x86_64"),
+            patch("multiqc.plots.plot.subprocess.check_output", side_effect=check_output),
+        ):
+            assert is_running_under_rosetta() is expected
+    finally:
+        is_running_under_rosetta.cache_clear()
+
+
+def test_export_processes_start_method():
+    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
+    assert ExportProcess.__bases__ == (expected,)
+    assert BatchExportProcess.__bases__ == (expected,)

@@ -58,16 +58,17 @@ the output from each module and print it in sections.
               {% if s['alerts'] is not none and s['alerts'] | length > 0 %}
                 {% for alert in s['alerts'] %}
                   <div class="alert alert-{{ alert['level'] }} mqc-section-alert" role="alert">
-                    {{ alert['message'] }}
                     {% if alert['affected_samples'] is not none and alert['affected_samples'] | length > 0 %}
                       <details>
-                        <summary>Affected samples ({{ alert['affected_samples'] | length }})</summary>
-                        <p>
+                        <summary>{{ alert['message'] | replace('<p>', '') | replace('</p>', '') }}</summary>
+                        <ul class="mb-0">
                           {% for sample in alert['affected_samples'] %}
-                            <code>{{ sample | e }}</code>{{ ", " if not loop.last }}
+                            <li><code>{{ sample | e }}</code></li>
                           {% endfor %}
-                        </p>
+                        </ul>
                       </details>
+                    {% else %}
+                      {{ alert['message'] }}
                     {% endif %}
                   </div>
                 {% endfor %}
@@ -76,7 +77,7 @@ the output from each module and print it in sections.
               {% if s['helptext'] is not none and s['helptext'] | length > 0 %}
                 <div class="collapse mqc-section-helptext " id="{{ s['anchor'] }}_helptext">
                   <div class="well">{{ s['helptext'] }}</div>
-                </div>  
+                </div>
               {% endif %}
               {% if not config.simple_output %}
               <div

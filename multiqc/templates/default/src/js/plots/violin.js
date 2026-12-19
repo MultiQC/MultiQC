@@ -57,19 +57,14 @@ class ViolinPlot extends Plot {
       });
       violinValuesBySampleByMetric = filteredViolinValuesBySampleByMetric;
       metrics.forEach((metric) => {
-        let header = headerByMetric[metric];
-        let scatterValuesBySample;
-        if (header["show_points"] && header["show_only_outliers"]) {
-          scatterValuesBySample = filteredScatterValuesBySampleByMetric[metric];
-        } else {
-          scatterValuesBySample = violinValuesBySampleByMetric[metric];
-        }
+        let scatterValuesBySample = scatterValuesBySampleByMetric[metric];
         filteredScatterValuesBySampleByMetric[metric] = {};
         Object.keys(scatterValuesBySample).map((sample) => {
           if (!sampleSettings[allSamples.indexOf(sample)].hidden)
             filteredScatterValuesBySampleByMetric[metric][sample] = scatterValuesBySample[sample];
         });
       });
+      scatterValuesBySampleByMetric = filteredScatterValuesBySampleByMetric;
     }
 
     return [
@@ -410,9 +405,17 @@ class ViolinPlot extends Plot {
 
     let sep = format === "tsv" ? "\t" : ",";
     // Export all data points as a table, samples are rows, metrics are columns
-    let titles = metrics.map((metric) => headerByMetric[metric].title);
-    // Escape titles that contain the separator character
-    titles = titles.map((title) => (title.includes(sep) ? `"${title}"` : title));
+    let titles = metrics.map((metric) => {
+      let header = headerByMetric[metric];
+      let title = header.title;
+      let unit = (header.suffix || "").trim();
+      if (unit && !title.endsWith(unit) && !title.endsWith(`(${unit})`)) title += ` (${unit})`;
+      return title;
+    });
+    // Unit labels can contain separators, quotes or line breaks.
+    titles = titles.map((title) =>
+      title.includes(sep) || /["\r\n]/.test(title) ? `"${title.replace(/"/g, '""')}"` : title,
+    );
     let csv = "Sample" + sep + titles.join(sep) + "\n";
     for (let i = 0; i < allSamples.length; i++) {
       let sample = allSamples[i];

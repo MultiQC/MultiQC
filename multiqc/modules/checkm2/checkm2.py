@@ -1,7 +1,6 @@
 import csv
 import logging
 from io import StringIO
-from typing import Dict, Union
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import table
@@ -24,6 +23,8 @@ class MultiqcModule(BaseMultiqcModule):
             href="https://github.com/chklovski/CheckM2",
             info="Assesses microbial genome quality using machine learning.",
             doi=["10.1038/s41592-023-01940-w"],
+            license="GNU General Public License v3.0",
+            license_url="https://github.com/chklovski/CheckM2/blob/main/LICENSE",
         )
 
         data_by_sample = {}
@@ -63,6 +64,22 @@ class MultiqcModule(BaseMultiqcModule):
                 "format": "{:,.2f}",
                 "scale": "YlOrRd",
             },
+            "Completeness_General": {
+                "title": "Predicted Completeness (General)",
+                "description": "Completeness predicted by the general model (--allmodels).",
+                "min": 0,
+                "max": 100,
+                "suffix": "%",
+                "scale": "YlGn",
+            },
+            "Completeness_Specific": {
+                "title": "Predicted Completeness (Specific)",
+                "description": "Completeness predicted by the specific model (--allmodels).",
+                "min": 0,
+                "max": 100,
+                "suffix": "%",
+                "scale": "YlGn",
+            },
             "Genome_Size": {
                 "title": "Genome Size",
                 "description": "The predicted size of the genome",
@@ -99,6 +116,22 @@ class MultiqcModule(BaseMultiqcModule):
                 "suffix": "%",
                 "format": "{:,.2f}",
                 "scale": "YlOrRd",
+            },
+            "Completeness_General": {
+                "title": "Predicted Completeness (General)",
+                "description": "Completeness predicted by the general model (--allmodels).",
+                "min": 0,
+                "max": 100,
+                "suffix": "%",
+                "scale": "YlGn",
+            },
+            "Completeness_Specific": {
+                "title": "Predicted Completeness (Specific)",
+                "description": "Completeness predicted by the specific model (--allmodels).",
+                "min": 0,
+                "max": 100,
+                "suffix": "%",
+                "scale": "YlGn",
             },
             "Completeness_Model_Used": {
                 "title": "Completeness Model Used",

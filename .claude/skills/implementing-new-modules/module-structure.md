@@ -18,7 +18,7 @@ for the code _inside_ a module (parsing, plots, alerts) live in
 multiqc/modules/toolname/
 ├── __init__.py
 ├── toolname.py
-└── tests/
+└── tests/               # optional, see "Testing" in AGENTS.md
     ├── __init__.py
     └── test_toolname.py
 ```
@@ -72,6 +72,10 @@ class MultiqcModule(BaseMultiqcModule):
             href="https://example.com/toolname",
             info="Brief description starting with capital letter.",
             doi="10.xxxx/journal.xxxxx",
+            # license/license_url: checked by CI (like doi). Use the tool's
+            # license, or None (with a comment) if unknown or proprietary.
+            license="MIT License",
+            license_url="https://opensource.org/license/mit",
         )
 
         self.toolname_data: Dict[str, Dict] = {}
@@ -79,7 +83,7 @@ class MultiqcModule(BaseMultiqcModule):
         for f in self.find_log_files("toolname"):
             parsed = self._parse_log(f)
             for s_name, data in parsed.items():
-                s_name = self.clean_s_name(s_name, f) # If needed
+                s_name = self.clean_s_name(s_name, f)  # If needed
                 if s_name in self.toolname_data:
                     log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
                 self.add_data_source(f, s_name=s_name)
@@ -143,10 +147,9 @@ multiqc/modules/toolname/
 ├── toolname.py          # Orchestrator
 ├── subtool1.py          # First subtool parser
 ├── subtool2.py          # Second subtool parser
-└── tests/
+└── tests/               # optional, see "Testing" in AGENTS.md
     ├── __init__.py
-    ├── test_subtool1.py
-    └── test_subtool2.py
+    └── test_subtool1.py
 ```
 
 ### **init**.py
@@ -197,6 +200,10 @@ class MultiqcModule(BaseMultiqcModule):
             href="https://example.com/toolname",
             info="Toolkit for [description].",
             doi="10.xxxx/journal.xxxxx",
+            # license/license_url: checked by CI (like doi). Use the tool's
+            # license, or None (with a comment) if unknown or proprietary.
+            license="MIT License",
+            license_url="https://opensource.org/license/mit",
         )
 
         n = dict()
@@ -305,67 +312,21 @@ def add_section(module: BaseMultiqcModule, data: Dict[str, Dict]):
 
 ## Test File Template
 
-### tests/test_subtool.py
+Optional: most modules need none, as the test-data example files are the
+test. When a test is warranted, read the input from test-data rather than
+embedding sample output, and assert values a module run can't check.
+
+### tests/test_toolname.py
 
 ```python
-"""Tests for the toolname subtool module"""
-
-import pytest
-
 from multiqc.modules.toolname.subtool import parse_report
+from multiqc.utils import testing
 
 
-# Sample output with all columns
-SAMPLE_FULL = """header1\theader2\theader3
-value1\tvalue2\tvalue3
-"""
-
-# Sample with minimal columns
-SAMPLE_MINIMAL = """header1\theader2\theader3
-value1\tvalue2\tvalue3
-"""
-
-# Empty file
-SAMPLE_EMPTY = """header1\theader2\theader3
-"""
-
-# Invalid format
-SAMPLE_INVALID = """wrong\theaders
-data\there
-"""
-
-
-class TestParseReport:
-    """Tests for parse_report function"""
-
-    def test_parse_full_output(self):
-        """Test parsing output with all columns"""
-        result = parse_report(SAMPLE_FULL)
-        assert len(result) == 1
-        # Add specific assertions
-
-    def test_parse_minimal_output(self):
-        """Test parsing minimal output"""
-        result = parse_report(SAMPLE_MINIMAL)
-        assert len(result) == 1
-
-    def test_parse_empty_file(self):
-        """Test parsing empty file returns empty dict"""
-        result = parse_report(SAMPLE_EMPTY)
-        assert result == {}
-
-    def test_parse_invalid_format(self):
-        """Test parsing invalid format returns empty dict"""
-        result = parse_report(SAMPLE_INVALID)
-        assert result == {}
-
-    def test_fallback_sample_name(self):
-        """Test fallback sample name for stdin input"""
-        stdin_data = """header1\theader2\theader3
--\tvalue2\tvalue3
-"""
-        result = parse_report(stdin_data, fallback_sample_name="my_sample")
-        assert "my_sample" in result
+def test_parse_report_values():
+    path = testing.data_dir() / "modules/toolname/v1.2.0/sample1.subtool.txt"
+    result = parse_report(path.read_text())
+    assert result["sample1"]["total_reads"] == 123456
 ```
 
 ---

@@ -1,4 +1,3 @@
-import difflib
 import json
 from datetime import datetime, timedelta
 
@@ -333,7 +332,7 @@ def test_grouped_samples_survive_df_roundtrip():
     """
     original = _make_grouped_violin_data()
 
-    section = list(original.dt.section_by_id.values())[0]
+    section = next(iter(original.dt.section_by_id.values()))
     assert SampleGroup("SampleA") in section.rows_by_sgroup
     assert len(section.rows_by_sgroup[SampleGroup("SampleA")]) == 3
     assert section.rows_by_sgroup[SampleGroup("SampleA")][0].sample == SampleName("SampleA")
@@ -347,7 +346,7 @@ def test_grouped_samples_survive_df_roundtrip():
     assert row_samples == ["SampleA", "SampleA R1", "SampleA R2"]
 
     reconstructed = ViolinPlotInputData.from_df(df, original.pconfig, original.anchor)
-    section_r = list(reconstructed.dt.section_by_id.values())[0]
+    section_r = next(iter(reconstructed.dt.section_by_id.values()))
 
     assert SampleGroup("SampleA") in section_r.rows_by_sgroup
     group_a = section_r.rows_by_sgroup[SampleGroup("SampleA")]
@@ -412,7 +411,7 @@ def test_grouped_samples_survive_merge():
 
     merged = ViolinPlotInputData.merge(data1, data2)
 
-    section = list(merged.dt.section_by_id.values())[0]
+    section = next(iter(merged.dt.section_by_id.values()))
 
     assert SampleGroup("SampleA") in section.rows_by_sgroup
     group_a = section.rows_by_sgroup[SampleGroup("SampleA")]
@@ -447,9 +446,143 @@ def test_grouped_samples_parquet_roundtrip(tmp_path):
     loaded = create_plot_input_data_only(plot_input_json)
     assert isinstance(loaded, ViolinPlotInputData)
 
-    section = list(loaded.dt.section_by_id.values())[0]
+    section = next(iter(loaded.dt.section_by_id.values()))
     assert SampleGroup("SampleA") in section.rows_by_sgroup
     group_a = section.rows_by_sgroup[SampleGroup("SampleA")]
     assert len(group_a) == 3
     agg = next(r for r in group_a if str(r.sample) == "SampleA")
     assert agg.data[ColumnKey("reads")].raw == 20000
+
+
+def test_rerun_in_same_dir_no_duplicate_modules(tmp_path, monkeypatch):
+    """Running twice in one directory picks up the first run's parquet.
+
+    Fresh custom content must replace, not duplicate, those modules.
+    """
+    for i in range(1, 6):
+        (tmp_path / f"plot{i}_mqc.png").touch()
+    # Run twice from the same directory, as in the original issue
+    monkeypatch.chdir(tmp_path)
+
+    multiqc.run(tmp_path, cfg=ClConfig(output_dir=tmp_path, filename="run1", force=True))
+    multiqc.run(tmp_path, cfg=ClConfig(output_dir=tmp_path, filename="run2", force=True))
+
+    html = (tmp_path / "run2.html").read_text()
+    for i in range(1, 6):
+        assert html.count(f'id="mqc-module-section-plot{i}"') == 1
+
+
+def test_wide_tables_merge_keeps_samples_missing_from_earlier_tables():
+    from multiqc.core.plot_data_store import wide_table_to_parquet
+
+    def wide_df(samples, metric):
+        return pl.DataFrame(
+            {
+                "anchor": [""] * len(samples),
+                "type": ["table_row"] * len(samples),
+                "creation_date": [datetime(2024, 1, 1)] * len(samples),
+                "plot_type": [None] * len(samples),
+                "plot_input_data": [None] * len(samples),
+                "sample": samples,
+                metric: [1.0] * len(samples),
+            },
+            schema_overrides={"plot_type": pl.Utf8, "plot_input_data": pl.Utf8},
+        )
+
+    wide_table_to_parquet(wide_df(["s1", "s2"], "t1 / x"), {ColumnKey("t1 / x")})
+    wide_table_to_parquet(wide_df(["s2", "s3"], "t2 / y"), {ColumnKey("t2 / y")})
+    flush_to_parquet()
+
+    rows = pl.read_parquet(tmp_dir.parquet_file()).filter(pl.col("type") == "table_row").sort("sample")
+    assert rows.get_column("sample").to_list() == ["s1", "s2", "s3"]
+    assert rows.get_column("creation_date").null_count() == 0
+    assert rows.get_column("t1 / x").to_list() == [1.0, 1.0, None]
+    assert rows.get_column("t2 / y").to_list() == [None, 1.0, 1.0]
+
+
+def test_wide_df_infers_schema_from_all_rows():
+    section: dict = {f"s{i:03}": {"a": 1.0} for i in range(150)}
+    section["s999"] = {"a": 1.0, "late": 3.0}
+    inputs = ViolinPlotInputData.create_from_sections(
+        data={SectionKey("A"): section},
+        headers={SectionKey("A"): {ColumnKey("a"): {}, ColumnKey("late"): {}}},
+        pconfig={"id": "tbl", "title": "T"},
+    )
+    df, _ = inputs.to_wide_df()
+    assert df.filter(pl.col("sample") == "s999").get_column("tbl / late").to_list() == [3.0]
+
+
+def test_wide_df_keeps_shared_column_keys_in_their_own_section():
+    inputs = ViolinPlotInputData.create_from_sections(
+        data={SectionKey("A"): {"s1": {"x": 5.0}, "s2": {"x": 6.0}}, SectionKey("B"): {"s1": {"x": 7.0}}},
+        headers={
+            SectionKey("A"): {ColumnKey("x"): {"namespace": "ns_a"}},
+            SectionKey("B"): {ColumnKey("x"): {"namespace": "ns_b"}},
+        },
+        pconfig={"id": "tbl", "title": "T"},
+    )
+    df, _ = inputs.to_wide_df()
+    df = df.sort("sample")
+    assert df.get_column("tbl / ns_a / x").to_list() == [5.0, 6.0]
+    assert df.get_column("tbl / ns_b / x").to_list() == [7.0, None]
+
+
+def test_rerun_parquet_follows_module_order(tmp_path):
+    """Modules loaded from multiqc.parquet should be placed by top_modules / module order like freshly run ones."""
+    from multiqc import report
+
+    samtools_dir = tmp_path / "samtools"
+    samtools_dir.mkdir()
+    (samtools_dir / "s1.flagstat").write_text(
+        "1000 + 0 in total (QC-passed reads + QC-failed reads)\n"
+        "0 + 0 secondary\n"
+        "0 + 0 supplementary\n"
+        "0 + 0 duplicates\n"
+        "950 + 0 mapped (95.00% : N/A)\n"
+        "1000 + 0 paired in sequencing\n"
+        "500 + 0 read1\n"
+        "500 + 0 read2\n"
+        "900 + 0 properly paired (90.00% : N/A)\n"
+        "940 + 0 with itself and mate mapped\n"
+        "10 + 0 singletons (1.00% : N/A)\n"
+        "0 + 0 with mate mapped to a different chr\n"
+        "0 + 0 with mate mapped to a different chr (mapQ>=5)\n"
+    )
+    featurecounts_dir = tmp_path / "featurecounts"
+    featurecounts_dir.mkdir()
+    (featurecounts_dir / "s1.featureCounts.summary").write_text(
+        "Status\ts1.bam\nAssigned\t800\nUnassigned_Unmapped\t50\nUnassigned_NoFeatures\t150\n"
+    )
+
+    run_a_dir = tmp_path / "run_a"
+    multiqc.run(samtools_dir, cfg=ClConfig(output_dir=run_a_dir, strict=True))
+    parquet = run_a_dir / "multiqc_data" / "multiqc.parquet"
+
+    # Default module order: featurecounts comes before samtools
+    multiqc.reset()
+    multiqc.parse_logs(featurecounts_dir, parquet, strict=True)
+    assert [m.id for m in report.modules] == ["featurecounts", "samtools"]
+
+    # top_modules moves samtools to the top
+    multiqc.reset()
+    config_file = tmp_path / "top_samtools.yaml"
+    config_file.write_text("top_modules:\n  - samtools\n")
+    multiqc.parse_logs(featurecounts_dir, parquet, config_files=[config_file], strict=True)
+    assert [m.id for m in report.modules] == ["samtools", "featurecounts"]
+
+    # Repeated modules are placed by anchor, not just by module id
+    multiqc.reset()
+    config_file = tmp_path / "repeated.yaml"
+    config_file.write_text(
+        "module_order:\n"
+        "  - samtools:\n      anchor: samtools_a\n"
+        "  - featurecounts\n"
+        "  - samtools:\n      anchor: samtools_b\n"
+    )
+    run_b_dir = tmp_path / "run_b"
+    multiqc.run(
+        samtools_dir, featurecounts_dir, cfg=ClConfig(output_dir=run_b_dir, config_files=[config_file], strict=True)
+    )
+    multiqc.reset()
+    multiqc.parse_logs(run_b_dir / "multiqc_data" / "multiqc.parquet", config_files=[config_file], strict=True)
+    assert [m.anchor for m in report.modules] == ["samtools_a", "featurecounts", "samtools_b"]

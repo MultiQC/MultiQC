@@ -189,6 +189,10 @@
   font-size: $font-size-base * 1.2;
 }
 
+.mqc-section-helptext .card-body :last-child {
+  margin-bottom: 0;
+}
+
 // Markdown paragraphs in the description
 .mqc-section-description > p {
   margin-bottom: $spacer * 0.5;
@@ -644,6 +648,11 @@ td.column-hidden {
     max-width: 100%;
     height: auto;
   }
+}
+// Conditional-formatting badges: white text is hard to read on their colours in dark mode.
+// Translucent badges override this with an inline color:inherit.
+[data-bs-theme="dark"] .cond-badge {
+  color: #000;
 }
 // Fake dark-mode theme for static image plots in dark mode
 [data-bs-theme="dark"] .mqc_mplplot img {

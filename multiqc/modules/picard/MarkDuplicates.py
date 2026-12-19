@@ -3,7 +3,6 @@
 import logging
 import math
 from collections import defaultdict
-from typing import Dict, List
 
 from multiqc import config
 from multiqc.modules.picard import util
@@ -23,10 +22,20 @@ def parse_reports(
     the parameter.
     """
 
-    data_by_sample: Dict = dict()
+    data_by_sample: dict = {}
 
     # Get custom config value
     merge_multiple_libraries: bool = getattr(config, "picard_config", {}).get("markdups_merge_multiple_libraries", True)
+
+    def merge_library_metrics(parsed_lists):
+        parsed_data = {}
+        for key, values in parsed_lists.items():
+            # Some numerical columns use an empty string for a missing value.
+            if all(isinstance(value, float) or value == "" for value in values):
+                parsed_data[key] = sum(0.0 if value == "" else value for value in values)
+            else:
+                parsed_data[key] = "/".join(str(value) for value in values)
+        return parsed_data
 
     # Function to save results at end of table
     def save_table_results(s_name, keys, parsed_data, recompute_merged_metrics):
@@ -60,18 +69,10 @@ def parse_reports(
         data_by_sample[s_name] = parsed_data
         module.add_data_source(f, s_name, section="DuplicationMetrics")
 
-        # End of metrics table - reset for next sample
-        if len(vals) < 6:
-            return True
-
-        # On to the next library if not merging
-        else:
-            return False
-
     # Go through logs and find Metrics
     for f in module.find_log_files(sp_key, filehandles=True):
         s_name = f["s_name"]
-        parsed_lists: Dict[str, List] = defaultdict(list)
+        parsed_lists: dict[str, list] = defaultdict(list)
         keys = None
         in_stats_block = False
         recompute_merged_metrics = False
@@ -99,18 +100,28 @@ def parse_reports(
             # Currently parsing the METRICS table
             elif in_stats_block:
                 vals = line.rstrip("\n").split("\t")
-
-                # End of the METRICS table, or multiple libraries, and we're not merging them
-                if len(vals) < 6 or (not merge_multiple_libraries and len(parsed_lists) > 0):
-                    parsed_data = {k: parsed_list[0] for k, parsed_list in parsed_lists.items()}
-                    if save_table_results(s_name, keys, parsed_data, recompute_merged_metrics):
-                        # Reset for next file if returned True
-                        s_name = None
-                        parsed_lists = defaultdict(list)
-                        keys = None
-                        in_stats_block = False
-                        recompute_merged_metrics = False
+                if vals == keys:
                     continue
+
+                # End of the METRICS table
+                if len(vals) < 6:
+                    parsed_data = (
+                        merge_library_metrics(parsed_lists)
+                        if recompute_merged_metrics
+                        else {k: values[0] for k, values in parsed_lists.items()}
+                    )
+                    save_table_results(s_name, keys, parsed_data, recompute_merged_metrics)
+                    # Reset even if the table was skipped, so it can't leak into a concatenated next report
+                    s_name = None
+                    parsed_lists = defaultdict(list)
+                    keys = None
+                    in_stats_block = False
+                    recompute_merged_metrics = False
+                    continue
+
+                if not merge_multiple_libraries and parsed_lists:
+                    save_table_results(s_name, keys, {k: values[0] for k, values in parsed_lists.items()}, False)
+                    parsed_lists.clear()
 
                 # Parse the column values
                 if keys is not None:
@@ -127,17 +138,9 @@ def parse_reports(
                             pass
                         parsed_lists[k].append(v)
 
-        parsed_data = {}
-        for k in parsed_lists:
-            # Sometimes a numerical column will an empty string, so converting "" to 0.0
-            if all(isinstance(x, float) or x == "" for x in parsed_lists[k]):
-                parsed_data[k] = sum(0.0 if x == "" else x for x in parsed_lists[k])
-            else:
-                parsed_data[k] = "/".join(str(x) for x in parsed_lists[k])
-
         # Files with no extra lines after last library
         if in_stats_block:
-            save_table_results(s_name, keys, parsed_data, recompute_merged_metrics)
+            save_table_results(s_name, keys, merge_library_metrics(parsed_lists), recompute_merged_metrics)
 
     # Filter to strip out ignored sample names
     data_by_sample = module.ignore_samples(data_by_sample)
@@ -180,7 +183,7 @@ def parse_reports(
         metr["READS_IN_DUPLICATE_UNPAIRED"] = metr["UNPAIRED_READ_DUPLICATES"]
         metr["READS_UNMAPPED"] = metr["UNMAPPED_READS"]
 
-    keys = dict()
+    keys = {}
     keys_r = [
         "READS_IN_UNIQUE_PAIRS",
         "READS_IN_UNIQUE_UNPAIRED",
@@ -210,16 +213,16 @@ def parse_reports(
         The table in the Picard metrics file contains some columns referring
         read pairs and some referring to single reads.
 
-        To make the numbers in this plot sum correctly, values referring to pairs are 
+        To make the numbers in this plot sum correctly, values referring to pairs are
         doubled
         according to the scheme below:
 
         * `READS_IN_DUPLICATE_PAIRS = 2 * READ_PAIR_DUPLICATES`
         * `READS_IN_UNIQUE_PAIRS = 2 * (READ_PAIRS_EXAMINED - READ_PAIR_DUPLICATES)`
-        * `READS_IN_UNIQUE_UNPAIRED = UNPAIRED_READS_EXAMINED - 
+        * `READS_IN_UNIQUE_UNPAIRED = UNPAIRED_READS_EXAMINED -
         UNPAIRED_READ_DUPLICATES`
         * `READS_IN_DUPLICATE_PAIRS_OPTICAL = 2 * READ_PAIR_OPTICAL_DUPLICATES`
-        * `READS_IN_DUPLICATE_PAIRS_NONOPTICAL = READS_IN_DUPLICATE_PAIRS - 
+        * `READS_IN_DUPLICATE_PAIRS_NONOPTICAL = READS_IN_DUPLICATE_PAIRS -
         READS_IN_DUPLICATE_PAIRS_OPTICAL`
         * `READS_IN_DUPLICATE_UNPAIRED = UNPAIRED_READ_DUPLICATES`
         * `READS_UNMAPPED = UNMAPPED_READS`
@@ -283,12 +286,12 @@ def estimate_library_size(d):
 
     readPairDuplicates = readPairs - uniqueReadPairs
 
-    if readPairs > 0 and readPairDuplicates > 0:
+    if readPairs > 0 and uniqueReadPairs > 0 and readPairDuplicates > 0:
         m = 1.0
         M = 100.0
 
         if uniqueReadPairs >= readPairs or f(m * uniqueReadPairs, uniqueReadPairs, readPairs) < 0:
-            logging.warning("Picard recalculation of ESTIMATED_LIBRARY_SIZE skipped - metrics look wrong")
+            log.warning("Picard recalculation of ESTIMATED_LIBRARY_SIZE skipped - metrics look wrong")
             return None
 
         # find value of M, large enough to act as other side for bisection method

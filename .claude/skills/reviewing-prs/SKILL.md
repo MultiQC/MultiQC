@@ -40,6 +40,11 @@ contains "MUST post" / "post the comment", you're in CI mode.
 5. **Write up** using the Output template.
 6. **Deliver** based on mode: CI → post via `gh pr comment` (see Posting
    below for the correct invocation). Interactive → print to chat and wait.
+7. **Preview report** (interactive mode only, PRs touching
+   `multiqc/modules/`): run `gh pr comment <n> --body /report`
+   and tell the user a comment with the report will follow on the PR (or a
+   😕 reaction if the existing report already covers the latest commit). CI
+   doesn't need this, as the `/review` comment already triggers it.
 
 ## Severity scheme
 
@@ -59,8 +64,12 @@ Always cite the file and line: `multiqc/modules/foo/foo.py:123`.
 The rules to check the diff against live in the existing skill files — do not
 duplicate them here. Load whichever apply to the change type:
 
-- **All MultiQC code** → [../../../CLAUDE.md](../../../CLAUDE.md) (style, em-dash
-  ban, crash-loudly, helper-vs-inline, mandatory module rules).
+- **All MultiQC code** → [../../../AGENTS.md](../../../AGENTS.md) (style, em-dash
+  ban, crash-loudly, helper-vs-inline, mandatory module rules, testing).
+- **New or changed tests** → "Testing" in AGENTS.md. 🔧 tests that duplicate
+  what test-data already checks (module runs that only check sections exist,
+  ignore-samples repeats, copied or synthetic fixtures, malformed-input
+  matrices); ask for a test-data file instead.
 - **New module / module change** → [../implementing-new-modules/SKILL.md](../implementing-new-modules/SKILL.md)
   "Common Pitfalls" section is the primary review checklist. Also load
   [../implementing-new-modules/implementation-checklist.md](../implementing-new-modules/implementation-checklist.md)
@@ -84,7 +93,11 @@ For a module PR:
 
 For a bug fix:
 
-- 🔧 A regression test exists (or rationale for why it can't).
+- 💡 A regression test, only when the fix is non-trivial and likely to
+  break again unnoticed (calculations, parsing, core behaviour). For a module
+  bug, prefer a test-data file with the edge case; a pytest only if a module
+  run can't detect the bug (e.g. wrong values rather than a crash). Small
+  fixes (ordering, display, cosmetic, one-liners) need no test.
 - 💡 Commit message says **why**, not just **what**.
 
 For any PR:
@@ -100,6 +113,10 @@ Skip these to keep the review signal-to-noise high:
 - Pre-existing issues outside the diff (unless the diff makes them worse).
 - Speculative "what if a future tool added X" — react to what's there.
 - The author's choice of variable names, unless genuinely confusing.
+- Missing tests for small or low-risk fixes. Tests are slow and test-data
+  runs already cover most module code.
+- Codecov patch coverage on its own.
+- Synthetic fixtures; if a test is warranted, ask for a test-data file.
 
 ## Output template
 

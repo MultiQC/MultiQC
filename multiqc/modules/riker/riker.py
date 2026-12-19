@@ -2,9 +2,9 @@ import logging
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 
-from . import alignment, basic, gcbias, hybcap, isize, wgs
+from . import alignment, basic, error, gcbias, hybcap, isize, wgs
 
-_TOOL_MODULES = (alignment, basic, gcbias, hybcap, isize, wgs)
+_TOOL_MODULES = (alignment, basic, error, gcbias, hybcap, isize, wgs)
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +20,7 @@ class MultiqcModule(BaseMultiqcModule):
     - `alignment` (equivalent to Picard's `CollectAlignmentSummaryMetrics`)
     - `basic` (equivalent to `CollectBaseDistributionByCycle`, `MeanQualityByCycle`,
       and `QualityScoreDistribution`)
+    - `error` (similar to Picard's `CollectSamErrorMetrics`)
     - `gcbias` (equivalent to `CollectGcBiasMetrics`)
     - `hybcap` (equivalent to `CollectHsMetrics`)
     - `isize` (equivalent to `CollectInsertSizeMetrics`)
@@ -28,7 +29,10 @@ class MultiqcModule(BaseMultiqcModule):
     Riker emits plain TSV files with `sample` as the first column and snake_case
     column names; this module parses those files directly. Per-target and per-base
     coverage outputs from `hybcap` (only emitted with `--per-target-coverage`)
-    are not parsed in this version. The `error` subtool is also not yet supported.
+    are not parsed in this version.
+
+    Note that `riker error` is intended for investigating sequencing error
+    profiles and is not intended for routine production QC.
 
     #### Coverage thresholds
 
@@ -51,6 +55,8 @@ class MultiqcModule(BaseMultiqcModule):
             href="https://github.com/fulcrumgenomics/riker",
             info="Fast Rust toolkit that ports key sequencing QC tools from Picard.",
             # No DOI to cite // doi=
+            license="MIT License",
+            license_url="https://github.com/fulcrumgenomics/riker/blob/main/LICENSE",
         )
 
         self.samples_parsed_by_tool: dict = {}

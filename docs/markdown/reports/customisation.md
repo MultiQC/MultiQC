@@ -580,7 +580,7 @@ These overwrite the defaults that are hardcoded in the module code. `path_filter
 | [seq]   | matches any character in seq     |
 | [!seq]  | matches any character not in seq |
 
-Note that exclusion superseeds inclusion for the path filters.
+Note that exclusion supersedes inclusion for the path filters.
 
 The other available configuration options are:
 
@@ -588,6 +588,8 @@ The other available configuration options are:
 - `anchor`: Section report ID
 - `href`: Tool homepage URL (or list of URLs)
 - `doi`: DOI (or list of DOIs)
+- `license`: Software license name (shown in the Software Versions section)
+- `license_url`: URL to the software license text
 - `info`: Intro text, rendered as markdown
 - `comment`: Comment text, rendered as markdown
 - `extra`: Additional HTML after intro
@@ -876,6 +878,13 @@ The columns are organised by either _namespace_ or table ID, then column ID.
 In the above example, `Samtools` is the namespace in the General Statistics table -
 the text that is at the start of the tooltip. For custom tables, the ID may be easier to use.
 
+Or you can pass the column ID directly:
+
+```yaml
+table_columns_placement:
+  reads_mapped: 900
+```
+
 ### Column titles
 
 Sometimes it may be helpful to adjust the default table column header to display a different title.
@@ -982,6 +991,8 @@ table_cond_formatting_colours:
 These can be overridden or added to with any string / CSS hex colour combinations you like. You can generate hex colour codes with lots of tools, for example [htmlcolorcodes.com](http://htmlcolorcodes.com/)
 
 Note that the different sets of rules are formatted in order. So if a value matches both `pass` and `fail` then it will be formatted as a `fail`
+
+Rules come from three places: the MultiQC defaults, the module that made the table (`cond_formatting_rules` in its column headers), and your config. When rules from more than one of these match a cell, your config wins over the module, and the module wins over the defaults. Colours follow the same order: a colour key defined in your config replaces a module or default colour with the same key.
 
 ## Number base (multiplier)
 

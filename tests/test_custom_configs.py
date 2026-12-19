@@ -10,6 +10,15 @@ import multiqc
 from multiqc.core.update_config import ClConfig
 
 
+def without_trailing_whitespace(text: str) -> str:
+    """Drop trailing whitespace from every line.
+
+    The Jinja templates emit lines of pure indentation, which linting strips out of
+    this file but not out of the rendered report, so compare without it.
+    """
+    return "\n".join(line.rstrip() for line in text.splitlines())
+
+
 @pytest.fixture
 def sample_data_file(tmp_path: Path) -> Path:
     """Create a simple custom content data file for generating reports."""
@@ -117,12 +126,12 @@ custom_logo_url: "https://customlogo.com"
         src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
         title=""
         class="custom_logo custom_logo_light"
-        
+
       />
-      
+
       </a>"""
 
-        assert expected_logo_html in report_html
+        assert without_trailing_whitespace(expected_logo_html) in without_trailing_whitespace(report_html)
 
     def test_custom_logo_svg_in_html(self, data_dir, sample_data_file: Path, tmp_path: Path) -> None:
         """Verify custom SVG logo appears with correct MIME type."""
@@ -149,9 +158,45 @@ custom_logo_url: "https://customlogo.com"
         src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMzAiIHZpZXdCb3g9IjAgMCAxMDAgMzAiPgogIDxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMzAiIGZpbGw9IiMyMTk2RjMiLz4KICA8dGV4dCB4PSI1MCIgeT0iMjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IndoaXRlIiBmb250LXNpemU9IjEyIj5Mb2dvPC90ZXh0Pgo8L3N2Zz4K"
         title=""
         class="custom_logo custom_logo_light"
-        
+
       />
-      
+
       </a>"""
 
-        assert expected_logo_html in report_html
+        assert without_trailing_whitespace(expected_logo_html) in without_trailing_whitespace(report_html)
+
+
+class TestShareMetadata:
+    """Tests for the link-preview and search metadata in the report head."""
+
+    def test_default_head_tags(self, sample_data_file: Path, tmp_path: Path) -> None:
+        multiqc.run(sample_data_file, cfg=ClConfig(force=True, output_dir=str(tmp_path), title='Run "7" & <x>'))
+        html = (tmp_path / "Run-7--x_multiqc_report.html").read_text()
+
+        assert (
+            f'<meta property="og:image" content="https://multiqc.info/og/report.png?v={multiqc.config.version}">'
+            in html
+        )
+        assert '<meta property="og:title" content="Run &#34;7&#34; &amp; &lt;x&gt;: MultiQC Report">' in html
+        assert '<meta name="robots" content="noindex, nofollow">' in html
+        # Custom content section names are the user's own text, so stay out of the description
+        assert "data_mqc" not in html.split('og:description" content="')[1].split('"')[0]
+
+    def test_opt_outs(self, sample_data_file: Path, tmp_path: Path) -> None:
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("og_image: null\nallow_search_indexing: true\n")
+        multiqc.run(sample_data_file, cfg=ClConfig(force=True, output_dir=str(tmp_path), config_files=[config_file]))
+        html = (tmp_path / "multiqc_report.html").read_text()
+
+        assert "og:image" not in html
+        assert "twitter:card" not in html
+        assert 'name="robots"' not in html
+
+    def test_report_comment_used_as_description(self, sample_data_file: Path, tmp_path: Path) -> None:
+        multiqc.run(
+            sample_data_file,
+            cfg=ClConfig(force=True, output_dir=str(tmp_path), report_comment="Run <b>42</b>: lane 3 rerun"),
+        )
+        html = (tmp_path / "multiqc_report.html").read_text()
+
+        assert '<meta property="og:description" content="Run 42: lane 3 rerun">' in html
