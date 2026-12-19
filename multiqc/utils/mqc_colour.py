@@ -594,6 +594,12 @@ def color_to_rgb_string(color: str | None) -> str:
             return "rgb(0,0,0)"  # Default to black if conversion fails
 
 
+@functools.lru_cache
+def is_translucent(colour: str) -> bool:
+    channels = re.findall(r"[\d.]+", color_to_rgb_string(colour))
+    return len(channels) > 3 and float(channels[3]) < 1
+
+
 def deterministic_hash(x: str) -> int:
     """
     Deterministic hash function for strings. This is useful for assigning a unique color

@@ -1,7 +1,7 @@
 import pytest
 
 from multiqc.plots.table_object import SECTION_COLORS
-from multiqc.utils.mqc_colour import color_to_rgb_string
+from multiqc.utils.mqc_colour import color_to_rgb_string, is_translucent
 
 
 @pytest.mark.parametrize(
@@ -29,3 +29,11 @@ def test_table_section_colors_convert_without_warning(color, caplog):
     black with an "Error converting color" warning."""
     assert color_to_rgb_string(color) == f"rgb({color})"
     assert "Error converting color" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "colour, expected",
+    [("#5cb85c", False), ("red", False), ("rgba(27,158,119,0.5)", True), ("rgba(27,158,119,1)", False)],
+)
+def test_is_translucent(colour, expected):
+    assert is_translucent(colour) == expected
