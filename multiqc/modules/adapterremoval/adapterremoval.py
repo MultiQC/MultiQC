@@ -26,6 +26,11 @@ V3_FILTERS = {
 
 class MultiqcModule(BaseMultiqcModule):
     """
+    AdapterRemoval searches for and removes remnant adapter sequences from High-Throughput Sequencing (HTS) data,
+    and optionally trims low quality bases from the 3' end of reads after adapter removal. It can analyse both
+    single end and paired end data, and can merge overlapping paired end reads into (longer) consensus sequences.
+    It can also recover a consensus adapter sequence for paired end data when this information is not available.
+
     The module parses the reports written by AdapterRemoval v2 and v3.
 
     #### AdapterRemoval v3
