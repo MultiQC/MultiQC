@@ -544,6 +544,7 @@ module_order:
   - vep
   - bakta
   - prokka
+  - mlst
   - dnaapler
   - checkm2
   - qc3C
