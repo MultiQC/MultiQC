@@ -30,7 +30,7 @@ def _make_analysis_file_list():
     # Add files if --file-list option is given
     if config.file_list:
         file_list_path = Path(config.analysis_dir[0])
-        with file_list_path.open() as in_handle:
+        with file_list_path.open(encoding="utf-8-sig") as in_handle:
             for line in in_handle:
                 p = line.strip()
                 if Path(p).exists():
