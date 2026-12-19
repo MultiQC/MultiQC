@@ -58,7 +58,7 @@ class MultiqcModule(BaseMultiqcModule):
             info="Reorients complete circular microbial genomes to begin at a conserved start gene.",
             doi="10.21105/joss.05968",
             license="MIT License",
-            license_url="https://opensource.org/license/mit",
+            license_url="https://github.com/gbouras13/dnaapler/blob/main/LICENSE",
         )
 
         parsed_data: dict[str, dict[str, int]] = {}
