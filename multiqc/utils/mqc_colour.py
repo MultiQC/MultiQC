@@ -594,6 +594,19 @@ def color_to_rgb_string(color: str | None) -> str:
             return "rgb(0,0,0)"  # Default to black if conversion fails
 
 
+@functools.lru_cache
+def contrasting_text_colour(background: str) -> str:
+    """Pick black or white text for a background colour, keeping white if it meets WCAG AA (4.5:1)"""
+    channels = [float(c) for c in re.findall(r"[\d.]+", color_to_rgb_string(background))]
+    # A translucent background takes on the page colour, so the theme's text colour reads best
+    if len(channels) > 3 and channels[3] < 1:
+        return "inherit"
+    rgb = [c / 255 for c in channels[:3]]
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    luminance = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return "#fff" if 1.05 / (luminance + 0.05) >= 4.5 else "#000"
+
+
 def deterministic_hash(x: str) -> int:
     """
     Deterministic hash function for strings. This is useful for assigning a unique color
