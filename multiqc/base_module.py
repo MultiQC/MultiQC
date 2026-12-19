@@ -241,7 +241,11 @@ class BaseMultiqcModule:
         if not info_html.startswith("<"):  # Assume markdown, convert to HTML
             info_html = markdown.markdown(info_html)
 
-        return f"{info_html}{self.extra}"
+        extra_html = textwrap.dedent(self.extra).strip()
+        if extra_html and not extra_html.startswith("<"):
+            extra_html = markdown.markdown(extra_html)
+
+        return f"{info_html}{extra_html}"
 
     def clean_child_attributes(self):
         """
