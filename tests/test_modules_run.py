@@ -259,6 +259,34 @@ def test_ngsderive_percentages(tmp_path, majority_pct, forward_pct, reverse_pct)
     assert values["reverse"] == 92.47
 
 
+def test_ngsderive_v4_junction_annotation(tmp_path):
+    """ngsderive v4 junction-annotation CamelCase headers must be parsed like v3."""
+    (tmp_path / "sample.junction_summary.txt").write_text(
+        "File\tTotalJunctions\tTotalSpliceEvents\tKnownJunctions\tPartialNovelJunctions\t"
+        "CompleteNovelJunctions\tKnownSplicedReads\tPartialNovelSplicedReads\tCompleteNovelSplicedReads\n"
+        "sample.bam\t120\t80\t100\t12\t8\t60\t15\t5\n"
+    )
+    config.strict = True
+    report.analysis_files = [tmp_path]
+    report.search_files(["ngsderive"])
+
+    config.avail_modules["ngsderive"].load()()
+
+    values = {}
+    for rows_by_sample in report.general_stats_data.values():
+        for rows in rows_by_sample.values():
+            for row in rows:
+                values.update({str(key): value for key, value in row.data.items()})
+    assert values["total_junctions"] == "120"
+    assert values["total_splice_events"] == "80"
+    assert values["known_junctions"] == "100"
+    assert values["partial_novel_junctions"] == "12"
+    assert values["novel_junctions"] == "8"
+    assert values["known_spliced_reads"] == "60"
+    assert values["partial_novel_spliced_reads"] == "15"
+    assert values["novel_spliced_reads"] == "5"
+
+
 @pytest.mark.parametrize("module_id,entry_point", modules)
 def test_ignore_samples(module_id, entry_point, data_dir):
     """
