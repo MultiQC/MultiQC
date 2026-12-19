@@ -39,7 +39,7 @@ def check_config_file(config_file: str) -> None:
 
     # Try to parse the file
     try:
-        with open(config_file) as f:
+        with open(config_file, encoding="utf-8-sig") as f:
             yaml_conf = yaml.safe_load(f)
             if yaml_conf is None:
                 yaml_conf = {}  # Empty file

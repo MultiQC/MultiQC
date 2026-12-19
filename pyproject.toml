@@ -73,10 +73,11 @@ classifiers = [
 [project.optional-dependencies]
 dev = [
     "prek",
-    "ruff>=0.17.5",
+    "ruff>=0.17.8",
     "pdoc3",
     "pytest",
     "pytest-cov",
+    "pytest-github-actions-annotate-failures", # failures as PR annotations in CI
     "pytest-xdist", # for parallel testing with `pytest -n`
     "syrupy",       # to compare html snpashots, alternative to pytest-snapshot that
     # does work better with parametrized tests
@@ -127,6 +128,7 @@ bowtie1 = "multiqc.modules.bowtie1:MultiqcModule"
 bowtie2 = "multiqc.modules.bowtie2:MultiqcModule"
 busco = "multiqc.modules.busco:MultiqcModule"
 bustools = "multiqc.modules.bustools:MultiqcModule"
+ccnv = "multiqc.modules.ccnv:MultiqcModule"
 ccs = "multiqc.modules.ccs:MultiqcModule"
 cellranger = "multiqc.modules.cellranger:MultiqcModule"
 cellranger_arc = "multiqc.modules.cellranger_arc:MultiqcModule"
@@ -146,9 +148,11 @@ dedup = "multiqc.modules.dedup:MultiqcModule"
 deeptools = "multiqc.modules.deeptools:MultiqcModule"
 diamond = "multiqc.modules.diamond:MultiqcModule"
 disambiguate = "multiqc.modules.disambiguate:MultiqcModule"
+dnaapler = "multiqc.modules.dnaapler:MultiqcModule"
 dragen = "multiqc.modules.dragen:MultiqcModule"
 dragen_fastqc = "multiqc.modules.dragen_fastqc:MultiqcModule"
 eigenstratdatabasetools = "multiqc.modules.eigenstratdatabasetools:MultiqcModule"
+fastdup = "multiqc.modules.fastdup:MultiqcModule"
 fastp = "multiqc.modules.fastp:MultiqcModule"
 fastq_screen = "multiqc.modules.fastq_screen:MultiqcModule"
 fastqe = "multiqc.modules.fastqe:MultiqcModule"
@@ -168,6 +172,7 @@ goleft_indexcov = "multiqc.modules.goleft_indexcov:MultiqcModule"
 gopeaks = "multiqc.modules.gopeaks:MultiqcModule"
 gtdbtk = "multiqc.modules.gtdbtk:MultiqcModule"
 haplocheck = "multiqc.modules.haplocheck:MultiqcModule"
+haplogrep3 = "multiqc.modules.haplogrep3:MultiqcModule"
 happy = "multiqc.modules.happy:MultiqcModule"
 hicexplorer = "multiqc.modules.hicexplorer:MultiqcModule"
 hicpro = "multiqc.modules.hicpro:MultiqcModule"
@@ -206,6 +211,7 @@ mgnifam = "multiqc.modules.mgnifam:MultiqcModule"
 minionqc = "multiqc.modules.minionqc:MultiqcModule"
 mirtop = "multiqc.modules.mirtop:MultiqcModule"
 mirtrace = "multiqc.modules.mirtrace:MultiqcModule"
+mlst = "multiqc.modules.mlst:MultiqcModule"
 mosaicatcher = "multiqc.modules.mosaicatcher:MultiqcModule"
 mosdepth = "multiqc.modules.mosdepth:MultiqcModule"
 motus = "multiqc.modules.motus:MultiqcModule"
@@ -219,6 +225,7 @@ ngsderive = "multiqc.modules.ngsderive:MultiqcModule"
 nonpareil = "multiqc.modules.nonpareil:MultiqcModule"
 odgi = "multiqc.modules.odgi:MultiqcModule"
 optitype = "multiqc.modules.optitype:MultiqcModule"
+orthofinder = "multiqc.modules.orthofinder:MultiqcModule"
 pairtools = "multiqc.modules.pairtools:MultiqcModule"
 pangolin = "multiqc.modules.pangolin:MultiqcModule"
 pbmarkdup = "multiqc.modules.pbmarkdup:MultiqcModule"
@@ -241,6 +248,7 @@ rna_seqc = "multiqc.modules.rna_seqc:MultiqcModule"
 ribotish = "multiqc.modules.ribotish:MultiqcModule"
 ribowaltz = "multiqc.modules.ribowaltz:MultiqcModule"
 riker = "multiqc.modules.riker:MultiqcModule"
+rmats = "multiqc.modules.rmats:MultiqcModule"
 rockhopper = "multiqc.modules.rockhopper:MultiqcModule"
 ribodetector = "multiqc.modules.ribodetector:MultiqcModule"
 rsem = "multiqc.modules.rsem:MultiqcModule"
@@ -315,8 +323,12 @@ disco = "multiqc.templates.disco"
 
 [tool.setuptools.packages.find]
 include = ["multiqc*"]
-# Untracked build leftovers in a dev checkout
-exclude = ["*.__pycache__", "*.node_modules", "*.node_modules.*"]
+exclude = [
+  # Untracked build leftovers in a dev checkout
+  "*.__pycache__", "*.node_modules", "*.node_modules.*",
+  # Module tests run from the source checkout, so users don't need them
+  "*.tests", "*.tests.*",
+]
 
 [tool.setuptools.package-data]
 "*" = ["*"]

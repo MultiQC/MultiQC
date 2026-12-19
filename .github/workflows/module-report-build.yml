@@ -53,14 +53,15 @@ jobs:
           path: test-data
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.modules.outputs.modules != ''
         with:
           python-version: "3.12"
+          activate-environment: true
 
       - name: Install MultiQC
         if: steps.modules.outputs.modules != ''
-        run: pip install .
+        run: uv pip install .
 
       # MultiQC exits 0 without writing a report when no data matches
       - name: Run MultiQC
@@ -91,7 +92,7 @@ jobs:
 
       - name: Upload report
         if: hashFiles('report/*.html') != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: report/multiqc_report_pr${{ env.PR }}.html
           archive: false
@@ -100,7 +101,7 @@ jobs:
       # Also on failure, so the comment can show why MultiQC failed
       - name: Upload console log
         if: always() && hashFiles(format('multiqc_console_pr{0}.log', env.PR)) != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: multiqc_console_pr${{ env.PR }}.log
           archive: false
@@ -108,7 +109,7 @@ jobs:
 
       - name: Upload screenshot
         if: steps.screenshot.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: report_pr${{ env.PR }}.png
           archive: false

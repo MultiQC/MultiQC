@@ -311,6 +311,16 @@ class MultiQCConfig(BaseModel):
                 "Path to a custom favicon image to show in the browser tab.",
                 examples=["/path/to/favicon.ico", "./assets/favicon.png"],
             )
+            og_image: str | None = cfg(
+                "Absolute URL of the image shown when a link to the report is shared in Slack, Teams, social "
+                "media and so on. `{version}` is replaced with the MultiQC version. Set to `null` to leave it out.",
+                examples=["https://example.com/qc-share-card.png"],
+            )
+            allow_search_indexing: bool | None = cfg(
+                "Let search engines index the report. Off by default, as hosted reports often expose sample "
+                "names and results.",
+                examples=[True],
+            )
             custom_css_files: list[str] | None = cfg(
                 "Paths to additional CSS files to inline into the report. Useful for branding overrides.",
                 examples=[["./assets/custom.css", "/path/to/branding.css"]],
@@ -762,12 +772,17 @@ class MultiQCConfig(BaseModel):
                 ),
                 examples=[{"fastqc": {"percent_duplicates": "% Dups", "percent_gc": "% GC"}}],
             )
-            table_columns_placement: dict[str, dict[str, float]] | None = cfg(
+            table_columns_placement: dict[str, float | dict[str, float]] | None = cfg(
                 (
-                    "Reorder table columns. Top-level keys are module IDs, inner keys are column IDs, "
-                    "values are float sort weights (lower is further left)."
+                    "Reorder table columns. Top-level keys are module IDs mapping column IDs to float sort weights, "
+                    "or column IDs mapping straight to a weight (lower is further left)."
                 ),
-                examples=[{"fastqc": {"percent_duplicates": 900, "percent_gc": 800, "total_sequences": 700}}],
+                examples=[
+                    {
+                        "fastqc": {"percent_duplicates": 900, "percent_gc": 800, "total_sequences": 700},
+                        "reads_mapped": 900,
+                    }
+                ],
             )
             table_columns_visible: dict[str, bool | dict[str, bool]] | None = cfg(
                 (

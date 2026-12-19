@@ -854,6 +854,8 @@ headers = {
 }
 ```
 
+Header rules take precedence over the default `table_cond_formatting_rules`, so a module can give a value like `OK` its own colour even though the default `pass` rule also matches it. Rules and colours from the user's config take precedence over header rules.
+
 ### Specifying sorting of columns
 
 By default, each table is sorted by sample name alphabetically. You can override the
@@ -974,6 +976,7 @@ pconfig = {
     "ycats_samples": True,  # Is the y-axis sample names? Set to "False" to prevent report toolbox from affecting.
     "colstops": [],  # Scale colour stops. See below.
     "reverse_colors": False,  # Reverse the order of the colour axis
+    "missing_color": None,  # Color for cells without a value, e.g. "#999999". Transparent by default.
     "tt_decimals": 2,  # Number of decimal places for tooltip
     "legend": True,  # Colour axis key enabled or not
     "display_values": True,  # Show values in each cell. Defaults True when less than 20 samples.
