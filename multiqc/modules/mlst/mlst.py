@@ -1,7 +1,7 @@
 import csv
 import logging
 from html import escape
-from typing import Any, Optional
+from typing import Any
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import table
@@ -86,7 +86,9 @@ class MultiqcModule(BaseMultiqcModule):
 
         reader = csv.DictReader(lines, delimiter=delimiter)
         for row in reader:
-            raw_filename = row.get("FILE", "").strip()
+            if None in row.values() or None in row:
+                raise ValueError(f"Malformed row in {f['root']}/{f['fn']}: {row}")
+            raw_filename = row["FILE"].strip()
             if not raw_filename or raw_filename == "-":
                 sample_name = f["s_name"]
             else:
@@ -94,16 +96,11 @@ class MultiqcModule(BaseMultiqcModule):
 
             self.add_data_source(f, s_name=sample_name)
 
-            scheme = row.get("SCHEME", "").strip()
-            st = row.get("ST", "").strip()
-            status = row.get("STATUS", "").strip()
-            raw_score = row.get("SCORE", "").strip()
-            alleles = row.get("ALLELES", "").strip()
-
-            try:
-                score: float | None = float(raw_score)
-            except (ValueError, TypeError):
-                score = None
+            scheme = row["SCHEME"].strip()
+            st = row["ST"].strip()
+            status = row["STATUS"].strip()
+            score = int(row["SCORE"])
+            alleles = row["ALLELES"].strip()
 
             # Convert "-" or empty values to None so MultiQC renders them
             # as blank, uncolored cells rather than assigning a category color.
@@ -113,7 +110,7 @@ class MultiqcModule(BaseMultiqcModule):
             clean_alleles = alleles if (alleles and alleles != "-") else None
 
             if sample_name in self.mlst_data:
-                log.debug(f"Duplicate sample name found! Overwriting: {sample_name}")
+                log.warning(f"Duplicate sample name found! Overwriting: {sample_name}")
 
             self.mlst_data[sample_name] = {
                 "scheme": clean_scheme,
