@@ -181,6 +181,7 @@ class MultiqcModule(BaseMultiqcModule):
             "xmax": 100,
             "ymin": 0,
             "ymax": 100,
+            "showlegend": True,
         }
         self.add_section(
             name="Start-Gene Alignment Quality",
