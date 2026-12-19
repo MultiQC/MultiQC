@@ -104,7 +104,7 @@ def parse_reports(module):
             data_by_sample[s_name]["CPG_BASES_SEEN"] - data_by_sample[s_name]["CPG_BASES_CONVERTED"]
         )
         pdata_noncpg[s_name] = {}
-        pdata_noncpg[s_name]["converted"] = data_by_sample[s_name]["NON_CPG_BASES"]
+        pdata_noncpg[s_name]["converted"] = data_by_sample[s_name]["NON_CPG_CONVERTED_BASES"]
         pdata_noncpg[s_name]["not_converted"] = (
             data_by_sample[s_name]["NON_CPG_BASES"] - data_by_sample[s_name]["NON_CPG_CONVERTED_BASES"]
         )

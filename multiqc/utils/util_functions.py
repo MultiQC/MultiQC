@@ -279,7 +279,8 @@ def scipy_pdist(X: np.ndarray) -> np.ndarray:
         Array of shape ((m * (m-1)) // 2,) containing condensed distance matrix
     """
     # Contiguous rows make the summation order, and so tie-breaking, independent of the input memory layout
-    X = np.ascontiguousarray(X)
+    # Convert before subtracting and squaring to avoid integer overflow.
+    X = np.ascontiguousarray(X, dtype=np.float64)
     m, _n = X.shape
     # Initialize output array of correct size for condensed distance matrix
     out = np.zeros((m * (m - 1)) // 2)
