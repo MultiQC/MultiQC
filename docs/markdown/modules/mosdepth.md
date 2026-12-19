@@ -66,6 +66,30 @@ general_stats_coverage_hidden:
   - 200
 ```
 
+A hidden `IQR/Median` General Stats column measures coverage uniformity: the interquartile
+range of the coverage distribution divided by the median coverage. Lower values mean more
+uniform coverage.
+
+If mosdepth was run with `--by` and `--thresholds`, the `{prefix}.thresholds.bed.gz` file is
+used to add a pair of General Stats columns per threshold X: the % of regions with at least
+99% of their bases covered at X or more, and the number of regions that miss this. The
+`% bases ≥ X` columns are pooled over all target bases, so they look the same whether the
+poorly covered bases are spread thinly over many regions or concentrated in one region with
+no coverage at all; the failing-region count tells those two cases apart. Columns follow the
+same visibility as the `% bases ≥ X` columns: only thresholds that are in `general_stats_coverage`
+and not in `general_stats_coverage_hidden` are shown by default. The required % of bases can
+be changed in the config:
+
+```yaml
+mosdepth_config:
+  # Percentage of a region's bases that must reach the threshold for the region to pass
+  region_pass_pct: 95
+```
+
+Note that `*.thresholds.bed.gz` is matched on the filename only, since MultiQC can't read
+the contents of gzipped files during the file search. A file with this name that isn't
+mosdepth output is skipped with a warning.
+
 For the per-contig coverage plot, you can include and exclude contigs based on name or pattern.
 
 For example, you could add the following to your MultiQC config file:
@@ -127,4 +151,6 @@ mosdepth/region_dist:
   fn: '*.mosdepth.region.dist.txt'
 mosdepth/summary:
   fn: '*.mosdepth.summary.txt'
+mosdepth/thresholds_bed:
+  fn: '*.thresholds.bed.gz'
 ```

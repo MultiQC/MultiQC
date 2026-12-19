@@ -1048,6 +1048,38 @@
       "section": "Report Appearance",
       "title": "Custom Favicon"
     },
+    "og_image": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Absolute URL of the image shown when a link to the report is shared in Slack, Teams, social media and so on. `{version}` is replaced with the MultiQC version. Set to `null` to leave it out.",
+      "examples": ["https://example.com/qc-share-card.png"],
+      "group": "Branding",
+      "section": "Report Appearance",
+      "title": "Og Image"
+    },
+    "allow_search_indexing": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Let search engines index the report. Off by default, as hosted reports often expose sample names and results.",
+      "examples": [true],
+      "group": "Branding",
+      "section": "Report Appearance",
+      "title": "Allow Search Indexing"
+    },
     "custom_css_files": {
       "anyOf": [
         {
@@ -3550,7 +3582,7 @@
         }
       ],
       "default": null,
-      "description": "Base URL used for Seqera Platform links in the report.",
+      "description": "Seqera Platform URL for 'Chat with Seqera AI' links in the report. When not set, it is worked out from seqera_api_url.",
       "group": "Provider",
       "section": "AI Summary",
       "title": "Seqera Website"

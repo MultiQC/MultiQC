@@ -16,7 +16,7 @@ File path for the source of this content: multiqc/modules/ccs/ccs.py
 :::note
 PacBio tool that generates highly accurate single-molecule consensus reads (HiFi Reads).
 
-[https://github.com/PacificBiosciences/ccs](https://github.com/PacificBiosciences/ccs)
+[https://ccs.how/](https://ccs.how/)
 
 [BSD 3-Clause Clear License](https://github.com/PacificBiosciences/ccs/blob/master/LICENSE)
 :::
@@ -25,6 +25,13 @@ CCS takes multiple subreads of the same SMRTbell molecule and combines them
 using a statistical model to produce one highly accurate consensus sequence,
 also called HiFi read, with base quality values. This tool powers the Circular
 Consensus Sequencing workflow in SMRT Link.
+
+Supports the `ccs` report from CCS v4 (text) and from v5 onwards (JSON, `--report-json`),
+including v8. Reports from `ccs --hd-finder` count double-strand and single-strand reads
+instead of ZMWs, and these are plotted separately.
+
+CCS v8 reports also include HiFi (Q20+), <Q20 and Q30+ read metrics, which are shown in a
+table and a stacked bar plot when present.
 
 ### File search patterns
 

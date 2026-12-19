@@ -30,6 +30,7 @@ Supported subtools:
 - `alignment` (equivalent to Picard's `CollectAlignmentSummaryMetrics`)
 - `basic` (equivalent to `CollectBaseDistributionByCycle`, `MeanQualityByCycle`,
   and `QualityScoreDistribution`)
+- `error` (similar to Picard's `CollectSamErrorMetrics`)
 - `gcbias` (equivalent to `CollectGcBiasMetrics`)
 - `hybcap` (equivalent to `CollectHsMetrics`)
 - `isize` (equivalent to `CollectInsertSizeMetrics`)
@@ -38,7 +39,10 @@ Supported subtools:
 Riker emits plain TSV files with `sample` as the first column and snake_case
 column names; this module parses those files directly. Per-target and per-base
 coverage outputs from `hybcap` (only emitted with `--per-target-coverage`)
-are not parsed in this version. The `error` subtool is also not yet supported.
+are not parsed in this version.
+
+Note that `riker error` is intended for investigating sequencing error
+profiles and is not intended for routine production QC.
 
 #### Coverage thresholds
 
@@ -71,6 +75,18 @@ riker/basic_mean_quality:
 riker/basic_quality_dist:
   contents_re: ^sample\b.*\bfrac_bases\b
   fn: '*.quality-score-distribution.txt'
+  num_lines: 1
+riker/error_indel:
+  contents_re: ^sample\b.*\bfrac_indel_error\b
+  fn: '*.error-indel.txt'
+  num_lines: 1
+riker/error_mismatch:
+  contents_re: ^sample\b.*\bfrac_error\b
+  fn: '*.error-mismatch.txt'
+  num_lines: 1
+riker/error_overlap:
+  contents_re: ^sample\b.*\boverlapping_read_bases\b
+  fn: '*.error-overlap.txt'
   num_lines: 1
 riker/gcbias_detail:
   contents_re: ^sample\b.*\bnormalized_coverage\b

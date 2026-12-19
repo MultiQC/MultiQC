@@ -1,5 +1,182 @@
 # MultiQC Version History
 
+## [MultiQC v1.36](https://github.com/MultiQC/MultiQC/releases/tag/v1.36) - 2026-12-19
+
+A big one to finish off the year! 🎄 This release has 160 merged pull requests from 52 contributors, 39 of them contributing to MultiQC for the first time. Thank you all! 🙏
+
+There are 11 new modules, bringing MultiQC to 192 supported tools, plus a lot of fixes and polish. Some highlights:
+
+- ⚠️ **MultiQC now requires Python 3.10 or newer** ([#3650](https://github.com/MultiQC/MultiQC/pull/3650)). Python 3.9 users will stay on v1.35.
+  - Python 3.15 is now tested in CI. On 3.15, MultiQC uses the new [PEP 810](https://peps.python.org/pep-0810/) lazy imports, so `import multiqc` and `multiqc --help` are about 3x faster ([#3743](https://github.com/MultiQC/MultiQC/pull/3743)).
+- 🤖 **AI summaries overhaul** ([#3734](https://github.com/MultiQC/MultiQC/pull/3734))
+  - Models are handled by family, so new model releases should no longer break summaries. New defaults are `claude-opus-5-5` and `gpt-6.1-sol`.
+  - Requests are minimal, errors are recovered from where possible, and as much of the report as fits is sent as context.
+  - More flexible custom providers: Claude-style gateways, custom headers, custom response paths and custom client classes.
+- 📜 **License and DOI columns in Software Versions** ([#3639](https://github.com/MultiQC/MultiQC/pull/3639)). Every module now declares the license of its tool, checked against upstream sources, making reports more FAIR.
+- 🔗 **Share cards for reports** ([#3823](https://github.com/MultiQC/MultiQC/pull/3823)). Links to MultiQC reports now unfurl with a proper preview in Slack, Teams, LinkedIn and so on.
+- ⚡️ **Much faster heatmap clustering** ([#3714](https://github.com/MultiQC/MultiQC/pull/3714)). The FastQC status heatmap for 9,528 samples went from about 2 hours to under 2 seconds.
+
+### New modules
+
+- [ccnv](https://github.com/matthdsm/ccnv) ([#3782](https://github.com/MultiQC/MultiQC/pull/3782))
+  - Copy-number analysis for whole-genome sequencing.
+- [Cramino](https://github.com/wdecoster/cramino) ([#3615](https://github.com/MultiQC/MultiQC/pull/3615))
+  - Quick quality assessment of aligned or unaligned long-read sequencing data in BAM/CRAM format.
+- [dnaapler](https://github.com/gbouras13/dnaapler) ([#3742](https://github.com/MultiQC/MultiQC/pull/3742))
+  - Reorients complete circular microbial genomes to begin at a conserved start gene.
+- [FastDup](https://github.com/zzhofict/FastDup) ([#3707](https://github.com/MultiQC/MultiQC/pull/3707))
+  - Identifies duplicate reads in alignment files.
+- [fgumi](https://github.com/fulcrumgenomics/fgumi) ([#3676](https://github.com/MultiQC/MultiQC/pull/3676))
+  - Fast Rust toolkit for UMI extraction, grouping, consensus calling, correction and deduplication.
+- [Haplogrep 3](https://github.com/genepi/haplogrep3) ([#3769](https://github.com/MultiQC/MultiQC/pull/3769))
+  - Classifies mitochondrial DNA sequences into haplogroups.
+- [mgnifam](https://github.com/vagkaratzas/mgnifam) ([#3674](https://github.com/MultiQC/MultiQC/pull/3674), [#3685](https://github.com/MultiQC/MultiQC/pull/3685))
+  - Iterative HMM-based protein family generation over very large sequence databases.
+- [MLST](https://github.com/tseemann/mlst) ([#3729](https://github.com/MultiQC/MultiQC/pull/3729))
+  - Scans contig files against PubMLST typing schemes.
+- [OrthoFinder](https://github.com/OrthoFinder/OrthoFinder) ([#3634](https://github.com/MultiQC/MultiQC/pull/3634))
+  - Infers orthogroups, orthologues and rooted gene trees for comparative genomics.
+- [RiboDetector](https://github.com/hzi-bifo/RiboDetector) ([#3452](https://github.com/MultiQC/MultiQC/pull/3452))
+  - Accurate and rapid ribosomal RNA detection based on deep learning.
+- [rMATS](https://github.com/Xinglab/rmats-turbo) ([#3749](https://github.com/MultiQC/MultiQC/pull/3749))
+  - Detects differential alternative splicing events from RNA-seq data.
+
+### Module updates
+
+- AdapterRemoval: Support v3 JSON reports ([#3821](https://github.com/MultiQC/MultiQC/pull/3821))
+- BUSCO: Clarify the module description text ([#3619](https://github.com/MultiQC/MultiQC/pull/3619))
+- CCS: Support `--hd-finder` and v8 reports ([#3747](https://github.com/MultiQC/MultiQC/pull/3747))
+- Cell Ranger: Support multi 10.1 web summaries ([#3785](https://github.com/MultiQC/MultiQC/pull/3785))
+- CheckM2: Support `--allmodels` report headers ([#3696](https://github.com/MultiQC/MultiQC/pull/3696))
+- DeDup: Also read dedup-rs reports ([#3815](https://github.com/MultiQC/MultiQC/pull/3815))
+- fastp: Add reads before filtering and base count columns to General Stats ([#3702](https://github.com/MultiQC/MultiQC/pull/3702), [#3703](https://github.com/MultiQC/MultiQC/pull/3703))
+- FastQC: Add Percentages / Counts toggle to the quality scores and length distribution plots ([#3666](https://github.com/MultiQC/MultiQC/pull/3666))
+- FastQC: Read the version header of Falco 2.x ([#3822](https://github.com/MultiQC/MultiQC/pull/3822))
+- FastQC: Update the overrepresented sequences ranking ([#3665](https://github.com/MultiQC/MultiQC/pull/3665))
+- fgbio: Parse ClipBam metrics, shared with `fgumi clip` ([#3653](https://github.com/MultiQC/MultiQC/pull/3653))
+- IsoSeq: Support pbreports-format refine JSON ([#3698](https://github.com/MultiQC/MultiQC/pull/3698))
+- Methurator: Support v2.1.0 and the `gt-estimator` command ([#3479](https://github.com/MultiQC/MultiQC/pull/3479))
+- mosdepth: Add coefficient of interquartile range to General Stats ([#3632](https://github.com/MultiQC/MultiQC/pull/3632))
+- mosdepth: Add per-threshold region pass rate to General Stats from `thresholds.bed.gz` ([#3612](https://github.com/MultiQC/MultiQC/pull/3612))
+- Nextclade: Support the lineage column ([#3586](https://github.com/MultiQC/MultiQC/pull/3586))
+- Riker: Add support for `riker error` ([#3737](https://github.com/MultiQC/MultiQC/pull/3737))
+- Riker: Group alignment table by sample, with pair as the primary row ([#3645](https://github.com/MultiQC/MultiQC/pull/3645))
+- Samtools flagstat: Sum reads for grouped samples ([#3581](https://github.com/MultiQC/MultiQC/pull/3581))
+- Somalier, Peddy: Seed the jitter in sex-check plots, so reports are reproducible ([#3622](https://github.com/MultiQC/MultiQC/pull/3622))
+
+### Module fixes
+
+- AdapterRemoval, Nonpareil: Add missing anchors ([#3429](https://github.com/MultiQC/MultiQC/pull/3429))
+- bases2fastq: Use filesystem-safe data file names ([#3704](https://github.com/MultiQC/MultiQC/pull/3704))
+- Bcftools: Use mean PSC Hom/Het counts for multi-sample stats ([#3607](https://github.com/MultiQC/MultiQC/pull/3607))
+- Bcftools: Include nMissing in the Sites per sample plot ([#3760](https://github.com/MultiQC/MultiQC/pull/3760))
+- Bcftools: Keep known and novel sets separate with `--split-by-ID` ([#3775](https://github.com/MultiQC/MultiQC/pull/3775))
+- Bowtie 1: Avoid counting suppressed alignments twice in the bar plot ([#3733](https://github.com/MultiQC/MultiQC/pull/3733))
+- Bowtie2: Build plot IDs from the module anchor ([#3798](https://github.com/MultiQC/MultiQC/pull/3798))
+- Cutadapt: Sum all error bins in JSON trimmed-length histograms ([#3772](https://github.com/MultiQC/MultiQC/pull/3772))
+- deepTools: Keep the decimals in fragment and read length statistics ([#3778](https://github.com/MultiQC/MultiQC/pull/3778))
+- deepTools: Show the below-MAPQ percentage in the read filtering table ([#3780](https://github.com/MultiQC/MultiQC/pull/3780))
+- DRAGEN-FastQC: Fix "Per-Position Sequence Content" showing "No samples found" ([#3652](https://github.com/MultiQC/MultiQC/pull/3652))
+- fastp: Fix insert size percentages with unknown pairs ([#3610](https://github.com/MultiQC/MultiQC/pull/3610))
+- fastp: Fix overrepresented sequence counts and percentages ([#3764](https://github.com/MultiQC/MultiQC/pull/3764), [#3770](https://github.com/MultiQC/MultiQC/pull/3770))
+- FastQ Screen: Fix a docstring that refers to a config option that no longer exists ([#3636](https://github.com/MultiQC/MultiQC/pull/3636))
+- FastQC: Fix log warning for a missing data file ([#3631](https://github.com/MultiQC/MultiQC/pull/3631))
+- FastQC: Show sample name and axis titles on the single-sample sequence content plot ([#3697](https://github.com/MultiQC/MultiQC/pull/3697))
+- FastQC: Ignore Basic Statistics in the failed-modules percentage and status heatmap ([#3700](https://github.com/MultiQC/MultiQC/pull/3700))
+- FastQC: Restore sequence content from parquet ([4d9a7dc](https://github.com/MultiQC/MultiQC/commit/4d9a7dcf62adc8010fab555598b3ccf14beb1fef))
+- FastQC: Prefix the sequence length distribution plot ID with the module anchor ([#3826](https://github.com/MultiQC/MultiQC/pull/3826))
+- HISAT2: Keep the mate counts in `get_module_data` for paired-end samples ([#3781](https://github.com/MultiQC/MultiQC/pull/3781))
+- JCVI: Relax genestats header validation for variable table widths ([#3644](https://github.com/MultiQC/MultiQC/pull/3644))
+- Kraken: Fix ZeroDivisionError on species rows with zero distinct minimizers ([#3759](https://github.com/MultiQC/MultiQC/pull/3759))
+- mosdepth: Fix the Y bar label in the XY coverage plot ([#3660](https://github.com/MultiQC/MultiQC/pull/3660))
+- mosdepth: Skip truncated or malformed files with a warning ([#3691](https://github.com/MultiQC/MultiQC/pull/3691))
+- mosdepth: Exclude the depth-0 row before filtering contigs and collecting XY coverage ([#3761](https://github.com/MultiQC/MultiQC/pull/3761))
+- NGSBits: Fix `SampleGender` parsing for unknown gender ([#3587](https://github.com/MultiQC/MultiQC/pull/3587))
+- ngsderive: Read v4 percentages without scaling them again ([#3767](https://github.com/MultiQC/MultiQC/pull/3767))
+- phantompeakqualtools: Skip comment and blank lines ([#3701](https://github.com/MultiQC/MultiQC/pull/3701))
+- Picard MarkDuplicates: Combine all libraries when a histogram follows ([#3771](https://github.com/MultiQC/MultiQC/pull/3771))
+- Picard RrbsSummaryMetrics: Plot the non-CpG converted base count ([#3774](https://github.com/MultiQC/MultiQC/pull/3774))
+- QUAST: Fix crash when the mismatch, indel or predicted genes rate is `-` ([#3837](https://github.com/MultiQC/MultiQC/pull/3837), [#3840](https://github.com/MultiQC/MultiQC/pull/3840))
+- Riker: Tolerate empty metric fields in TSV parsers ([#3641](https://github.com/MultiQC/MultiQC/pull/3641))
+- Samtools markdup: Correct the search pattern ([#3647](https://github.com/MultiQC/MultiQC/pull/3647))
+- Samtools markdup: Fix the text parser when the command line has a colon ([#3787](https://github.com/MultiQC/MultiQC/pull/3787))
+- Somalier: Find pairs files written by somalier 0.3.2 and later ([#3718](https://github.com/MultiQC/MultiQC/pull/3718))
+- SortMeRNA: Use the first reads file as sample name for paired-end logs ([#3694](https://github.com/MultiQC/MultiQC/pull/3694))
+- Space Ranger: Fix parsing when `Pipeline Version` has no `spaceranger-` prefix ([#3671](https://github.com/MultiQC/MultiQC/pull/3671))
+- STAR: Use the exact unmapped read counts when the log has them ([#3776](https://github.com/MultiQC/MultiQC/pull/3776))
+- VarScan2: Fix KeyError on piped or absolute-path pileup input ([#3719](https://github.com/MultiQC/MultiQC/pull/3719))
+- vg: Fix IndexError on newer `vg stats` Softclips output ([#3618](https://github.com/MultiQC/MultiQC/pull/3618))
+
+### Feature updates and improvements
+
+- AI summaries: Handle models by family, send minimal requests, recover from errors ([#3734](https://github.com/MultiQC/MultiQC/pull/3734), [#3756](https://github.com/MultiQC/MultiQC/pull/3756))
+- AI summaries: Support new Bedrock models with thinking responses, handle refusals, make thinking configurable ([#3600](https://github.com/MultiQC/MultiQC/pull/3600), [#3608](https://github.com/MultiQC/MultiQC/pull/3608))
+- AI summaries: Update the Seqera AI summarization endpoints ([#3588](https://github.com/MultiQC/MultiQC/pull/3588))
+- AI summaries: Send a custom AI prompt to the browser report ([#3661](https://github.com/MultiQC/MultiQC/pull/3661))
+- Config schema: More, stricter validation ([#3579](https://github.com/MultiQC/MultiQC/pull/3579))
+- Config wizard: Dark mode, inline schema validation in the YAML editor, single split-layout page, type picker for union-typed options ([#3572](https://github.com/MultiQC/MultiQC/pull/3572), [#3573](https://github.com/MultiQC/MultiQC/pull/3573), [#3575](https://github.com/MultiQC/MultiQC/pull/3575), [#3577](https://github.com/MultiQC/MultiQC/pull/3577), [#3578](https://github.com/MultiQC/MultiQC/pull/3578), [#3744](https://github.com/MultiQC/MultiQC/pull/3744))
+- Custom content: Merge multi-dataset data across files that share an ID ([#3722](https://github.com/MultiQC/MultiQC/pull/3722))
+- Heatmaps: Add a `missing_color` option for cells without a value ([#3817](https://github.com/MultiQC/MultiQC/pull/3817))
+- Heatmaps: Much faster hierarchical clustering for heatmaps with thousands of rows ([#3714](https://github.com/MultiQC/MultiQC/pull/3714))
+- Line plots: Show markers for single-point series in "lines" mode ([#3667](https://github.com/MultiQC/MultiQC/pull/3667))
+- Python 3.15: Use PEP 810 lazy imports for faster startup ([#3743](https://github.com/MultiQC/MultiQC/pull/3743))
+- Report: Add a share card and link-preview metadata ([#3823](https://github.com/MultiQC/MultiQC/pull/3823))
+- Report: Update Seqera logo colours ([#3746](https://github.com/MultiQC/MultiQC/pull/3746))
+- Software versions: Add License and DOI columns ([#3639](https://github.com/MultiQC/MultiQC/pull/3639))
+- Tables: Apply conditional formatting with a fixed precedence: defaults, then module, then user ([#3838](https://github.com/MultiQC/MultiQC/pull/3838))
+- Tables: Pick a readable text colour for badges ([#3839](https://github.com/MultiQC/MultiQC/pull/3839))
+
+### Fixes
+
+- AI summaries: Skip the AI report metadata when AI is disabled ([#3715](https://github.com/MultiQC/MultiQC/pull/3715))
+- AI summaries: Fix the fmt value for the LLM ([#3717](https://github.com/MultiQC/MultiQC/pull/3717))
+- Bar plots: Fix colours being wrapped in `rgb()`/`rgba()` twice ([#3806](https://github.com/MultiQC/MultiQC/pull/3806))
+- Colours: Accept bare `r,g,b` triplets in `color_to_rgb_string` ([#3727](https://github.com/MultiQC/MultiQC/pull/3727))
+- Config: Accept a column ID mapped straight to a weight in `table_columns_placement` ([#3805](https://github.com/MultiQC/MultiQC/pull/3805))
+- Core: Fix the data directory name when `-n` has a path and earlier outputs exist ([#3663](https://github.com/MultiQC/MultiQC/pull/3663))
+- Core: Fix duplicated modules when re-running MultiQC in the same directory ([#3699](https://github.com/MultiQC/MultiQC/pull/3699))
+- Core: Don't run a `top_modules`-only module a second time unfiltered ([#3736](https://github.com/MultiQC/MultiQC/pull/3736))
+- Core: Stop `module_order` overrides leaking between runs ([#3790](https://github.com/MultiQC/MultiQC/pull/3790))
+- Core: Read user input files with a UTF-8 BOM correctly ([#3836](https://github.com/MultiQC/MultiQC/pull/3836))
+- Custom content: Replace `rstrip` with `removesuffix` ([#3592](https://github.com/MultiQC/MultiQC/pull/3592))
+- Export: Fix `OSError` at exit with `--export` on Python 3.14 when `TMPDIR` is on NFS ([#3763](https://github.com/MultiQC/MultiQC/pull/3763))
+- Heatmaps: Label rows and order without samples when no axis holds them ([#3818](https://github.com/MultiQC/MultiQC/pull/3818))
+- Heatmaps: Avoid integer overflow in pairwise Euclidean distances ([#3827](https://github.com/MultiQC/MultiQC/pull/3827))
+- Profile runtime: Use a single category in run time bar plots ([#3695](https://github.com/MultiQC/MultiQC/pull/3695))
+- Python API: Fix grouped sample values in `get_general_stats_data` ([#3738](https://github.com/MultiQC/MultiQC/pull/3738))
+- Python API: Fix module and data-key selection in `get_module_data` ([#3739](https://github.com/MultiQC/MultiQC/pull/3739))
+- Report: Fix spacing around module extra text and section help text ([#3835](https://github.com/MultiQC/MultiQC/pull/3835))
+- Rosetta check: Don't crash when `ps` output can't be decoded in the locale encoding ([#3721](https://github.com/MultiQC/MultiQC/pull/3721))
+- Run merging: Preserve section order when merging parquet reports ([#3740](https://github.com/MultiQC/MultiQC/pull/3740))
+- Run merging: Order modules loaded from parquet by `top_modules` / `module_order` ([#3786](https://github.com/MultiQC/MultiQC/pull/3786))
+- Run merging: Fix wide parquet tables losing samples, dropping late columns or leaking values between sections ([#3709](https://github.com/MultiQC/MultiQC/pull/3709), [#3757](https://github.com/MultiQC/MultiQC/pull/3757))
+- Security: Escape HTML strings parsed from tool output ([#3646](https://github.com/MultiQC/MultiQC/pull/3646))
+- Simple reports: Skip hidden columns ([#3819](https://github.com/MultiQC/MultiQC/pull/3819))
+- Tables: Sort by the renamed sample names, not the original ones ([#3640](https://github.com/MultiQC/MultiQC/pull/3640))
+- Tables: Namespace column CSS classes to avoid Bootstrap collisions ([#3655](https://github.com/MultiQC/MultiQC/pull/3655))
+- Tables: Preserve units in CSV and TSV export headers ([#3731](https://github.com/MultiQC/MultiQC/pull/3731))
+- Violin plots: Fix sample filtering ([#3807](https://github.com/MultiQC/MultiQC/pull/3807))
+
+### Infrastructure and packaging
+
+- Packaging: **Breaking:** Require Python 3.10, test on Python 3.15, adopt the ruff 0.17 default rule set ([#3650](https://github.com/MultiQC/MultiQC/pull/3650))
+- Packaging: Tidy the repo root: single `AGENTS.md`, drop `setup.py` and stale configs ([#3708](https://github.com/MultiQC/MultiQC/pull/3708))
+- Packaging: Keep `node_modules` and caches out of the built package ([#3773](https://github.com/MultiQC/MultiQC/pull/3773))
+- Packaging: Fix setuptools build warnings ([#3788](https://github.com/MultiQC/MultiQC/pull/3788))
+- CI: Preview reports for PRs that touch modules, posted automatically or with a `/report` comment ([#3678](https://github.com/MultiQC/MultiQC/pull/3678), [#3679](https://github.com/MultiQC/MultiQC/pull/3679), [#3680](https://github.com/MultiQC/MultiQC/pull/3680), [#3681](https://github.com/MultiQC/MultiQC/pull/3681), [#3682](https://github.com/MultiQC/MultiQC/pull/3682), [#3683](https://github.com/MultiQC/MultiQC/pull/3683), [#3692](https://github.com/MultiQC/MultiQC/pull/3692), [#3712](https://github.com/MultiQC/MultiQC/pull/3712))
+- CI: Merge PR checks into one workflow with an all-checks gate; run only module tests on module-only PRs ([#3830](https://github.com/MultiQC/MultiQC/pull/3830), [#3831](https://github.com/MultiQC/MultiQC/pull/3831), [#3832](https://github.com/MultiQC/MultiQC/pull/3832), [#3833](https://github.com/MultiQC/MultiQC/pull/3833), [#3834](https://github.com/MultiQC/MultiQC/pull/3834))
+- CI: Require maintainer access for the `/review` command ([#3576](https://github.com/MultiQC/MultiQC/pull/3576))
+- CI: Security hardening of GitHub Actions, CodeQL alerts and the linting workflow ([#3571](https://github.com/MultiQC/MultiQC/pull/3571), [#3642](https://github.com/MultiQC/MultiQC/pull/3642), [#3643](https://github.com/MultiQC/MultiQC/pull/3643))
+- CI: Fix Windows code check exemptions ([84fe326](https://github.com/MultiQC/MultiQC/commit/84fe3265070331f8eed781357fa72334de784292))
+- Dependencies: Update GitHub Actions, npm packages and prek hooks ([#3633](https://github.com/MultiQC/MultiQC/pull/3633), [#3648](https://github.com/MultiQC/MultiQC/pull/3648), [#3711](https://github.com/MultiQC/MultiQC/pull/3711), [#3784](https://github.com/MultiQC/MultiQC/pull/3784), [#3828](https://github.com/MultiQC/MultiQC/pull/3828), [#3841](https://github.com/MultiQC/MultiQC/pull/3841))
+- Agents: Add a `.agents` symlink to `.claude`; make test-data the primary test suite in agent and contributor docs ([#3777](https://github.com/MultiQC/MultiQC/pull/3777), [#3829](https://github.com/MultiQC/MultiQC/pull/3829))
+- Docs: Fix broken links, regenerate config docs, update Seqera AI usage limits, clarify table colour scale limits and bar widths ([#3590](https://github.com/MultiQC/MultiQC/pull/3590), [#3596](https://github.com/MultiQC/MultiQC/pull/3596), [#3598](https://github.com/MultiQC/MultiQC/pull/3598)) ([a791a2f](https://github.com/MultiQC/MultiQC/commit/a791a2fc95d9808ae3f79a276c01430af569ecf7))
+
+### Optimization, refactoring and typing
+
+- mosdepth: Fix pre-existing mypy errors ([#3613](https://github.com/MultiQC/MultiQC/pull/3613))
+- Tests: Stop `fgumi_config` leaking between tests ([#3783](https://github.com/MultiQC/MultiQC/pull/3783))
+
 ## [MultiQC v1.35](https://github.com/MultiQC/MultiQC/releases/tag/v1.35) - 2026-05-13
 
 This release has a very nice shiny new feature for you: the _MultiQC Configuration Wizard_! 👨🏻‍🎨 🎨
@@ -37,6 +214,7 @@ The config wizard is a static HTML file that is bundled with the MultiQC repo, b
 - Bases2Fastq: Major upgrade to the module, now shows a lot more information ([#3460](https://github.com/MultiQC/MultiQC/pull/3460))
 - Falco: Add native recognition for Falco output ([#3497](https://github.com/MultiQC/MultiQC/pull/3497))
 - Fastp: Add % surviving bases ([#3472](https://github.com/MultiQC/MultiQC/pull/3472))
+- Samtools stats: Add insert size line graph ([#3492](https://github.com/MultiQC/MultiQC/pull/3492))
 - Sequali: Expand general statistics, add normalised plots ([#3530](https://github.com/MultiQC/MultiQC/pull/3530))
 
 ### Module fixes
