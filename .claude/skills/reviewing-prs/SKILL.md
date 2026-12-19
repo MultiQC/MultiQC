@@ -93,9 +93,11 @@ For a module PR:
 
 For a bug fix:
 
-- 🔧 A regression test exists (or rationale for why it can't). For a module
-  bug, that is a test-data file with the edge case, plus a pytest only if a
-  module run can't detect the bug (e.g. wrong values rather than a crash).
+- 💡 A regression test, only when the fix is non-trivial and likely to
+  break again unnoticed (calculations, parsing, core behaviour). For a module
+  bug, prefer a test-data file with the edge case; a pytest only if a module
+  run can't detect the bug (e.g. wrong values rather than a crash). Small
+  fixes (ordering, display, cosmetic, one-liners) need no test.
 - 💡 Commit message says **why**, not just **what**.
 
 For any PR:
@@ -111,6 +113,10 @@ Skip these to keep the review signal-to-noise high:
 - Pre-existing issues outside the diff (unless the diff makes them worse).
 - Speculative "what if a future tool added X" — react to what's there.
 - The author's choice of variable names, unless genuinely confusing.
+- Missing tests for small or low-risk fixes. Tests are slow and test-data
+  runs already cover most module code.
+- Codecov patch coverage on its own.
+- Synthetic fixtures; if a test is warranted, ask for a test-data file.
 
 ## Output template
 

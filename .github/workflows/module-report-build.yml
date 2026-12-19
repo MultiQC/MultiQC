@@ -53,14 +53,15 @@ jobs:
           path: test-data
           persist-credentials: false
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.modules.outputs.modules != ''
         with:
           python-version: "3.12"
+          activate-environment: true
 
       - name: Install MultiQC
         if: steps.modules.outputs.modules != ''
-        run: pip install .
+        run: uv pip install .
 
       # MultiQC exits 0 without writing a report when no data matches
       - name: Run MultiQC
