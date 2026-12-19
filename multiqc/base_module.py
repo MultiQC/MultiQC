@@ -383,7 +383,7 @@ class BaseMultiqcModule:
                             yield {**f, "s_name": s_name, "f": fh}
                     else:
                         # Everything else - should be all text files
-                        with open(os.path.join(f["root"], f["fn"]), "r", encoding="utf-8") as fh:
+                        with open(os.path.join(f["root"], f["fn"]), "r", encoding="utf-8-sig") as fh:
                             if filehandles:
                                 yield {**f, "s_name": s_name, "f": fh}
                             elif filecontents:
@@ -398,7 +398,7 @@ class BaseMultiqcModule:
                                         with open(
                                             os.path.join(f["root"], f["fn"]),
                                             "r",
-                                            encoding="utf-8",
+                                            encoding="utf-8-sig",
                                             errors="ignore",
                                         ) as fh_ignoring:
                                             yield {**f, "s_name": s_name, "f": fh_ignoring.read()}

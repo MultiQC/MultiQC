@@ -589,7 +589,7 @@ def load_sample_names(sample_names_file: Path):
     global sample_names_rename_buttons, sample_names_rename  # noqa: PLW0602
     num_cols = None
     try:
-        with open(sample_names_file) as f:
+        with open(sample_names_file, encoding="utf-8-sig") as f:
             logger.debug(f"Loading sample renaming config settings from: {sample_names_file}")
             for line in f:
                 s = line.strip().split("\t")
@@ -617,7 +617,7 @@ def load_replace_names(replace_names_file: Path):
     # Annotation-only module names: `global` lets linters resolve them
     global sample_names_replace  # noqa: PLW0602
     try:
-        with open(replace_names_file) as f:
+        with open(replace_names_file, encoding="utf-8-sig") as f:
             logger.debug(f"Loading sample replace config settings from: {replace_names_file}")
             for line in f:
                 s = line.strip().split("\t")
@@ -633,7 +633,7 @@ def load_show_hide(show_hide_file: Path | None = None):
     global show_hide_buttons, show_hide_patterns, show_hide_mode, show_hide_regex  # noqa: PLW0602
     if show_hide_file:
         try:
-            with open(show_hide_file) as f:
+            with open(show_hide_file, encoding="utf-8-sig") as f:
                 logger.debug(f"Loading sample renaming config settings from: {show_hide_file}")
                 for line in f:
                     s = line.strip().split("\t")

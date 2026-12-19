@@ -355,7 +355,7 @@ class SearchFile:
             yield count_and_block_tuple
         if self._filehandle is None:
             try:
-                self._filehandle = open(self.path, encoding="utf-8")  # noqa: SIM115 - closed in close()
+                self._filehandle = open(self.path, encoding="utf-8-sig")  # noqa: SIM115 - closed in close()
             except Exception as e:
                 if config.report_readerrors:
                     logger.debug(f"Couldn't read file when looking for output: {self.path}, {e}")
@@ -384,7 +384,7 @@ class SearchFile:
                 logger.debug(f"No utf-8 lines were read from the file, skipping {self.path}")
             return  # No errors
         self._filehandle.close()
-        self._filehandle = open(self.path, encoding="utf-8", errors="ignore")  # noqa: SIM115 - closed in close()
+        self._filehandle = open(self.path, encoding="utf-8-sig", errors="ignore")  # noqa: SIM115 - closed in close()
         self._iterator = file_line_block_iterator(self._filehandle)
         try:
             if self._blocks:
