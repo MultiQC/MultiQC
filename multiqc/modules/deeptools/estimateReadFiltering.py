@@ -57,8 +57,8 @@ class EstimateReadFilteringMixin:
                 "min": 0,
                 "max": 100,
             },
-            "pct_MAPQ": {
-                "title": "% MAPQ",
+            "pct_Below_MAPQ": {
+                "title": "% Below MAPQ",
                 "description": "Percent of alignments having MAPQ scores below the specified threshold",
                 "scale": "YlOrBr",
                 "min": 0,
@@ -115,7 +115,7 @@ class EstimateReadFilteringMixin:
                 "pct_Aligned": 100.0 * v["mapped"] / float(v["total"]),
                 "pct_Filtered": 100.0 * v["filtered"] / float(v["total"]),
                 "pct_Blacklisted": 100.0 * v["blacklisted"] / float(v["total"]),
-                "pct_MAPQ": 100.0 * v["mapq"] / float(v["total"]),
+                "pct_Below_MAPQ": 100.0 * v["mapq"] / float(v["total"]),
                 "pct_Missing_Flags": 100.0 * v["required flags"] / float(v["total"]),
                 "pct_Forbidden_Flags": 100.0 * v["excluded flags"] / float(v["total"]),
                 "pct_deepTools_Dupes": 100.0 * v["internal dupes"] / float(v["total"]),
@@ -125,7 +125,7 @@ class EstimateReadFilteringMixin:
             }
 
         config = {
-            "namespace": "deepTools bamPEFragmentSize",
+            "namespace": "deepTools estimateReadFiltering",
             "id": "deeptools_estimate_read_filtering_table",
             "title": "deepTools: Estimate read filtering",
         }
