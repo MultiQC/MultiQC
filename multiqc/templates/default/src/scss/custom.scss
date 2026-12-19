@@ -189,6 +189,10 @@
   font-size: $font-size-base * 1.2;
 }
 
+.mqc-section-helptext .card-body > :last-child {
+  margin-bottom: 0;
+}
+
 // Markdown paragraphs in the description
 .mqc-section-description > p {
   margin-bottom: $spacer * 0.5;
