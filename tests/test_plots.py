@@ -292,7 +292,7 @@ def test_heatmap_missing_color(missing_color, expected):
     """
     Cells without a value are drawn in the missing color on a layer under the data.
     """
-    data = [[1, None], [3, 4]]
+    data: list[list[int | None]] = [[1, None], [3, 4]]
     plot = _verify_rendered(
         heatmap.plot(
             data=data,
