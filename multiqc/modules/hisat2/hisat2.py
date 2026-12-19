@@ -140,12 +140,13 @@ class MultiqcModule(BaseMultiqcModule):
         pedata = {}
         for s_name, data in self.hisat2_data.items():
             if "paired_total" in data:
-                # Save half 'pairs' of mate counts
+                # Convert mate counts to pair equivalents only for the plot.
+                plot_data = data.copy()
                 m_keys = ["unpaired_total", "unpaired_aligned_none", "unpaired_aligned_one", "unpaired_aligned_multi"]
                 for k in m_keys:
                     if k in data:
-                        data[k] = float(data[k]) / 2.0
-                pedata[s_name] = data
+                        plot_data[k] = float(data[k]) / 2.0
+                pedata[s_name] = plot_data
             else:
                 sedata[s_name] = data
 
