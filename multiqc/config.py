@@ -357,6 +357,7 @@ def reset():
     """
 
     explicit_user_config_files.clear()
+    nondefault_config.clear()
     load_defaults()
 
 
