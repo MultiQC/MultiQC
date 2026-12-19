@@ -8,6 +8,10 @@ adapterremoval:
   fn: "*.settings"
   contents: "AdapterRemoval"
   num_lines: 1
+adapterremoval/v3:
+  fn: "*.json"
+  contents: "MikkelSchubert.github.io/adapterremoval/schemas/"
+  num_lines: 5
 xenium/metrics:
   fn: "metrics_summary.csv"
   contents: "num_cells_detected"

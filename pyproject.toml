@@ -77,6 +77,7 @@ dev = [
     "pdoc3",
     "pytest",
     "pytest-cov",
+    "pytest-github-actions-annotate-failures", # failures as PR annotations in CI
     "pytest-xdist", # for parallel testing with `pytest -n`
     "syrupy",       # to compare html snpashots, alternative to pytest-snapshot that
     # does work better with parametrized tests

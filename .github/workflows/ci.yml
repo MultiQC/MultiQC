@@ -58,31 +58,8 @@ jobs:
 
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
 
-  mypy:
-    name: "mypy (py${{ matrix.python-version }})"
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.10", "3.15"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: "Set up Python ${{ matrix.python-version }}"
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
-
-      - run: pip install '.[dev]'
-      - run: mypy multiqc
-      - run: mypy tests
-
-  unit-tests:
-    name: "unit tests (py${{ matrix.python-version }})"
+  tests:
+    name: tests
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -96,19 +73,21 @@ jobs:
       # GitHub currently has 4 cores available for Linux runners
       # https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#standard-github-hosted-runners-for-public-repositories
       worker_cores: 4
+      # One version is enough, and coverage makes the 3.10 tests ~3x slower
+      coverage: ${{ matrix.python-version == '3.15' && 'true' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: "Set up Python ${{ matrix.python-version }}"
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
+          activate-environment: true
 
       - name: "Install MultiQC"
-        run: pip install -e '.[dev]'
+        run: uv pip install -e '.[dev]'
 
       - name: "Select tests for module-only PRs"
         id: select
@@ -133,21 +112,31 @@ jobs:
         env:
           TEST_PATHS: ${{ steps.select.outputs.paths }}
           TEST_K: ${{ steps.select.outputs.k }}
+          PY_COLORS: "1"
         run: |
           # shellcheck disable=SC2086 # TEST_PATHS must split into one argument per path
-          pytest -vv -n ${{ env.worker_cores }} --cov=multiqc --cov-report=xml $TEST_PATHS ${TEST_K:+-k "$TEST_K"}
+          pytest -n ${{ env.worker_cores }} -o verbosity_assertions=2 ${coverage:+--cov=multiqc --cov-report=xml} $TEST_PATHS ${TEST_K:+-k "$TEST_K"}
 
       # A partial run would make project coverage look like it dropped
       - name: "Upload coverage to Codecov"
-        if: steps.select.outputs.paths == ''
+        if: env.coverage && steps.select.outputs.paths == ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: ./coverage.xml
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+      # Runs after a test failure too, so one push reports both
+      - name: "mypy multiqc"
+        if: ${{ !cancelled() }}
+        run: mypy multiqc
+
+      - name: "mypy tests"
+        if: ${{ !cancelled() }}
+        run: mypy tests
+
   integration:
-    name: "integration (py${{ matrix.python-version }})"
+    name: integration
     needs: changes
     if: needs.changes.outputs.modules == 'true'
     runs-on: ubuntu-latest
@@ -161,13 +150,13 @@ jobs:
           persist-credentials: false
 
       - name: "Set up Python ${{ matrix.python-version }}"
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
-          allow-prereleases: true
+          activate-environment: true
 
       - name: "Install MultiQC"
-        run: pip install .
+        run: uv pip install .
 
       - name: "Download test data"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,12 +181,13 @@ jobs:
           persist-credentials: false
 
       - name: "Set up Python"
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
+          activate-environment: true
 
       - name: "Install MultiQC"
-        run: pip install .
+        run: uv pip install .
 
       # NB: download the zip instead of git clone, as Windows complains about
       # reserved filenames and certain characters in the test data.
@@ -229,10 +219,10 @@ jobs:
 
   # Job id is a required status check
   all-checks-pass:
-    if: always()
-    needs: [changes, prek, mypy, unit-tests, integration, windows, docker]
-    runs-on: ubuntu-latest
+    # Skipped counts as passing, so on success this never waits for a runner.
+    # A failed `changes` skips everything, so it must be listed too.
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    needs: [changes, prek, tests, integration, windows, docker]
+    runs-on: ubuntu-slim
     steps:
-      # Skipped jobs pass; a failed `changes` skips everything, so it must be listed too
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - run: exit 1
