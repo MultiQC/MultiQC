@@ -233,6 +233,36 @@ def test_table_escapes_sample_names_and_values():
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
 
 
+def test_table_cond_formatting_precedence():
+    """Conditional formatting precedence is defaults < module (column header) < user config."""
+
+    def render():
+        plot = table.plot(
+            data={"sample": {"status": "OK"}},
+            headers={
+                "status": {
+                    "title": "Status",
+                    "cond_formatting_rules": {"module_ok": [{"s_eq": "OK"}]},
+                    "cond_formatting_colours": [{"module_ok": "#123456"}],
+                }
+            },
+            pconfig=table.TableConfig(id="cond_formatting", title="Table"),
+        )
+        assert isinstance(plot, Plot)
+        html, _ = render_html(plot.datasets[0].dt, Anchor("violin"), Anchor("test"), Anchor("test"))
+        return html
+
+    # The default `pass` rule also matches "ok"
+    html = render()
+    assert "#123456" in html
+    assert "#5cb85c" not in html
+
+    config.update({"table_cond_formatting_rules": {"all_columns": {"pass": [{"s_eq": "ok"}]}}})
+    html = render()
+    assert "#5cb85c" in html
+    assert "#123456" not in html
+
+
 def test_violin():
     _verify_rendered(
         violin.plot(

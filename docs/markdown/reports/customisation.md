@@ -992,6 +992,8 @@ These can be overridden or added to with any string / CSS hex colour combination
 
 Note that the different sets of rules are formatted in order. So if a value matches both `pass` and `fail` then it will be formatted as a `fail`
 
+Rules come from three places: the MultiQC defaults, the module that made the table (`cond_formatting_rules` in its column headers), and your config. When rules from more than one of these match a cell, your config wins over the module, and the module wins over the defaults. Colours follow the same order: a colour key defined in your config replaces a module or default colour with the same key.
+
 ## Number base (multiplier)
 
 To make numbers in the General Statistics table easier to read and compare quickly,
