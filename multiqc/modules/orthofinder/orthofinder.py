@@ -1,5 +1,3 @@
-"""MultiQC module to parse output from OrthoFinder"""
-
 import logging
 import os
 
@@ -106,17 +104,23 @@ class MultiqcModule(BaseMultiqcModule):
             license_url="https://github.com/OrthoFinder/OrthoFinder/blob/main/LICENSE",
         )
 
-        self.per_species_data: dict[str, dict] = {}
-        for f in self.find_log_files("orthofinder/per_species"):
-            for s_name, data in self._parse_per_species(f).items():
-                s_name = self.clean_s_name(s_name, f)
+        per_species_files = list(self.find_log_files("orthofinder/per_species"))
+        run_names = [self._run_name(f) for f in per_species_files]
+        self.per_species_run = run_names[0] if len(run_names) == 1 else None
+        self.per_species_data: dict[str, dict[str, float]] = {}
+        for f, run_name in zip(per_species_files, run_names):
+            for species, data in self._parse_per_species(f).items():
+                s_name = self.clean_s_name(species, f)
+                # Species repeat across runs, so prefix with the run to keep them apart.
+                if self.per_species_run is None:
+                    s_name = f"{run_name} | {s_name}"
                 if s_name in self.per_species_data:
                     log.debug(f"Duplicate sample name found! Overwriting: {s_name}")
                 self.add_data_source(f, s_name=s_name)
                 self.per_species_data[s_name] = data
                 self.add_software_version(None, s_name)
 
-        self.overall_data: dict[str, dict] = {}
+        self.overall_data: dict[str, dict[str, float]] = {}
         for f in self.find_log_files("orthofinder/overall"):
             data = self._parse_overall(f)
             if not data:
@@ -190,9 +194,14 @@ class MultiqcModule(BaseMultiqcModule):
             key = PER_SPECIES_KEYS.get(fields[0].strip())
             if key is None:
                 continue
-            for idx, s_name in enumerate(species, start=1):
-                if s_name:
-                    parsed[s_name][key] = parse_number(fields[idx])
+            try:
+                for idx, s_name in enumerate(species, start=1):
+                    if s_name:
+                        parsed[s_name][key] = parse_number(fields[idx])
+            except (IndexError, ValueError) as e:
+                raise ValueError(
+                    f"{os.path.join(f['root'], f['fn'])}: can't parse row '{fields[0].strip()}': {e}"
+                ) from e
 
         return {s_name: data for s_name, data in parsed.items() if data}
 
@@ -209,7 +218,12 @@ class MultiqcModule(BaseMultiqcModule):
                 continue
             key = OVERALL_KEYS.get(fields[0].strip())
             if key is not None:
-                data[key] = parse_number(fields[1])
+                try:
+                    data[key] = parse_number(fields[1])
+                except ValueError as e:
+                    raise ValueError(
+                        f"{os.path.join(f['root'], f['fn'])}: can't parse row '{fields[0].strip()}': {e}"
+                    ) from e
         return data
 
     def _add_general_stats(self) -> None:
@@ -252,10 +266,13 @@ class MultiqcModule(BaseMultiqcModule):
             "ylab": "Number of genes",
             "cpswitch_counts_label": "Number of genes",
         }
+        description = "How each species' genes were distributed across orthogroups"
+        if self.per_species_run:
+            description += f" in run `{self.per_species_run}`"
         self.add_section(
             name="Genes per Species",
             anchor="orthofinder-per-species",
-            description="How each species' genes were distributed across orthogroups.",
+            description=f"{description}.",
             helptext="""
             A species with a large unassigned fraction is either more distant from
             the rest of the set than intended, or has a proteome of a different
