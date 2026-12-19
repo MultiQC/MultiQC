@@ -545,6 +545,7 @@ module_order:
   - bakta
   - prokka
   - mlst
+  - dnaapler
   - checkm2
   - qc3C
   - nanoq
