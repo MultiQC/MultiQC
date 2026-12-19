@@ -1,11 +1,19 @@
 import csv
 import logging
+from html import escape
 from typing import Any, Optional
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import table
 
 log = logging.getLogger(__name__)
+
+STATUS_FORMATTING_RULES = {
+    "pass": [{"s_eq": "PERFECT"}, {"s_eq": "OK"}],
+    "blue": [{"s_eq": "NOVEL"}],
+    "warn": [{"s_eq": "MIXED"}, {"s_eq": "MISSING"}],
+    "fail": [{"s_eq": "BAD"}, {"s_eq": "NONE"}],
+}
 
 
 class MultiqcModule(BaseMultiqcModule):
@@ -125,6 +133,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "title": "MLST Status",
                 "description": "Prediction confidence status (PERFECT, OK, NOVEL, etc.)",
                 "scale": False,
+                "cond_formatting_rules": STATUS_FORMATTING_RULES,
             },
             "score": {
                 "title": "MLST Score",
@@ -155,6 +164,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "title": "Status",
                 "description": "Quality assessment of the MLST call",
                 "scale": False,
+                "cond_formatting_rules": STATUS_FORMATTING_RULES,
             },
             "score": {
                 "title": "Score",
@@ -168,6 +178,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "title": "Alleles",
                 "description": "Identified allele call profiles",
                 "scale": False,
+                "format": lambda x: f'<span class="font-monospace">{escape(str(x))}</span>',
             },
         }
 
