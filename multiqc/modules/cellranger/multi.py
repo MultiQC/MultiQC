@@ -627,8 +627,8 @@ def parse_multi_html(module: BaseMultiqcModule):
                 suffix = f" (Physical library ID: {next(iter(groups))})"
                 for identity, header in section.headers.items():
                     if identity.group_header == "Physical library ID":
-                        for field in ("title", "description"):
-                            header[field] = header[field].replace(suffix, "")
+                        for attr in ("title", "description"):
+                            header[attr] = header[attr].replace(suffix, "")
             headers = {keys[identity]: header for identity, header in section.headers.items()}
             rows = {
                 sample: {keys[identity]: value for identity, value in row.items()}
