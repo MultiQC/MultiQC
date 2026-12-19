@@ -639,6 +639,7 @@ module_order:
   - checkqc
   - bcl2fastq
   - bclconvert
+  - unmux
   - interop
   - ivar
   - flash
