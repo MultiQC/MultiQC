@@ -8,11 +8,18 @@ from multiqc.plots import table
 
 log = logging.getLogger(__name__)
 
-STATUS_FORMATTING_RULES = {
-    "pass": [{"s_eq": "PERFECT"}, {"s_eq": "OK"}],
-    "blue": [{"s_eq": "NOVEL"}],
-    "warn": [{"s_eq": "MIXED"}, {"s_eq": "MISSING"}],
-    "fail": [{"s_eq": "BAD"}, {"s_eq": "NONE"}],
+STATUS_COLOURS = {
+    "PERFECT": "#2e9e44",
+    "OK": "#9bc53d",
+    "NOVEL": "#337ab7",
+    "MIXED": "#f0ad4e",
+    "MISSING": "#e8743b",
+    "BAD": "#d9534f",
+    "NONE": "#888888",
+}
+STATUS_FORMATTING = {
+    "cond_formatting_colours": [{f"mlst_{s.lower()}": c} for s, c in STATUS_COLOURS.items()],
+    "cond_formatting_rules": {f"mlst_{s.lower()}": [{"s_eq": s}] for s in STATUS_COLOURS},
 }
 
 
@@ -133,7 +140,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "title": "MLST Status",
                 "description": "Prediction confidence status (PERFECT, OK, NOVEL, etc.)",
                 "scale": False,
-                "cond_formatting_rules": STATUS_FORMATTING_RULES,
+                **STATUS_FORMATTING,
             },
             "score": {
                 "title": "MLST Score",
@@ -164,7 +171,7 @@ class MultiqcModule(BaseMultiqcModule):
                 "title": "Status",
                 "description": "Quality assessment of the MLST call",
                 "scale": False,
-                "cond_formatting_rules": STATUS_FORMATTING_RULES,
+                **STATUS_FORMATTING,
             },
             "score": {
                 "title": "Score",
