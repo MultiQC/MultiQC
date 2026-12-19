@@ -178,9 +178,9 @@ class MultiqcModule(BaseMultiqcModule):
             "xlab": "Identity (%)",
             "ylab": "Coverage (%)",
             "xmin": 0,
-            "xmax": 100,
+            "xmax": 105,
             "ymin": 0,
-            "ymax": 100,
+            "ymax": 105,
             "showlegend": True,
         }
         self.add_section(
