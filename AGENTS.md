@@ -17,7 +17,6 @@ Do NOT create a `Pipfile` — this project uses `pyproject.toml`.
 - No shebang lines on Python files unless under `scripts/`.
 - Type hints are used extensively; mypy enforces.
 - Code formatting is enforced with ruff.
-- Tests live in `tests/` and use pytest.
 - Helpers for distinct parts of the report — one method per section, one
   for parsing, one for general stats — are encouraged. They make
   `__init__` readable as a high-level outline. What to avoid is trivial
@@ -70,6 +69,43 @@ When writing modules, the following are mandatory:
 
 For full module guidance, see the `implementing-new-modules` skill in
 `.claude/skills/`.
+
+## Testing
+
+The [MultiQC/test-data](https://github.com/MultiQC/test-data) repo is the
+main test suite. `tests/test_modules_run.py` runs every module with
+`--strict` on its folder in test-data, so a file added there is a test.
+
+- New module or module bug fix: add real tool output with the edge case
+  to test-data. That file is the regression test. Before adding or
+  changing files there, read test-data's `AGENTS.md` (`test-data/AGENTS.md`
+  in a local clone, or
+  https://github.com/MultiQC/test-data/blob/main/AGENTS.md). It covers
+  folder layout, the provenance README each folder needs, file rules and
+  merge order.
+- Run the module over it with
+  `MULTIQC_TEST_DATA_DIR=<test-data clone> pytest tests/test_modules_run.py -k <module_id>`.
+  A new module must be installed first (`uv sync`): the test lists modules
+  from installed entry points, so otherwise it selects nothing and looks
+  like a pass.
+- Write a pytest only for what a module run on test-data can't check:
+  - pure functions with tricky logic (parsing helpers, calculations);
+  - exact values that a fix corrected, asserted on a test-data file read
+    via `data_dir()` (don't copy the file into the repo);
+  - core behaviour: plots, tables, config options, sample renaming,
+    parquet reruns, templates.
+- Don't add tests that run a module on its test-data folder only to check
+  that sections exist, repeat the sample-ignore check, copy example files
+  into the repo as fixtures, build synthetic tool output where a real file
+  could go in test-data, or parametrize long lists of malformed input.
+  At most one focused test per bug, and only when the rules above call
+  for it.
+- Module tests go in `multiqc/modules/<module_id>/tests/` (with an
+  `__init__.py`); core tests go in `tests/`. Module test directories are
+  excluded from the built package. `tests/conftest.py` does not apply
+  there: use `multiqc.utils.testing.data_dir()` for the test-data path and
+  `monkeypatch` for config. Leave existing module tests in `tests/` where
+  they are.
 
 ## Architecture
 
@@ -164,11 +200,12 @@ Other notable paths:
 ## Development commands
 
 ```bash
-# Tests
+# Tests (need test-data; or set MULTIQC_TEST_DATA_DIR to another clone)
+git clone https://github.com/MultiQC/test-data
 pytest -vv --cov=multiqc --cov-report=xml          # full suite
 pytest -vv -n 4 --cov=multiqc --cov-report=xml     # parallel
-pytest tests/test_modules_run.py -v                # one file
-pytest tests/test_modules_run.py::test_module_run -v   # one test
+pytest tests/test_modules_run.py -k fastqc -v      # one module on test-data
+pytest multiqc/modules/fastqc -v                   # one module's own tests
 
 # Lint / type-check
 prek run --all-files

@@ -69,7 +69,7 @@ class BarPlot extends Plot {
       let data = this.pActive ? cat["data_pct"] : cat.data;
       return {
         data: data.filter((_, si) => !samplesSettings[si].hidden),
-        color: cat.color, // formatted as "r,g,b", to be wrapped with "rgb()" or "rgba()"
+        color: cat.color, // any CSS color, e.g. "rgb(r,g,b)" or "rgba(r,g,b,a)"
         name: cat.name,
       };
     });
@@ -239,9 +239,8 @@ class BarPlot extends Plot {
           });
 
           if (displayGroupLabels.length > 0) {
-            // Calculate alpha per bar based on group highlight
-            let alphas = customData.map((d) => d.alpha);
-            let colors = alphas.map((a) => "rgba(" + cat.color + "," + a + ")");
+            // Dim per bar based on group highlight
+            let opacities = customData.map((d) => d.alpha);
 
             traces.push({
               type: "bar",
@@ -254,7 +253,7 @@ class BarPlot extends Plot {
               legendgroup: cat.name,
               showlegend: sampleIdx === 0,
               ...traceParams,
-              marker: { ...traceParams.marker, color: colors },
+              marker: { ...traceParams.marker, color: cat.color, opacity: opacities },
               hovertemplate: hoverTemplates[cat.name],
             });
           }
@@ -266,13 +265,13 @@ class BarPlot extends Plot {
 
     return cats.map((cat) => {
       if (this.layout.barmode !== "group") {
-        // Plotting each sample as a separate trace to be able to set alpha for each
-        // sample color separately, so we can dim the de-highlighted samples.
+        // Plotting each sample as a separate trace to be able to set opacity for each
+        // sample separately, so we can dim the de-highlighted samples.
         return this.filteredSettings.map((sample, sampleIdx) => {
           let params = JSON.parse(JSON.stringify(traceParams)); // deep copy
 
-          let alpha = highlighted.length > 0 && sample.highlight === null ? 0.1 : 1;
-          params.marker.color = "rgba(" + cat.color + "," + alpha + ")";
+          params.marker.color = cat.color;
+          params.marker.opacity = highlighted.length > 0 && sample.highlight === null ? 0.1 : 1;
 
           return {
             type: "bar",
@@ -292,7 +291,7 @@ class BarPlot extends Plot {
         // separate trace. Sacrificing dimming the de-highlighted bars to get rid of this gap.
         let params = JSON.parse(JSON.stringify(traceParams)); // deep copy
         let samples = this.filteredSettings.map((s) => s.name);
-        params.marker.color = "rgb(" + cat.color + ")";
+        params.marker.color = cat.color;
 
         return {
           type: "bar",

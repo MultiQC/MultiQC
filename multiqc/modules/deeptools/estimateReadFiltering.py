@@ -57,10 +57,10 @@ class EstimateReadFilteringMixin:
                 "min": 0,
                 "max": 100,
             },
-            "pct_MAPQ": {
-                "title": "% MAPQ",
+            "pct_Below_MAPQ": {
+                "title": "% Below MAPQ",
                 "description": "Percent of alignments having MAPQ scores below the specified threshold",
-                "scale": "YlOrBn",
+                "scale": "YlOrBr",
                 "min": 0,
                 "max": 100,
             },
@@ -125,7 +125,7 @@ class EstimateReadFilteringMixin:
             }
 
         config = {
-            "namespace": "deepTools bamPEFragmentSize",
+            "namespace": "deepTools estimateReadFiltering",
             "id": "deeptools_estimate_read_filtering_table",
             "title": "deepTools: Estimate read filtering",
         }

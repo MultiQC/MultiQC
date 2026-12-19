@@ -535,6 +535,9 @@ class HeatmapPlot(Plot[Dataset, HeatmapConfig]):
                 max_n_cols = max(max_n_cols, len(rows[0]))
 
         n_samples = max_n_cols if pconfig.xcats_samples else (max_n_rows if pconfig.ycats_samples else 0)
+        if not (pconfig.xcats_samples or pconfig.ycats_samples) and pconfig.series_label == "samples":
+            # The rows are not samples, so the subtitle should not count them as such
+            pconfig = pconfig.model_copy(update={"series_label": False})
 
         model: Plot[Dataset, HeatmapConfig] = Plot.initialize(
             plot_type=PlotType.HEATMAP,
@@ -756,7 +759,7 @@ class HeatmapPlot(Plot[Dataset, HeatmapConfig]):
                         data-action="unclustered"
                         data-plot-anchor="{self.anchor}"
                     >
-                        Sorted by sample
+                        {"Sorted by sample" if self.xcats_samples or self.ycats_samples else "Unclustered"}
                     </button>
                     <button
                         type="button"

@@ -854,6 +854,8 @@ headers = {
 }
 ```
 
+Header rules take precedence over the default `table_cond_formatting_rules`, so a module can give a value like `OK` its own colour even though the default `pass` rule also matches it. Rules and colours from the user's config take precedence over header rules.
+
 ### Specifying sorting of columns
 
 By default, each table is sorted by sample name alphabetically. You can override the

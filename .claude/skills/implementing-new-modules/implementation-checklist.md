@@ -28,7 +28,7 @@ Read the tool's docs and any example output files. Note:
 - Version-specific variations and flag-dependent output (`--all`, `--verbose`)
 
 Check `MultiQC/test-data/data/modules/` for existing test data; if absent,
-ask for it or pull it from the request issue.
+ask for it or pull it from the request issue, and add it to test-data.
 
 ## Module skeleton
 
@@ -196,29 +196,31 @@ __all__ = ["MultiqcModule"]
 
 ## Testing
 
-Run MultiQC against test data with `--strict` to surface internal lint
-errors:
+Example files in `MultiQC/test-data` are the main test. Add real output
+for each format variant the module handles (tool versions, optional
+columns, flags). Read test-data's `AGENTS.md` first
+(https://github.com/MultiQC/test-data/blob/main/AGENTS.md): it sets the
+folder layout and the provenance README each folder needs.
+
+`tests/test_modules_run.py` is what tests those files: it runs the module
+with `--strict` on its test-data folder. Install the branch first so the
+new module's entry point exists (otherwise `-k` selects nothing and looks
+like a pass), and point it at the clone that has your new files:
 
 ```bash
+uv sync
 multiqc path/to/test-data/data/modules/toolname -m toolname --strict
+MULTIQC_TEST_DATA_DIR=path/to/test-data pytest tests/test_modules_run.py -k "toolname" -v
 ```
 
-Unit tests for each parser function. Cover:
+Both `test_all_modules` and `test_ignore_samples` must pass, and must
+actually run (check that pytest reports 2 tests, not 0). Together they
+cover crashes, `--strict` warnings, sample discovery and sample ignoring,
+so don't repeat those checks in module tests.
 
-- Full output format (all optional columns)
-- Minimal output format
-- Empty file (header only)
-- Invalid format
-- Windows paths
-- Stdin input (fallback sample name)
-
-Integration tests:
-
-```bash
-pytest tests/test_modules_run.py -k "toolname" -v
-```
-
-Both `test_all_modules` and `test_ignore_samples` must pass.
+Add tests in `multiqc/modules/toolname/tests/` only for logic a module run
+can't check, such as a tricky calculation or exact values read from a
+test-data file. See "Testing" in `AGENTS.md`.
 
 ## Quality checks
 

@@ -77,6 +77,8 @@ custom_logo_url: str
 custom_logo_title: str
 custom_logo_width: int
 custom_favicon: str | None
+og_image: str | None
+allow_search_indexing: bool
 custom_css_files: list[str]
 simple_output: bool
 template: str
@@ -166,7 +168,7 @@ max_configurable_table_columns: int
 general_stats_columns: dict[str, dict]
 general_stats_helptext: str
 table_columns_visible: dict[str, bool | dict[str, bool]]
-table_columns_placement: dict[str, dict[str, float]]
+table_columns_placement: dict[str, float | dict[str, float]]
 table_columns_name: dict[str, str | dict[str, str]]
 table_cond_formatting_colours: list[dict[str, str]]
 table_cond_formatting_rules: dict[str, dict[str, list[dict[str, str | int | float]]]]
@@ -355,6 +357,7 @@ def reset():
     """
 
     explicit_user_config_files.clear()
+    nondefault_config.clear()
     load_defaults()
 
 
@@ -587,7 +590,7 @@ def load_sample_names(sample_names_file: Path):
     global sample_names_rename_buttons, sample_names_rename  # noqa: PLW0602
     num_cols = None
     try:
-        with open(sample_names_file) as f:
+        with open(sample_names_file, encoding="utf-8-sig") as f:
             logger.debug(f"Loading sample renaming config settings from: {sample_names_file}")
             for line in f:
                 s = line.strip().split("\t")
@@ -615,7 +618,7 @@ def load_replace_names(replace_names_file: Path):
     # Annotation-only module names: `global` lets linters resolve them
     global sample_names_replace  # noqa: PLW0602
     try:
-        with open(replace_names_file) as f:
+        with open(replace_names_file, encoding="utf-8-sig") as f:
             logger.debug(f"Loading sample replace config settings from: {replace_names_file}")
             for line in f:
                 s = line.strip().split("\t")
@@ -631,7 +634,7 @@ def load_show_hide(show_hide_file: Path | None = None):
     global show_hide_buttons, show_hide_patterns, show_hide_mode, show_hide_regex  # noqa: PLW0602
     if show_hide_file:
         try:
-            with open(show_hide_file) as f:
+            with open(show_hide_file, encoding="utf-8-sig") as f:
                 logger.debug(f"Loading sample renaming config settings from: {show_hide_file}")
                 for line in f:
                     s = line.strip().split("\t")
