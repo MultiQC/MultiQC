@@ -373,9 +373,10 @@ class MultiqcModule(BaseMultiqcModule):
         data_key = "# predicted genes (>= {} bp)" + ("_partial" if partial else "")
         for s_name, d in self.quast_data.items():
             thresholds = []
-            for k in d:
+            for k, v in d.items():
                 m = re.match(pattern, k)
-                if m:
+                # QUAST writes "-" when gene finding did not run for an assembly
+                if m and isinstance(v, float):
                     thresholds.append(int(m.groups()[0]))
             thresholds = sorted(set(thresholds))
             if len(thresholds) < 2:
