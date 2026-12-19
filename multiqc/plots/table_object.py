@@ -878,14 +878,21 @@ def render_html(
                 id=dt.id,
             )
 
-        # Collect conditional formatting config
-        cond_formatting_rules: dict[str, dict[str, list[dict[str, str | int | float]]]] = {}
-        if header.cond_formatting_rules:
-            cond_formatting_rules[col_anchor] = header.cond_formatting_rules
-        cond_formatting_rules.update(config.table_cond_formatting_rules)
-
-        cond_formatting_colours = header.cond_formatting_colours
-        cond_formatting_colours.extend(config.table_cond_formatting_colours)
+        # Precedence, lowest first: defaults, module (column header), user config. config.table_cond_formatting_*
+        # holds user values merged over the defaults, so user values are applied again last to beat the module.
+        user_cond_formatting_rules = config.nondefault_config.get("table_cond_formatting_rules", {})
+        cond_formatting_tiers: list[dict[str, dict[str, list[dict[str, str | int | float]]]]] = [
+            config.table_cond_formatting_rules,
+            {str(col_anchor): header.cond_formatting_rules},
+            user_cond_formatting_rules,
+        ]
+        cond_formatting_colours: dict[str, str] = {}
+        for cfc in [
+            *config.table_cond_formatting_colours,
+            *header.cond_formatting_colours,
+            *config.nondefault_config.get("table_cond_formatting_colours", []),
+        ]:
+            cond_formatting_colours.update(cfc)
 
         # Add the data table cells
         section = list(dt.section_by_id.values())[idx]
@@ -939,51 +946,49 @@ def render_html(
                     suffix = suffix.replace("&nbsp;", " ").strip()
                     valstr += "<span class='mqc_small_space'></span>" + suffix
 
-                # Conditional formatting
-                # Build empty dict for color formatting matches:
-                cmatches = {}
-                for cfc in cond_formatting_colours:
-                    for cfc_key in cfc:
-                        cmatches[cfc_key] = False
-                # Find general rules followed by column-specific rules
-                for cfk in ["all_columns", str(col_anchor), str(dt.id)]:
-                    if cfk in cond_formatting_rules:
-                        # Loop through match types
-                        for ftype in cmatches:
-                            # Loop through array of comparison types
-                            for cmp in cond_formatting_rules[cfk].get(ftype, []):
-                                try:
-                                    # Each comparison should be a dict with single key: val
-                                    if "s_eq" in cmp and str(cmp["s_eq"]).lower() == str(val).lower():
-                                        cmatches[ftype] = True
-                                    if "s_contains" in cmp and str(cmp["s_contains"]).lower() in str(val).lower():
-                                        cmatches[ftype] = True
-                                    if "s_ne" in cmp and str(cmp["s_ne"]).lower() != str(val).lower():
-                                        cmatches[ftype] = True
-                                    if "eq" in cmp and float(val) == float(cmp["eq"]):
-                                        cmatches[ftype] = True
-                                    if "ne" in cmp and float(val) != float(cmp["ne"]):
-                                        cmatches[ftype] = True
-                                    if "gt" in cmp and float(val) > float(cmp["gt"]):
-                                        cmatches[ftype] = True
-                                    if "lt" in cmp and float(val) < float(cmp["lt"]):
-                                        cmatches[ftype] = True
-                                    if "ge" in cmp and float(val) >= float(cmp["ge"]):
-                                        cmatches[ftype] = True
-                                    if "le" in cmp and float(val) <= float(cmp["le"]):
-                                        cmatches[ftype] = True
-                                except Exception as e:
-                                    logger.warning(
-                                        f"Not able to apply table conditional formatting to '{val}' ({cmp}): {e}"
-                                    )
-                # Apply HTML in order of config keys
+                # A later tier's match replaces the badge colour; within a tier, the last matching colour wins
                 badge_col = None
-                for cfc in cond_formatting_colours:
-                    for cfc_key in cfc:  # should always be one, but you never know
+                for tier_rules in cond_formatting_tiers:
+                    cmatches = {cfc_key: False for cfc_key in cond_formatting_colours}
+                    # Find general rules followed by column-specific rules
+                    for cfk in ["all_columns", str(col_anchor), str(dt.id)]:
+                        if cfk in tier_rules:
+                            # Loop through match types
+                            for ftype in cmatches:
+                                # Loop through array of comparison types
+                                for cmp in tier_rules[cfk].get(ftype, []):
+                                    try:
+                                        # Each comparison should be a dict with single key: val
+                                        if "s_eq" in cmp and str(cmp["s_eq"]).lower() == str(val).lower():
+                                            cmatches[ftype] = True
+                                        if "s_contains" in cmp and str(cmp["s_contains"]).lower() in str(val).lower():
+                                            cmatches[ftype] = True
+                                        if "s_ne" in cmp and str(cmp["s_ne"]).lower() != str(val).lower():
+                                            cmatches[ftype] = True
+                                        if "eq" in cmp and float(val) == float(cmp["eq"]):
+                                            cmatches[ftype] = True
+                                        if "ne" in cmp and float(val) != float(cmp["ne"]):
+                                            cmatches[ftype] = True
+                                        if "gt" in cmp and float(val) > float(cmp["gt"]):
+                                            cmatches[ftype] = True
+                                        if "lt" in cmp and float(val) < float(cmp["lt"]):
+                                            cmatches[ftype] = True
+                                        if "ge" in cmp and float(val) >= float(cmp["ge"]):
+                                            cmatches[ftype] = True
+                                        if "le" in cmp and float(val) <= float(cmp["le"]):
+                                            cmatches[ftype] = True
+                                    except Exception as e:
+                                        logger.warning(
+                                            f"Not able to apply table conditional formatting to '{val}' ({cmp}): {e}"
+                                        )
+                    for cfc_key, cfc_colour in cond_formatting_colours.items():
                         if cmatches[cfc_key]:
-                            badge_col = cfc[cfc_key]
+                            badge_col = cfc_colour
                 if badge_col is not None:
-                    valstr = f'<span class="badge" style="background-color:{badge_col}">{valstr}</span>'
+                    text_col = ";color:inherit" if mqc_colour.is_translucent(badge_col) else ""
+                    valstr = (
+                        f'<span class="badge cond-badge" style="background-color:{badge_col}{text_col}">{valstr}</span>'
+                    )
 
                 # Determine background color based on scale. Only relevant for hashable values. If value is for some
                 # reason a dict or a list, it's not hashable and the logic determining the color will not work.

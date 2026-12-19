@@ -69,7 +69,7 @@ def load_versions_from_config() -> dict[str, dict[str, list[str]]]:
     versions_from_files: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     for f in report.files.get(ModuleId("software_versions"), []):
         file_name = os.path.join(f["root"], f["fn"])
-        with open(file_name) as fh:
+        with open(file_name, encoding="utf-8-sig") as fh:
             log.debug(f"Reading software versions settings from: {file_name}")
             try:
                 versions_from_one_file = yaml.load(
