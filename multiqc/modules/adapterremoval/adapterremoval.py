@@ -62,12 +62,6 @@ class MultiqcModule(BaseMultiqcModule):
             anchor="adapterremoval",
             href="https://github.com/mikkelschubert/adapterremoval",
             info="Removes adapter sequences, trims low quality bases from 3' ends, or merges overlapping pairs into consensus",
-            extra="AdapterRemoval searches for and removes remnant adapter sequences from High-Throughput "
-            "Sequencing (HTS) data and (optionally) trims low quality bases from the 3' end of "
-            "reads following adapter removal. It can analyze both single end and paired end data, "
-            "and can be used to merge overlapping paired-ended reads into (longer) consensus sequences. "
-            "Additionally, the AdapterRemoval may be used to recover a consensus adapter sequence for "
-            "paired-ended data, for which this information is not available.",
             doi=["10.1186/s13104-016-1900-2", "10.1186/1756-0500-5-337"],
             license="GNU General Public License v3.0",
             license_url="https://github.com/mikkelschubert/adapterremoval/blob/main/LICENSE",
@@ -468,14 +462,17 @@ class MultiqcModule(BaseMultiqcModule):
         if not retained_data:
             return
 
+        retained_chart_helptext = ""
         if "percent_collapsed" in available:
-            retained_chart_description = "The number of input sequences that were retained, collapsed, and discarded. Be aware that the number of collapsed reads in the output FASTQ will be half of the numbers displayed in this plot, because both R1 and R2 of the collapsed sequences are counted here."
+            retained_chart_description = "The number of input sequences that were retained, collapsed, and discarded."
+            retained_chart_helptext = "The number of collapsed reads in the output FASTQ is half of the number shown in this plot, because both R1 and R2 of the collapsed sequences are counted here."
         else:
             retained_chart_description = "The number of input sequences that were retained and discarded."
         self.add_section(
             name="Retained and Discarded Reads",
             anchor=f"{self.anchor}_retained",
             description=retained_chart_description,
+            helptext=retained_chart_helptext,
             plot=bargraph.plot(retained_data, cats_pec, pconfig),
         )
 
@@ -558,8 +555,6 @@ class MultiqcModule(BaseMultiqcModule):
             helptext="""
             Reads are discarded by the first filter that they fail, so each read is counted once.
             Both mates are counted if a collapsed read is discarded.
-
-            This is only available for AdapterRemoval v3.
             """,
             plot=bargraph.plot(
                 self.v3_filters,
@@ -585,8 +580,6 @@ class MultiqcModule(BaseMultiqcModule):
             The insert size can only be inferred if the two mates of a pair overlap. Inserts that are too long
             for the mates to overlap are missing from this plot, so it does not show the full distribution
             for libraries with long inserts.
-
-            This is only available for paired-end data processed with AdapterRemoval v3.
             """,
             plot=linegraph.plot(
                 self.v3_insert_sizes,
