@@ -983,9 +983,9 @@ def render_html(
                         if cmatches[cfc_key]:
                             badge_col = cfc[cfc_key]
                 if badge_col is not None:
-                    text_col = mqc_colour.contrasting_text_colour(badge_col)
+                    text_col = ";color:inherit" if mqc_colour.is_translucent(badge_col) else ""
                     valstr = (
-                        f'<span class="badge" style="background-color:{badge_col};color:{text_col}">{valstr}</span>'
+                        f'<span class="badge cond-badge" style="background-color:{badge_col}{text_col}">{valstr}</span>'
                     )
 
                 # Determine background color based on scale. Only relevant for hashable values. If value is for some

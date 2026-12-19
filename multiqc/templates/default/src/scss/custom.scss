@@ -649,6 +649,11 @@ td.column-hidden {
     height: auto;
   }
 }
+// Conditional-formatting badges: white text is hard to read on their colours in dark mode.
+// Translucent badges override this with an inline color:inherit.
+[data-bs-theme="dark"] .cond-badge {
+  color: #000;
+}
 // Fake dark-mode theme for static image plots in dark mode
 [data-bs-theme="dark"] .mqc_mplplot img {
   filter: invert(1) hue-rotate(180deg) brightness(1.5) contrast(0.81);

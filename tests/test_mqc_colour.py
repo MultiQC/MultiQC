@@ -1,7 +1,7 @@
 import pytest
 
 from multiqc.plots.table_object import SECTION_COLORS
-from multiqc.utils.mqc_colour import color_to_rgb_string, contrasting_text_colour
+from multiqc.utils.mqc_colour import color_to_rgb_string, is_translucent
 
 
 @pytest.mark.parametrize(
@@ -32,15 +32,8 @@ def test_table_section_colors_convert_without_warning(color, caplog):
 
 
 @pytest.mark.parametrize(
-    "background, expected",
-    [
-        ("#337ab7", "#fff"),
-        ("#5cb85c", "#000"),
-        ("#f0ad4e", "#000"),
-        ("navy", "#fff"),
-        ("rgb(255,255,0)", "#000"),
-        ("rgba(27,158,119,0.5)", "inherit"),
-    ],
+    "colour, expected",
+    [("#5cb85c", False), ("red", False), ("rgba(27,158,119,0.5)", True), ("rgba(27,158,119,1)", False)],
 )
-def test_contrasting_text_colour(background, expected):
-    assert contrasting_text_colour(background) == expected
+def test_is_translucent(colour, expected):
+    assert is_translucent(colour) == expected
