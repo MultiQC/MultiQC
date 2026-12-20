@@ -549,9 +549,7 @@ def plot(
     if inputs.is_empty():
         return None
 
-    plot = BarPlot.from_inputs(inputs)
-    inputs.register()
-    return plot
+    return BarPlot.from_inputs(inputs)
 
 
 class Category(BaseModel):
@@ -821,6 +819,7 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
                 plot_samples.append(ordered_samples_names)
                 plot_data.append(cat_data_dicts)
 
+        inputs.register()
         if not plot_samples:
             return None
 

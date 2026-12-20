@@ -40,6 +40,7 @@ def test_rerun_parquet(data_dir, tmp_path):
     run_b_dir.mkdir()
     multiqc.run(run_a_dir / "multiqc_data" / "multiqc.parquet", cfg=ClConfig(output_dir=run_b_dir, strict=True))
     assert report.creation_date.utcoffset() == timedelta(0)
+    assert set(report.current_plot_inputs) == set(report.plot_by_id)
 
     # Compare reports
     with open(run_b_dir / "multiqc_data" / "multiqc_data.json") as f:
