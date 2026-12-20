@@ -28,6 +28,7 @@ GENERAL_STATS_ANCHOR = Anchor("general_stats_table")
 
 Block = Literal["report", "tables"]
 DType = Literal["int", "float", "str", "bool", "mixed"]
+_DTYPES: dict[type, DType] = {bool: "bool", int: "int", float: "float", str: "str"}
 
 
 class Run(BaseModel):
@@ -146,23 +147,25 @@ def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[HeaderRecord | Module
         module_by_plot = {s.plot_anchor: s.module_anchor for s in report.get_all_sections() if s.plot_anchor}
         # current_plot_inputs also holds plots whose section was dropped (remove_sections, ModuleNoSamplesFound)
         tables = [
-            inputs
+            (inputs, _column_orders(inputs.dt))
             for anchor, inputs in report.current_plot_inputs.items()
             if isinstance(inputs, ViolinPlotInputData) and anchor in report.plot_by_id
         ]
-        for inputs in tables:
-            yield _table_record(inputs, module_by_plot.get(inputs.anchor))
-        for inputs in tables:
-            yield from _table_rows_records(inputs.anchor, inputs.dt, chunk_size)
+        for inputs, orders in tables:
+            yield _table_record(inputs, orders, module_by_plot.get(inputs.anchor))
+        for inputs, orders in tables:
+            yield from _table_rows_records(inputs.anchor, inputs.dt, orders, chunk_size)
 
 
 def write_jsonl(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Path:
     path = data_dir / ("multiqc.jsonl.gz" if config.data_json_compress else "multiqc.jsonl")
-    with gzip.open(path, "wt", encoding="utf-8") if config.data_json_compress else path.open("w") as f:
-        n = 0
-        for record in iter_records(chunk_size):
+    with (
+        gzip.open(path, "wt", encoding="utf-8", compresslevel=6)
+        if config.data_json_compress
+        else path.open("w", encoding="utf-8")
+    ) as f:
+        for n, record in enumerate(iter_records(chunk_size), 1):
             f.write(record.model_dump_json(exclude_none=True) + "\n")
-            n += 1
         f.write(EndRecord(id=report.report_uuid, records=n).model_dump_json() + "\n")
     return path
 
@@ -198,19 +201,19 @@ def _module_record(mod: BaseMultiqcModule, with_report: bool) -> ModuleRecord:
     return record
 
 
-def _table_record(inputs: ViolinPlotInputData, module: Anchor | None) -> TableRecord:
-    dt = inputs.dt
+def _table_record(
+    inputs: ViolinPlotInputData, orders: dict[SectionKey, list[ColumnKey]], module: Anchor | None
+) -> TableRecord:
     sections: dict[str, TableSection] = {}
-    for key, column_order in _column_orders(dt).items():
-        section = dt.section_by_id[key]
+    for key, column_order in orders.items():
+        section = inputs.dt.section_by_id[key]
         rows = [row for group_rows in section.rows_by_sgroup.values() for row in group_rows]
         columns: dict[str, Column] = {}
         for col_key in column_order:
             meta = section.column_by_key[col_key]
             cells = [row.data[col_key] for row in rows if col_key in row.data]
             columns[col_key] = Column(
-                # DataTable has applied and dropped any modify function or callable format
-                **meta.model_dump(mode="json", exclude_none=True, exclude={"modify"}),
+                **meta.model_dump(mode="json", exclude_none=True),
                 dtype=_dtype(_value(cell.raw) for cell in cells),
                 modified=any(not _same(cell.raw, cell.mod) for cell in cells),
             )
@@ -229,8 +232,10 @@ def _table_record(inputs: ViolinPlotInputData, module: Anchor | None) -> TableRe
     )
 
 
-def _table_rows_records(anchor: Anchor, dt: DataTable, chunk_size: int) -> Iterator[TableRowsRecord]:
-    for key, column_order in _column_orders(dt).items():
+def _table_rows_records(
+    anchor: Anchor, dt: DataTable, orders: dict[SectionKey, list[ColumnKey]], chunk_size: int
+) -> Iterator[TableRowsRecord]:
+    for key, column_order in orders.items():
         section = dt.section_by_id[key]
         grouped_rows = [(group, row) for group, rows in section.rows_by_sgroup.items() for row in rows]
         for start in range(0, len(grouped_rows), chunk_size):
@@ -281,15 +286,7 @@ def _value(v: ValueT) -> ValueT:
 
 
 def _dtype(values: Iterable[ValueT]) -> DType | None:
-    types: set[DType] = set()
-    for v in values:
-        # bool before int, as bool is a subclass of int
-        for t, name in ((bool, "bool"), (int, "int"), (float, "float"), (str, "str")):
-            if isinstance(v, t):
-                types.add(name)  # type: ignore[arg-type]
-                break
-        else:
-            types.add("mixed")
+    types = {_DTYPES.get(type(v), "mixed") for v in values}
     if types == {"int", "float"}:
         return "float"
     if len(types) == 1:
