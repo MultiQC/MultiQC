@@ -119,7 +119,7 @@ html_ids_by_scope: dict[str | None, set[Anchor]] = defaultdict(set)
 
 # relative paths to parquet files to combine data from previous runs
 plot_input_data: dict[Anchor, NormalizedPlotInputData] = {}
-# inputs of every plot in this report, including ones loaded from previous runs, for data exports
+# inputs of every plot built in this run, for data exports; also has plots dropped from the report (see plot_by_id)
 current_plot_inputs: dict[Anchor, NormalizedPlotInputData] = {}
 # plot objects to retried when plots are rendered, for ai, and for interactive use
 plot_by_id: dict[Anchor, Plot[Any, Any] | str] = {}

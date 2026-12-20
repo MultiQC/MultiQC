@@ -4,6 +4,7 @@ Python environment, such as Jupyter notebooks.
 """
 
 import logging
+import uuid
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
@@ -352,6 +353,8 @@ def add_custom_content_section(
         info=description,
         comment=comment,
     )
+    module.origin = "multiqc"
+    module.custom_content = True
     module.add_section(
         name=name,
         anchor=Anchor(anchor),
@@ -444,6 +447,9 @@ def write_report(
     update_config(cfg=ClConfig(**params))
 
     check_version(write_report.__name__)
+
+    # Browser autosave and AI caches key on this, so each written report needs its own
+    report.report_uuid = str(uuid.uuid4())
 
     html_content = None
     try:

@@ -17,7 +17,6 @@ import plotly.graph_objects as go  # type: ignore
 import polars as pl
 
 from multiqc import config, report
-from multiqc.core import plot_data_store
 from multiqc.plots import table_object
 from multiqc.plots.plot import BaseDataset, NormalizedPlotInputData, Plot, PlotType, plot_anchor
 from multiqc.plots.table_object import (
@@ -130,7 +129,7 @@ class ViolinPlotInputData(NormalizedPlotInputData[TableConfig]):
                         samples_data[str(sample_name)] = {
                             "anchor": "",  # column is prefixed with table anchor instead
                             "type": "table_row",
-                            "creation_date": plot_data_store.parquet_creation_date(self.creation_date),
+                            "creation_date": self.creation_date,
                             "plot_type": None,
                             "plot_input_data": None,
                             "sample": str(sample_name),

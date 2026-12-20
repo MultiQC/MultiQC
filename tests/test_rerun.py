@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import polars as pl
 import pytest
@@ -39,6 +40,7 @@ def test_rerun_parquet(data_dir, tmp_path):
     run_b_dir.mkdir()
     multiqc.run(run_a_dir / "multiqc_data" / "multiqc.parquet", cfg=ClConfig(output_dir=run_b_dir, strict=True))
     assert report.creation_date.utcoffset() == timedelta(0)
+    assert set(report.current_plot_inputs) == set(report.plot_by_id)
 
     # Compare reports
     with open(run_b_dir / "multiqc_data" / "multiqc_data.json") as f:
@@ -591,10 +593,11 @@ def test_rerun_parquet_follows_module_order(tmp_path):
     assert [m.anchor for m in report.modules] == ["samtools_a", "featurecounts", "samtools_b"]
 
 
+@pytest.mark.parametrize("tz", [timezone(timedelta(hours=-5)), ZoneInfo("America/New_York")])
 @pytest.mark.parametrize("parquet_format", ["long", "wide"])
-def test_parquet_creation_date_is_utc_on_every_row(parquet_format, monkeypatch):
+def test_parquet_creation_date_is_utc_on_every_row(parquet_format, tz, monkeypatch):
     monkeypatch.setattr(config, "parquet_format", parquet_format)
-    report.creation_date = datetime(2026, 12, 20, 9, 39, tzinfo=timezone(timedelta(hours=-5)))
+    report.creation_date = datetime(2026, 12, 20, 9, 39, tzinfo=tz)
     ViolinPlotInputData.create_from_sections(
         data={SectionKey("A"): {"s1": {"x": 1.0}}},
         headers={SectionKey("A"): {ColumnKey("x"): {}}},

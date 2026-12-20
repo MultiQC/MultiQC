@@ -229,6 +229,8 @@ class LoadMultiqcData(BaseMultiqcModule):
                     mod.versions = versions
                     mod.intro = intro
                     mod.comment = comment
+                    mod.origin = mod_dict.get("origin")
+                    mod.custom_content = mod_dict.get("custom_content", False)
 
                     # Check for duplicate modules and merge if found (same logic as exec_modules.py)
                     existing_mod = None
@@ -338,6 +340,9 @@ class LoadMultiqcData(BaseMultiqcModule):
                         if software_name not in self.collected_software_versions:
                             self.collected_software_versions[software_name] = []
                         self.collected_software_versions[software_name].extend(versions_list)
+
+            for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
+                report.general_stats_modules.setdefault(section_key, module_anchor)
 
             # Load data sources
             if "data_sources" in metadata:

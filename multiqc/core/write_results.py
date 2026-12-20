@@ -373,6 +373,7 @@ def _render_general_stats_table(plots_dir_name: str) -> Plot | None:
     for i in empty_keys:
         del report.general_stats_data[i]
         del report.general_stats_headers[i]
+        report.general_stats_modules.pop(i, None)
 
     # all_hidden = True
     for headers in report.general_stats_headers.values():
