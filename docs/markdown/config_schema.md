@@ -649,6 +649,32 @@ Write a single JSON file containing all parsed data, for re-running MultiQC late
 
 Include raw values (before any normalisation or filtering) in the dumped JSON.
 
+#### `data_json_versions`
+
+**Type**: <code>List[Literal[1, 2]]</code> (default: `[1]`)
+
+Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema, still in development.
+
+**Example**:
+
+```yaml
+data_json_versions:
+  - 1
+  - 2
+```
+
+#### `data_json_include`
+
+**Type**: <code>List[Literal["report", "tables"]]</code> (default: `["report","tables"]`)
+
+Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions.
+
+#### `data_json_compress`
+
+**Type**: <code>bool</code> (default: `true`)
+
+Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.
+
 ### Plot export
 
 #### `export_plots`

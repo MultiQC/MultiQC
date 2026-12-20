@@ -115,6 +115,9 @@ make_data_dir: bool
 zip_data_dir: bool
 data_dump_file: bool
 data_dump_file_write_raw: bool | None
+data_json_versions: list[Literal[1, 2]]
+data_json_include: list[Literal["report", "tables"]]
+data_json_compress: bool
 megaqc_url: str
 megaqc_access_token: str | None
 megaqc_timeout: int

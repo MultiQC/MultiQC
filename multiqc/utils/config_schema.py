@@ -449,6 +449,22 @@ class MultiQCConfig(BaseModel):
             data_dump_file_write_raw: bool | None = cfg(
                 "Include raw values (before any normalisation or filtering) in the dumped JSON.",
             )
+            data_json_versions: list[Literal[1, 2]] | None = cfg(
+                (
+                    "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. "
+                    "2 is multiqc.jsonl.gz, JSON Lines with a published schema, still in development."
+                ),
+                examples=[[1, 2]],
+            )
+            data_json_include: list[Literal["report", "tables"]] | None = cfg(
+                (
+                    "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, "
+                    "'tables' is every table, including general stats, with its column definitions."
+                ),
+            )
+            data_json_compress: bool | None = cfg(
+                "Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.",
+            )
         with group("Plot export"):
             export_plots: bool | None = cfg(
                 "Save each plot as a static image (formats set by export_plot_formats).",

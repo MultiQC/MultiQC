@@ -1542,6 +1542,60 @@
       "section": "Output Options",
       "title": "Data Dump File Write Raw"
     },
+    "data_json_versions": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [1, 2],
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema, still in development.",
+      "examples": [[1, 2]],
+      "group": "Data dump",
+      "section": "Output Options",
+      "title": "Data Json Versions"
+    },
+    "data_json_include": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": ["report", "tables"],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions.",
+      "group": "Data dump",
+      "section": "Output Options",
+      "title": "Data Json Include"
+    },
+    "data_json_compress": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.",
+      "group": "Data dump",
+      "section": "Output Options",
+      "title": "Data Json Compress"
+    },
     "export_plots": {
       "anyOf": [
         {

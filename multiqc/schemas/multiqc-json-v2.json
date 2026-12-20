@@ -1,0 +1,522 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MultiQC data export, one line of multiqc.jsonl",
+  "$defs": {
+    "Column": {
+      "additionalProperties": true,
+      "description": "Column definition. Holds the table column config as well as the fields below.",
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "namespace": {
+          "title": "Namespace",
+          "type": "string"
+        },
+        "hidden": {
+          "title": "Hidden",
+          "type": "boolean"
+        },
+        "dtype": {
+          "anyOf": [
+            {
+              "enum": ["int", "float", "str", "bool", "mixed"],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Type of the values. Absent when the column has none",
+          "title": "Dtype"
+        },
+        "modified": {
+          "description": "The report shows values that differ from the raw values",
+          "title": "Modified",
+          "type": "boolean"
+        }
+      },
+      "required": ["title", "description", "namespace", "hidden", "modified"],
+      "title": "Column",
+      "type": "object"
+    },
+    "Display": {
+      "properties": {
+        "mod": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mod"
+        },
+        "fmt": {
+          "title": "Fmt",
+          "type": "string"
+        }
+      },
+      "required": ["fmt"],
+      "title": "Display",
+      "type": "object"
+    },
+    "EndRecord": {
+      "properties": {
+        "type": {
+          "const": "end",
+          "default": "end",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Run ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "records": {
+          "description": "Number of lines before this one",
+          "title": "Records",
+          "type": "integer"
+        }
+      },
+      "required": ["id", "records"],
+      "title": "EndRecord",
+      "type": "object"
+    },
+    "HeaderRecord": {
+      "properties": {
+        "type": {
+          "const": "header",
+          "default": "header",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Run ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 2,
+          "default": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "includes": {
+          "description": "Blocks written to this file",
+          "items": {
+            "enum": ["report", "tables"],
+            "type": "string"
+          },
+          "title": "Includes",
+          "type": "array"
+        }
+      },
+      "required": ["id", "run", "includes"],
+      "title": "HeaderRecord",
+      "type": "object"
+    },
+    "ModuleRecord": {
+      "properties": {
+        "type": {
+          "const": "module",
+          "default": "module",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Module anchor, unique within the run. Other records refer to modules by it",
+          "title": "Id",
+          "type": "string"
+        },
+        "module_id": {
+          "description": "Not unique when a module runs more than once",
+          "title": "Module Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Python distribution that provided the module",
+          "title": "Origin"
+        },
+        "custom_content": {
+          "title": "Custom Content",
+          "type": "boolean"
+        },
+        "versions": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Versions",
+          "type": "object"
+        },
+        "info": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Info"
+        },
+        "intro": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Intro"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment"
+        },
+        "sections": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sections"
+        }
+      },
+      "required": ["id", "module_id", "name", "custom_content", "versions"],
+      "title": "ModuleRecord",
+      "type": "object"
+    },
+    "Run": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "ISO 8601, UTC",
+          "title": "Created At",
+          "type": "string"
+        },
+        "multiqc_version": {
+          "title": "Multiqc Version",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment"
+        },
+        "header_info": {
+          "default": [],
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Header Info",
+          "type": "array"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        }
+      },
+      "required": ["id", "created_at", "multiqc_version", "command"],
+      "title": "Run",
+      "type": "object"
+    },
+    "TableRecord": {
+      "properties": {
+        "type": {
+          "const": "table",
+          "default": "table",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Table anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "module": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Module anchor. Absent for general stats",
+          "title": "Module"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "show_table_by_default": {
+          "title": "Show Table By Default",
+          "type": "boolean"
+        },
+        "pconfig": {
+          "additionalProperties": true,
+          "title": "Pconfig",
+          "type": "object"
+        },
+        "sections": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TableSection"
+          },
+          "title": "Sections",
+          "type": "object"
+        }
+      },
+      "required": ["id", "show_table_by_default", "pconfig", "sections"],
+      "title": "TableRecord",
+      "type": "object"
+    },
+    "TableRowsRecord": {
+      "properties": {
+        "type": {
+          "const": "table_rows",
+          "default": "table_rows",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Table anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "section": {
+          "title": "Section",
+          "type": "string"
+        },
+        "rows": {
+          "additionalProperties": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "description": "Raw values, in column_order. NaN is null",
+          "title": "Rows",
+          "type": "object"
+        },
+        "groups": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sample group of each row, if any differ from the row",
+          "title": "Groups"
+        },
+        "display": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Display"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Column, then row: the value and text the report shows, where the column definition can't reproduce them from the raw value (a modify or format function was applied)",
+          "title": "Display"
+        }
+      },
+      "required": ["id", "section", "rows"],
+      "title": "TableRowsRecord",
+      "type": "object"
+    },
+    "TableSection": {
+      "properties": {
+        "module": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Module anchor. Set for general stats sections only",
+          "title": "Module"
+        },
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Column"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "column_order": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Column Order",
+          "type": "array"
+        }
+      },
+      "required": ["columns", "column_order"],
+      "title": "TableSection",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "end": "#/$defs/EndRecord",
+      "header": "#/$defs/HeaderRecord",
+      "module": "#/$defs/ModuleRecord",
+      "table": "#/$defs/TableRecord",
+      "table_rows": "#/$defs/TableRowsRecord"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/HeaderRecord"
+    },
+    {
+      "$ref": "#/$defs/ModuleRecord"
+    },
+    {
+      "$ref": "#/$defs/TableRecord"
+    },
+    {
+      "$ref": "#/$defs/TableRowsRecord"
+    },
+    {
+      "$ref": "#/$defs/EndRecord"
+    }
+  ]
+}

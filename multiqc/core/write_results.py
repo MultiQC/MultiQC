@@ -20,7 +20,7 @@ from markupsafe import Markup
 
 from multiqc import config, report
 from multiqc.base_module import Section
-from multiqc.core import log_and_rich, plot_data_store, plugin_hooks, tmp_dir
+from multiqc.core import data_export, log_and_rich, plot_data_store, plugin_hooks, tmp_dir
 from multiqc.core.exceptions import NoAnalysisFound
 from multiqc.core.log_and_rich import iterate_using_progress_bar
 from multiqc.plots import table
@@ -460,8 +460,10 @@ def _write_data_files(data_dir: Path) -> None:
     report.dois_tofile(data_dir, report.modules)
 
     # Data Export / MegaQC integration - save report data to file or send report data to an API endpoint
-    if config.data_dump_file or (config.megaqc_url and config.megaqc_upload):
+    if (config.data_dump_file and 1 in config.data_json_versions) or (config.megaqc_url and config.megaqc_upload):
         report.multiqc_dump_json(data_dir)
+    if config.data_dump_file and 2 in config.data_json_versions:
+        data_export.write_jsonl(data_dir)
 
     if config.development:
         with (data_dir / "multiqc_plots.js").open("w") as f:
