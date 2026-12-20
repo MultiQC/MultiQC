@@ -10,7 +10,6 @@ __lazy_modules__ = ["polars"]
 import json
 import logging
 import os
-from datetime import datetime, timezone
 from re import Pattern
 from typing import Any
 
@@ -51,15 +50,10 @@ def fix_creation_date(df: pl.DataFrame) -> pl.DataFrame:
     Fix for Iceberg. Iceberg never keeps an arbitrary zone offset in the data –
     a value that has a zone is normalised to UTC, and the zone itself is discarded.
     """
-    return df.with_columns(pl.col("creation_date").dt.replace_time_zone(None))
-
-
-def parquet_creation_date(dt: datetime) -> datetime:
-    """
-    Naive UTC, so that every row of the file agrees. A naive input was read back from
-    parquet and is already normalised.
-    """
-    return dt.astimezone(timezone.utc).replace(tzinfo=None) if dt.tzinfo else dt
+    col = pl.col("creation_date")
+    if getattr(df.schema["creation_date"], "time_zone", None):
+        col = col.dt.convert_time_zone("UTC")
+    return df.with_columns(col.dt.replace_time_zone(None))
 
 
 def append_to_parquet(df: pl.DataFrame) -> None:
@@ -239,7 +233,7 @@ def save_report_metadata() -> None:
         {
             "type": ["run_metadata"],
             "anchor": ["run_metadata"],
-            "creation_date": [parquet_creation_date(report.creation_date)],
+            "creation_date": [report.creation_date],
             "config": [json.dumps(config_dict)],
             "data_sources": [json.dumps(data_sources_dict)],
             "multiqc_version": [config.version if hasattr(config, "version") else ""],
