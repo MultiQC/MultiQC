@@ -452,9 +452,9 @@ class MultiQCConfig(BaseModel):
             data_json_versions: list[Literal[1, 2]] | None = cfg(
                 (
                     "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. "
-                    "2 is multiqc.jsonl.gz, JSON Lines with a published schema, still in development."
+                    "2 is multiqc.jsonl.gz, JSON Lines with a published schema."
                 ),
-                examples=[[1, 2]],
+                examples=[[2]],
             )
             data_json_include: list[Literal["report", "tables"]] | None = cfg(
                 (

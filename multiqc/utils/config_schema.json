@@ -1556,8 +1556,8 @@
         }
       ],
       "default": null,
-      "description": "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema, still in development.",
-      "examples": [[1, 2]],
+      "description": "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema.",
+      "examples": [[2]],
       "group": "Data dump",
       "section": "Output Options",
       "title": "Data Json Versions"

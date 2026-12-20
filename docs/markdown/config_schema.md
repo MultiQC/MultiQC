@@ -651,15 +651,14 @@ Include raw values (before any normalisation or filtering) in the dumped JSON.
 
 #### `data_json_versions`
 
-**Type**: <code>List[Literal[1, 2]]</code> (default: `[1]`)
+**Type**: <code>List[Literal[1, 2]]</code> (default: `[1,2]`)
 
-Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema, still in development.
+Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema.
 
 **Example**:
 
 ```yaml
 data_json_versions:
-  - 1
   - 2
 ```
 

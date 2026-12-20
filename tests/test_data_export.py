@@ -18,8 +18,6 @@ def test_report_state_maps_plots_and_general_stats_to_modules(data_dir, tmp_path
         data_dir / "modules/fastp/SAMPLE.json", tmp_path, cfg=ClConfig(output_dir=tmp_path / "out", strict=True)
     )
 
-    assert not list((tmp_path / "out" / "multiqc_data").glob("multiqc.jsonl*")), "v2 is opt-in for now"
-
     modules = {str(m.anchor): m for m in report.modules}
     assert (modules["fastp"].origin, modules["fastp"].custom_content) == ("multiqc", False)
     assert (modules["my_bars"].origin, modules["my_bars"].custom_content) == ("multiqc", True)
@@ -37,7 +35,7 @@ def test_jsonl_export(data_dir, tmp_path):
     multiqc.run(
         data_dir / "modules/fastp/SAMPLE.json",
         tmp_path,
-        cfg=ClConfig(output_dir=tmp_path / "out", strict=True, cl_config=["data_json_versions: [1, 2]"]),
+        cfg=ClConfig(output_dir=tmp_path / "out", strict=True),
     )
     assert (out / "multiqc_data.json").exists()
 
