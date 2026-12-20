@@ -49,12 +49,14 @@ def test_module_provenance_survives_parquet_rerun(data_dir, tmp_path):
 
 def test_jsonl_export(data_dir, tmp_path):
     (tmp_path / "gs_mqc.tsv").write_text("# plot_type: 'generalstats'\nSample\tcc_metric\nsample_a\t1\n")
+    (tmp_path / "config.yaml").write_text("remove_sections: [fastp_top_overrepresented_sequences]\n")
     out = tmp_path / "out" / "multiqc_data"
     multiqc.run(
         data_dir / "modules/fastp/SAMPLE.json",
         tmp_path,
-        cfg=ClConfig(output_dir=tmp_path / "out", strict=True),
+        cfg=ClConfig(output_dir=tmp_path / "out", strict=True, config_files=[tmp_path / "config.yaml"]),
     )
+    assert "fastp_top_overrepresented_sequences_table" in report.current_plot_inputs
     assert (out / "multiqc_data.json").exists()
 
     with gzip.open(out / "multiqc.jsonl.gz", "rt", encoding="utf-8") as f:
@@ -72,6 +74,7 @@ def test_jsonl_export(data_dir, tmp_path):
     assert header.includes == ["report", "tables"]
     assert end.records == len(lines) - 1
 
+    assert {r.id for r in records if isinstance(r, data_export.TableRecord)} == {"general_stats_table"}
     gs = next(r for r in records if isinstance(r, data_export.TableRecord) and r.id == "general_stats_table")
     assert {key: section.module for key, section in gs.sections.items()} == {
         "fastp": "fastp",
@@ -103,6 +106,7 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
         pconfig={"id": "tbl", "title": "T"},
     )
     report.current_plot_inputs = {inputs.anchor: inputs}
+    report.plot_by_id = {inputs.anchor: "<table>"}
 
     def read(path: Path) -> list[dict]:
         return [json.loads(line) for line in path.read_text().splitlines()]

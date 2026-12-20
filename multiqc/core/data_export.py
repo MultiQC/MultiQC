@@ -144,7 +144,12 @@ def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[HeaderRecord | Module
 
     if "tables" in includes:
         module_by_plot = {s.plot_anchor: s.module_anchor for s in report.get_all_sections() if s.plot_anchor}
-        tables = [inputs for inputs in report.current_plot_inputs.values() if isinstance(inputs, ViolinPlotInputData)]
+        # current_plot_inputs also holds plots whose section was dropped (remove_sections, ModuleNoSamplesFound)
+        tables = [
+            inputs
+            for anchor, inputs in report.current_plot_inputs.items()
+            if isinstance(inputs, ViolinPlotInputData) and anchor in report.plot_by_id
+        ]
         for inputs in tables:
             yield _table_record(inputs, module_by_plot.get(inputs.anchor))
         for inputs in tables:
