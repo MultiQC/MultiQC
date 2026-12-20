@@ -9,7 +9,7 @@ __lazy_modules__ = ["polars"]
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
@@ -351,11 +351,15 @@ class LoadMultiqcData(BaseMultiqcModule):
                 try:
                     # Convert the datetime to a Python datetime object
                     if isinstance(metadata["creation_date"], datetime):
-                        report.creation_date = metadata["creation_date"]
+                        creation_date = metadata["creation_date"]
                     else:
                         creation_date_str = str(metadata["creation_date"])
                         # Use standard Python datetime parsing
-                        report.creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
+                        creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
+                    # The parquet metadata row stores naive UTC
+                    report.creation_date = (
+                        creation_date if creation_date.tzinfo else creation_date.replace(tzinfo=timezone.utc)
+                    )
                 except ValueError as e:
                     log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
 

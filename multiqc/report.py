@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
@@ -200,7 +201,7 @@ def reset():
     runtimes = Runtimes()
     peak_memory_bytes_per_module = {}
     diff_memory_bytes_per_module = {}
-    report_uuid = ""
+    report_uuid = str(uuid.uuid4())
 
     reset_file_search()
 

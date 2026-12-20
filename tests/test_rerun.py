@@ -1,11 +1,13 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import polars as pl
+import pytest
 
 import multiqc
+from multiqc import config, report
 from multiqc.core import tmp_dir
-from multiqc.core.plot_data_store import flush_to_parquet
+from multiqc.core.plot_data_store import flush_to_parquet, save_report_metadata
 from multiqc.core.special_case_modules.load_multiqc_data import create_plot_input_data_only
 from multiqc.core.update_config import ClConfig
 from multiqc.plots import table_object
@@ -36,6 +38,7 @@ def test_rerun_parquet(data_dir, tmp_path):
     run_b_dir = tmp_path / "run_b"
     run_b_dir.mkdir()
     multiqc.run(run_a_dir / "multiqc_data" / "multiqc.parquet", cfg=ClConfig(output_dir=run_b_dir, strict=True))
+    assert report.creation_date.utcoffset() == timedelta(0)
 
     # Compare reports
     with open(run_b_dir / "multiqc_data" / "multiqc_data.json") as f:
@@ -586,3 +589,23 @@ def test_rerun_parquet_follows_module_order(tmp_path):
     multiqc.reset()
     multiqc.parse_logs(run_b_dir / "multiqc_data" / "multiqc.parquet", config_files=[config_file], strict=True)
     assert [m.anchor for m in report.modules] == ["samtools_a", "featurecounts", "samtools_b"]
+
+
+@pytest.mark.parametrize("parquet_format", ["long", "wide"])
+def test_parquet_creation_date_is_utc_on_every_row(parquet_format, monkeypatch):
+    monkeypatch.setattr(config, "parquet_format", parquet_format)
+    report.creation_date = datetime(2026, 12, 20, 9, 39, tzinfo=timezone(timedelta(hours=-5)))
+    ViolinPlotInputData.create_from_sections(
+        data={SectionKey("A"): {"s1": {"x": 1.0}}},
+        headers={SectionKey("A"): {ColumnKey("x"): {}}},
+        pconfig={"id": "tbl", "title": "T"},
+    ).save_to_parquet()
+    save_report_metadata()
+
+    df = pl.read_parquet(tmp_dir.parquet_file())
+    assert set(df.get_column("type")) == {
+        "plot_input",
+        "table_row" if parquet_format == "wide" else "plot_input_row",
+        "run_metadata",
+    }
+    assert df.get_column("creation_date").unique().to_list() == [datetime(2026, 12, 20, 14, 39)]

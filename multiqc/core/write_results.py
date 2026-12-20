@@ -12,7 +12,6 @@ import subprocess
 import sys
 import time
 import traceback
-import uuid
 from pathlib import Path
 from typing import cast
 
@@ -612,7 +611,6 @@ def _write_html_report(to_stdout: bool, report_path: Path | None, return_html: b
 
     # Use jinja2 to render the template and overwrite
     report.analysis_files = [os.path.realpath(d) for d in report.analysis_files]
-    report.report_uuid = str(uuid.uuid4())
 
     # Allow templates to override config settings
     if hasattr(template_mod, "template_dark_mode"):
