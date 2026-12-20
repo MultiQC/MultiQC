@@ -141,15 +141,18 @@ def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[HeaderRecord | Module
     yield HeaderRecord(id=report.report_uuid, run=_run(), includes=includes)
 
     for mod in report.modules:
-        yield _module_record(mod, with_report="report" in includes)
+        if not mod.hidden:
+            yield _module_record(mod, with_report="report" in includes)
 
     if "tables" in includes:
         module_by_plot = {s.plot_anchor: s.module_anchor for s in report.get_all_sections() if s.plot_anchor}
-        # current_plot_inputs also holds plots whose section was dropped (remove_sections, ModuleNoSamplesFound)
+        # current_plot_inputs also holds plots that are not in the report: removed sections, modules that
+        # raised ModuleNoSamplesFound, or were excluded in an interactive rerun
+        in_report = module_by_plot.keys() | ({GENERAL_STATS_ANCHOR} & report.plot_by_id.keys())
         tables = [
             (inputs, _column_orders(inputs.dt))
             for anchor, inputs in report.current_plot_inputs.items()
-            if isinstance(inputs, ViolinPlotInputData) and anchor in report.plot_by_id
+            if isinstance(inputs, ViolinPlotInputData) and anchor in in_report
         ]
         for inputs, orders in tables:
             yield _table_record(inputs, orders, module_by_plot.get(inputs.anchor))
@@ -178,7 +181,8 @@ def _run() -> Run:
         title=config.title or None,
         subtitle=config.subtitle or None,
         comment=config.report_comment or None,
-        header_info=config.report_header_info or [],
+        # YAML can give dates or numbers; the report shows them as text
+        header_info=[{str(k): str(v) for k, v in d.items()} for d in config.report_header_info or []],
         command=report.multiqc_command,
     )
 

@@ -49,7 +49,10 @@ def test_module_provenance_survives_parquet_rerun(data_dir, tmp_path):
 
 def test_jsonl_export(data_dir, tmp_path):
     (tmp_path / "gs_mqc.tsv").write_text("# plot_type: 'generalstats'\nSample\tcc_metric\nsample_a\t1\n")
-    (tmp_path / "config.yaml").write_text("remove_sections: [fastp_top_overrepresented_sequences]\n")
+    (tmp_path / "tbl_mqc.tsv").write_text("# plot_type: 'table'\n# id: 'my_table'\nSample\tm\nsample_a\t1\n")
+    (tmp_path / "config.yaml").write_text(
+        "remove_sections: [fastp_top_overrepresented_sequences]\nreport_header_info: [{Date: 2024-01-01}]\n"
+    )
     out = tmp_path / "out" / "multiqc_data"
     multiqc.run(
         data_dir / "modules/fastp/SAMPLE.json",
@@ -71,10 +74,14 @@ def test_jsonl_export(data_dir, tmp_path):
     assert isinstance(header, data_export.HeaderRecord) and isinstance(end, data_export.EndRecord)
     assert header.id == header.run.id == end.id == report.report_uuid
     assert header.run.created_at.endswith("Z")
+    assert header.run.header_info == [{"Date": "2024-01-01"}]
     assert header.includes == ["report", "tables"]
     assert end.records == len(lines) - 1
 
-    assert {r.id for r in records if isinstance(r, data_export.TableRecord)} == {"general_stats_table"}
+    assert {r.id for r in records if isinstance(r, data_export.TableRecord)} == {
+        "general_stats_table",
+        "my_table-section-plot",
+    }
     gs = next(r for r in records if isinstance(r, data_export.TableRecord) and r.id == "general_stats_table")
     assert {key: section.module for key, section in gs.sections.items()} == {
         "fastp": "fastp",
@@ -82,6 +89,13 @@ def test_jsonl_export(data_dir, tmp_path):
     }
     cc_rows = next(r for r in records if isinstance(r, data_export.TableRowsRecord) and r.section == "custom_content")
     assert cc_rows.rows == {"sample_a": [1]}
+
+    # An interactive rerun with exclude_modules hides modules instead of removing them
+    next(m for m in report.modules if m.anchor == "my_table").hidden = True
+    assert {r.id for r in data_export.iter_records() if r.type in ("module", "table")} == {
+        "fastp",
+        "general_stats_table",
+    }
 
 
 def test_jsonl_table_rows(tmp_path, monkeypatch):
@@ -103,7 +117,7 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
                 ColumnKey("s"): {"format": lambda v: f"<b>{v}</b>"},
             }
         },
-        pconfig={"id": "tbl", "title": "T"},
+        pconfig={"id": "general_stats_table", "title": "T"},
     )
     report.current_plot_inputs = {inputs.anchor: inputs}
     report.plot_by_id = {inputs.anchor: "<table>"}
