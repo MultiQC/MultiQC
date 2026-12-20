@@ -565,5 +565,5 @@ class ScatterPlot(Plot[Dataset, ScatterConfig]):
             pconfig=pconf,
             anchor=inputs.anchor,
         )
-        inputs.save_to_parquet()
+        inputs.register()
         return plot

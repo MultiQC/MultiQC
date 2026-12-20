@@ -198,6 +198,10 @@ class BaseMultiqcModule:
 
         self.hidden = False
 
+        # Python distribution that provided the module, set by exec_modules from its entry point
+        self.origin: str | None = None
+        self.custom_content = False
+
         # Saved raw data. Written only if `preserve_module_raw_data` is set to `True`
         self.__saved_raw_data: dict[str, dict[str, Any]] | None = None
 
@@ -1243,6 +1247,7 @@ class BaseMultiqcModule:
         # Append to report.general_stats for later assembly into table
         report.general_stats_data[anchor] = rows_by_group
         report.general_stats_headers[anchor] = _headers  # type: ignore
+        report.general_stats_modules[anchor] = self.anchor
 
     def add_data_source(
         self,

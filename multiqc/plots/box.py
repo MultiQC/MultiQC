@@ -536,7 +536,7 @@ class BoxPlot(Plot[Dataset, BoxPlotConfig]):
             pconfig=inputs.pconfig,
             anchor=inputs.anchor,
         )
-        inputs.save_to_parquet()
+        inputs.register()
         return plot
 
 

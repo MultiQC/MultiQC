@@ -692,7 +692,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
                         pairs = dict(series.pairs)
                         series.pairs = [(x, pairs[x]) for x in xs]
 
-        inputs.save_to_parquet()
+        inputs.register()
 
         scale = mqc_colour.mqc_colour_scale("plot_defaults")
         for _, series_by_sample in enumerate(datasets):

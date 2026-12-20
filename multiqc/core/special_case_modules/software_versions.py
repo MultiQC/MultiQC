@@ -39,6 +39,7 @@ class MultiqcModule(BaseMultiqcModule):
             anchor=Anchor("multiqc_software_versions"),
             info="lists versions of software tools extracted from file contents.",
         )
+        self.origin = "multiqc"
 
         self.report_software_versions()
         self.write_software_versions_data_file()

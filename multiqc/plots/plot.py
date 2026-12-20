@@ -579,6 +579,13 @@ class NormalizedPlotInputData(BaseModel, Generic[PConfigT]):
             )
         )
 
+    def register(self) -> None:
+        """
+        Record the inputs of a plot that is going into the report, for data exports.
+        """
+        report.current_plot_inputs[self.anchor] = self
+        self.save_to_parquet()
+
     def save_to_parquet(self) -> None:
         """
         Save the plot data to a parquet file.

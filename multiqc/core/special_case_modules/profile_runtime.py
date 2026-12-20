@@ -27,6 +27,7 @@ class MultiqcModule(BaseMultiqcModule):
             anchor=Anchor("multiqc_runtime"),
             info=info,
         )
+        self.origin = "multiqc"
 
         self.alert = ""
         if config.profile_memory:

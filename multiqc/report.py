@@ -119,6 +119,8 @@ html_ids_by_scope: dict[str | None, set[Anchor]] = defaultdict(set)
 
 # relative paths to parquet files to combine data from previous runs
 plot_input_data: dict[Anchor, NormalizedPlotInputData] = {}
+# inputs of every plot in this report, including ones loaded from previous runs, for data exports
+current_plot_inputs: dict[Anchor, NormalizedPlotInputData] = {}
 # plot objects to retried when plots are rendered, for ai, and for interactive use
 plot_by_id: dict[Anchor, Plot[Any, Any] | str] = {}
 # plot dumps to embed in html and load with js
@@ -126,6 +128,8 @@ plot_data: dict[Anchor, dict[str, Any]] = {}
 
 general_stats_data: dict[SectionKey, dict[SampleGroup, list[InputRow]]]
 general_stats_headers: dict[SectionKey, dict[ColumnKey, ColumnDict]]
+# anchor of the module that added each general stats section; section keys get suffixes, so differ from it
+general_stats_modules: dict[SectionKey, Anchor]
 software_versions: dict[str, dict[str, list[str]]]  # map software tools to unique versions
 # Map group -> software -> FAIR metadata (license, DOI) shown in the Software Versions section
 software_versions_metadata: dict[str, dict[str, SoftwareVersionMetadata]]
@@ -161,8 +165,10 @@ def reset():
     global plot_data
     global plot_by_id
     global plot_input_data
+    global current_plot_inputs
     global general_stats_data
     global general_stats_headers
+    global general_stats_modules
     global software_versions
     global software_versions_metadata
     global plot_compressed_json
@@ -224,8 +230,10 @@ def reset():
     plot_data = {}
     plot_by_id = {}
     plot_input_data = {}
+    current_plot_inputs = {}
     general_stats_data = {}
     general_stats_headers = {}
+    general_stats_modules = {}
     software_versions = defaultdict(lambda: defaultdict(list))
     software_versions_metadata = defaultdict(dict)
     plot_compressed_json = ""

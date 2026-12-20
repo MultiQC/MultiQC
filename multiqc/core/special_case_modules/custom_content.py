@@ -110,6 +110,7 @@ def custom_module_classes() -> list[BaseMultiqcModule]:
         mod_cust_config[cc_id] = config_custom_data_item
 
     bm: BaseMultiqcModule = BaseMultiqcModule(name="Custom content", anchor=Anchor("custom_content"))
+    bm.custom_content = True
 
     # Now go through each of the file search patterns
     for config_custom_data_id in search_pattern_keys:
@@ -476,6 +477,7 @@ class MultiqcModule(BaseMultiqcModule):
             license_url=cc_dict.config.get("license_url"),
         )
         self.id = id
+        self.custom_content = True
 
         if "custom_content" in config.run_modules:
             # To allow file_search.include_or_exclude_modules() correctly filter these modules

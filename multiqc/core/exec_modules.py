@@ -120,6 +120,7 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
             trace_memory("before cleaning up attributes")
             for module in these_modules:
                 module.clean_child_attributes()
+                module.origin = entry_point.dist.name if entry_point.dist else None
             trace_memory("after cleaning up attributes")
 
             # Override duplicated outputs

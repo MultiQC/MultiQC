@@ -550,7 +550,7 @@ def plot(
         return None
 
     plot = BarPlot.from_inputs(inputs)
-    inputs.save_to_parquet()
+    inputs.register()
     return plot
 
 

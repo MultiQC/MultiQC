@@ -1142,7 +1142,7 @@ class ViolinPlot(Plot[Dataset, TableConfig]):
             show_table_by_default=inputs.show_table_by_default,
             anchor=inputs.anchor,
         )
-        inputs.save_to_parquet()
+        inputs.register()
         return plot
 
 
