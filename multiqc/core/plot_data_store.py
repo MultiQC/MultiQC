@@ -50,7 +50,10 @@ def fix_creation_date(df: pl.DataFrame) -> pl.DataFrame:
     Fix for Iceberg. Iceberg never keeps an arbitrary zone offset in the data –
     a value that has a zone is normalised to UTC, and the zone itself is discarded.
     """
-    return df.with_columns(pl.col("creation_date").dt.replace_time_zone(None))
+    col = pl.col("creation_date")
+    if getattr(df.schema["creation_date"], "time_zone", None):
+        col = col.dt.convert_time_zone("UTC")
+    return df.with_columns(col.dt.replace_time_zone(None))
 
 
 def append_to_parquet(df: pl.DataFrame) -> None:
