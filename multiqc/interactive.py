@@ -353,6 +353,8 @@ def add_custom_content_section(
         info=description,
         comment=comment,
     )
+    module.origin = "multiqc"
+    module.custom_content = True
     module.add_section(
         name=name,
         anchor=Anchor(anchor),

@@ -160,6 +160,9 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         if "software_versions" in metadata_df.columns and not metadata_df.get_column("software_versions").is_empty():
             result["software_versions"] = json.loads(metadata_df.get_column("software_versions")[0])
 
+        if "general_stats_modules" in metadata_df.columns and metadata_df.get_column("general_stats_modules")[0]:
+            result["general_stats_modules"] = json.loads(metadata_df.get_column("general_stats_modules")[0])
+
         return result
     except Exception as e:
         logger.error(f"Error extracting report metadata from parquet: {e}")
@@ -181,6 +184,8 @@ def save_report_metadata() -> None:
             "info": mod.info,
             "intro": mod.intro,
             "comment": mod.comment,
+            "origin": mod.origin,
+            "custom_content": mod.custom_content,
             "sections": [section.model_dump(mode="json", exclude_none=True) for section in mod.sections],
             "versions": {
                 name: [version for _, version in versions_tuples] for name, versions_tuples in mod.versions.items()
@@ -239,6 +244,7 @@ def save_report_metadata() -> None:
             "multiqc_version": [config.version if hasattr(config, "version") else ""],
             "modules": [json.dumps(modules_data)],
             "software_versions": [json.dumps(dict(report.software_versions))],
+            "general_stats_modules": [json.dumps(report.general_stats_modules)],
         }
     )
 

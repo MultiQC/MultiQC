@@ -819,11 +819,11 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
                 plot_samples.append(ordered_samples_names)
                 plot_data.append(cat_data_dicts)
 
-        inputs.register()
         if not plot_samples:
+            inputs.save_to_parquet()
             return None
 
-        return BarPlot.create(
+        plot = BarPlot.create(
             cats_lists=plot_data,
             samples_lists=plot_samples,
             pconfig=inputs.pconfig,
@@ -833,6 +833,8 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
             group_labels=inputs.group_labels,
             offset_groups=inputs.offset_groups,
         )
+        inputs.register()
+        return plot
 
     @staticmethod
     def create(
