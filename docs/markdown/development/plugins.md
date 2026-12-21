@@ -45,6 +45,10 @@ to MultiQC:
   - Allows plugins to add new custom command line options
 - `multiqc.hooks.v1`
   - Code hooks for plugins to add new functionality
+- `multiqc.data_exporters.v1`
+  - Functions that write the data of the report to a file or another place. See [Data export](#data-export)
+- `multiqc.data_loaders.v1`
+  - Objects that read such a file back, so that MultiQC can re-run or merge from it. See [Data export](#data-export)
 
 Any python program can create entry points with the same name, once installed
 MultiQC will find these and run them accordingly.
@@ -124,7 +128,9 @@ processed by MultiQC modules into a database automatically.
 
 Here, the entry point names are the hook titles, described as commented out
 lines in the core MultiQC `pyproject.toml`: `execution_start`, `config_loaded`,
-`before_modules`, `after_modules` and `execution_finish`.
+`before_modules`, `after_modules`, `before_data_export`, `after_data_export` and `execution_finish`.
+
+`before_data_export` and `after_data_export` run before and after the data export. See [Data export](#data-export).
 
 These should point to a function in your code which will be executed when
 that hook fires. Your custom code can import the core MultiQC modules to
@@ -148,3 +154,189 @@ def after_modules():
     status_string = f"MultiQC hook - {num_modules} modules reported!"
     log.critical(status_string)
 ```
+
+## Data export
+
+MultiQC writes the data of a report as a stream of typed _records_.
+The built-in exporter writes them to `multiqc_data/multiqc.jsonl.gz`.
+See [MultiQC JSON data](../usage/downstream.md#multiqc-json-data-multiqcjsonlgz) for the record types and their order.
+
+A plugin can:
+
+- Write the records somewhere else, with an exporter.
+- Read its own format back, with a loader, so that MultiQC can re-run or merge from it.
+- Run code before and after the export, with the `before_data_export` and `after_data_export` hooks.
+- Change, drop or add records, with record filters.
+- Add its own record types.
+
+All of this only runs when MultiQC writes the JSON v2 data, that is when `data_json_versions` includes `2` (the default) and `data_dump_file` is true.
+
+The record models are Pydantic models in `multiqc.core.data_export`: `HeaderRecord`, `ModuleRecord`, `SoftwareVersionsRecord`, `DataSourcesRecord`, `TableRecord`, `TableRowsRecord`, `PlotRecord`, `PlotDataRecord`, `RawRecord`, `EndRecord` and `CustomRecord`.
+`Record` is the union of them all, and `record_adapter` is a Pydantic `TypeAdapter` that turns a dict or a JSON line into the right model.
+
+### Exporters
+
+An exporter is a function that takes the records and the `multiqc_data` directory, and returns the path of what it wrote, or `None`.
+This example writes the general statistics values to a CSV file:
+
+```python
+import csv
+from collections.abc import Iterable
+from pathlib import Path
+
+from multiqc.core.data_export import Record, TableRecord, TableRowsRecord
+
+
+def export_general_stats(records: Iterable[Record], data_dir: Path) -> Path:
+    path = data_dir / "general_stats_long.csv"
+    column_order: dict[str, list[str]] = {}
+    with path.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["section", "sample", "column", "value"])
+        for record in records:
+            if isinstance(record, TableRecord) and record.id == "general_stats_table":
+                column_order = {key: section.column_order for key, section in record.sections.items()}
+            elif isinstance(record, TableRowsRecord) and record.id == "general_stats_table":
+                for row in record.rows:
+                    for column, value in zip(column_order[record.section], row.values):
+                        writer.writerow([record.section, row.sample, column, value])
+    return path
+```
+
+Register it in the `multiqc.data_exporters.v1` entry point group of your `pyproject.toml`:
+
+```toml
+[project.entry-points."multiqc.data_exporters.v1"]
+gstats_csv = "my_plugin.export:export_general_stats"
+```
+
+The `data_export_formats` config option picks which exporters run, by their entry point name.
+The default is `[jsonl]`, the built-in exporter. To run yours as well:
+
+```yaml
+data_export_formats: [jsonl, gstats_csv]
+```
+
+- The records come in file order, from the `header` record to the `end` record.
+- Read the records once. When only one exporter runs, they come from a generator.
+- When several exporters run, they all get the same list of records. Don't change the records in an exporter. Use a record filter for that.
+- If an exporter raises an error, MultiQC logs it and the other exporters still run. With `--strict`, MultiQC raises the error when all exporters are done.
+- An unknown name in `data_export_formats` gives a warning, or an error with `--strict`.
+
+### Loaders
+
+A loader reads a file back into records, so that MultiQC can make a report from it or merge it with other data.
+It is an object with two functions:
+
+```python
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+from multiqc.core.data_export import Record, record_adapter
+
+
+class JsonArrayLoader:
+    @staticmethod
+    def can_load(path: Path) -> bool:
+        return path.name.endswith("multiqc.records.json")
+
+    @staticmethod
+    def load(path: Path) -> Iterator[Record]:
+        for record in json.loads(path.read_text()):
+            yield record_adapter.validate_python(record)
+```
+
+```toml
+[project.entry-points."multiqc.data_loaders.v1"]
+records_json = "my_plugin.load:JsonArrayLoader"
+```
+
+- `load()` must give the `header` record first. It can leave out the `end` record.
+- To re-run, the `includes` field of the header must list `report`, `tables` and `plots`.
+- MultiQC offers loaders the files that the `multiqc_data` search pattern finds. Append a pattern for your file name in a `config_loaded` hook (see the example below). Don't set `sp: multiqc_data` in a config file: a list there replaces the default patterns, so MultiQC would no longer find `multiqc.jsonl.gz` or `multiqc.parquet` files.
+
+- MultiQC uses the first loader whose `can_load()` returns true. The built-in loader reads `.jsonl` and `.jsonl.gz` files.
+- MultiQC loads one file for each run. Files in the same directory with the same name before `multiqc.` are the same run. It tries files that end in `.gz` first, then other files, then `.parquet`, and stops at the first one that loads. So when your file is beside `multiqc.jsonl.gz`, MultiQC only loads yours if `multiqc.jsonl.gz` can't be loaded.
+- `multiqc.core.data_export.read_jsonl(path)` reads a `multiqc.jsonl` or `multiqc.jsonl.gz` file into records. It raises an error if the file is incomplete.
+
+### Export hooks
+
+The data export has two hooks in the `multiqc.hooks.v1` group:
+
+- `before_data_export` runs before MultiQC makes any record. You can still change config here, for example `data_export_formats`.
+- `after_data_export` runs when all exporters are done. `report.data_export_paths` lists the paths that the exporters returned.
+
+### Record filters
+
+A record filter is a function that takes a record and returns one of:
+
+- The record, changed or not.
+- `None`, to drop the record.
+- A list of records, to add records.
+
+Append filters to `report.data_export_filters` in a `before_data_export` hook.
+MultiQC empties the list after each export, so add the filter again for each export.
+This example drops the `data_sources` records, which hold file paths, and adds a record of its own after each `module` record.
+It also adds the search pattern for the loader above, and logs the exported files:
+
+```python
+import logging
+
+from multiqc import config, report
+from multiqc.core.data_export import CustomRecord, DataSourcesRecord, ModuleRecord, Record
+
+log = logging.getLogger("multiqc")
+
+
+def config_loaded():
+    config.sp["multiqc_data"].append({"fn": "*multiqc.records.json"})
+
+
+def without_file_paths(record: Record) -> Record | list[Record] | None:
+    if isinstance(record, DataSourcesRecord):
+        return None
+    if isinstance(record, ModuleRecord):
+        note = CustomRecord(type="x-myplugin-note", id=record.id, checked_by="myplugin")
+        return [record, note]
+    return record
+
+
+def before_data_export():
+    report.data_export_filters.append(without_file_paths)
+
+
+def after_data_export():
+    for path in report.data_export_paths:
+        log.info(f"Data export written to {path}")
+```
+
+```toml
+[project.entry-points."multiqc.hooks.v1"]
+config_loaded = "my_plugin.hooks:config_loaded"
+before_data_export = "my_plugin.hooks:before_data_export"
+after_data_export = "my_plugin.hooks:after_data_export"
+```
+
+- Filters run in order on every record, apart from the `end` record. The records that a filter returns go to the next filter.
+- The `header` record must stay first, and there must be only one. MultiQC raises an error otherwise.
+- MultiQC adds the `end` record after the filters, and counts the records that the filters let through.
+- MultiQC doesn't check the records that filters return when it writes them, only when it reads the file back.
+- To leave out whole blocks, such as `raw`, use the `data_json_include` config option rather than a filter. Then the `includes` field of the header stays correct.
+
+### Your own record types
+
+A plugin can add records of its own with `CustomRecord`.
+The `type` must have the form `x-<plugin>-<name>`. The plugin name can have lowercase letters, digits and underscores, and the name can also have dashes. An `id` is required. Any other fields are allowed.
+
+- MultiQC doesn't use these records, but it keeps them when it loads a file and writes them again on a re-run or merge, without duplicates. The plugin doesn't have to be installed for this.
+- A loaded record is not written again if the record filters write a record with the same `type` and `id`. The new record replaces it.
+- Loaded records are written after all other records, before `end`, not where they were in the loaded file. Don't rely on their position.
+- Readers that don't know a record type should skip it.
+- MultiQC refuses a file with a record `type` that is neither a built-in type nor of the form `x-<plugin>-<name>`.
+
+### Stability
+
+The record models are the plugin API, and they follow the `schema_version` in the header.
+Adding an optional field is not a breaking change, so readers and plugins must accept fields they don't know.
+Removing or renaming a field is a breaking change, and needs a new `schema_version`.

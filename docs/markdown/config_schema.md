@@ -633,7 +633,7 @@ data_format_extensions:
 
 **Type**: <code>Literal["long", "wide"]</code> (default: `"long"`)
 
-Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val_raw_type, val_str), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.
+Parquet table layout. 'long' has one row per table cell (sample, metric, val_raw, val_mod, val_fmt), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.
 
 ### Data dump
 
@@ -641,13 +641,67 @@ Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val
 
 **Type**: <code>bool</code> (default: `true`)
 
-Write a single JSON file containing all parsed data, for re-running MultiQC later.
+Write the JSON data files chosen by data_json_versions. MultiQC can re-run from multiqc.jsonl.gz.
 
 #### `data_dump_file_write_raw`
 
 **Type**: <code>bool</code> (default: `true`)
 
-Include raw values (before any normalisation or filtering) in the dumped JSON.
+Include the data that modules saved with write_data_file() in the JSON data files: report_saved_raw_data in multiqc_data.json, and the 'raw' block in multiqc.jsonl.gz.
+
+#### `data_json_versions`
+
+**Type**: <code>List[Literal[1, 2]]</code> (default: `[1,2]`)
+
+Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is the JSON v2 record stream, sent to the exporters in data_export_formats (by default only multiqc.jsonl.gz, JSON Lines with a published schema).
+
+**Example**:
+
+```yaml
+data_json_versions:
+  - 2
+```
+
+#### `data_json_include`
+
+**Type**: <code>List[Literal["report", "tables", "plots", "raw"]]</code> (default: `["report","tables","plots","raw"]`)
+
+Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot. 'raw' is the data each module saved with write_data_file(), left out when data_dump_file_write_raw is false. Without 'report', 'tables' or 'plots', MultiQC can't re-run from the file.
+
+#### `data_json_compress`
+
+**Type**: <code>bool</code> (default: `true`)
+
+Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.
+
+#### `data_export_formats`
+
+**Type**: <code>List[str]</code> (default: `["jsonl"]`)
+
+Exporters that write the JSON v2 record stream, by their name in the multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins can add others. Used only when data_json_versions includes 2.
+
+**Example**:
+
+```yaml
+data_export_formats:
+  - jsonl
+  - sqlite
+```
+
+#### `run_external`
+
+**Type**: <code>Dict[str, Any]</code>
+
+Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as given. The --external-run-id, --external-run-name and --external-pipeline flags set the known keys.
+
+**Example**:
+
+```yaml
+run_external:
+  pipeline: nf-core/rnaseq
+  run_id: a1b2c3d4
+  run_name: happy_turing
+```
 
 ### Plot export
 
@@ -1253,7 +1307,9 @@ Override or add to the built-in module search patterns. Top-level keys are modul
 
 ```yaml
 multiqc_data:
-  fn: "*multiqc.parquet"
+  - fn: "*multiqc.parquet"
+  - fn: "*multiqc.jsonl"
+  - fn: "*multiqc.jsonl.gz"
 adapterremoval:
   fn: "*.settings"
   contents: AdapterRemoval

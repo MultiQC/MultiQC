@@ -437,17 +437,58 @@ class MultiQCConfig(BaseModel):
             )
             parquet_format: Literal["long", "wide"] | None = cfg(
                 (
-                    "Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val_raw_type, val_str), "
+                    "Parquet table layout. 'long' has one row per table cell (sample, metric, val_raw, val_mod, val_fmt), "
                     "easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), "
                     "easier for analytics but can hit column limits or mixed-type issues."
                 ),
             )
         with group("Data dump"):
             data_dump_file: bool | None = cfg(
-                "Write a single JSON file containing all parsed data, for re-running MultiQC later.",
+                "Write the JSON data files chosen by data_json_versions. MultiQC can re-run from multiqc.jsonl.gz.",
             )
             data_dump_file_write_raw: bool | None = cfg(
-                "Include raw values (before any normalisation or filtering) in the dumped JSON.",
+                (
+                    "Include the data that modules saved with write_data_file() in the JSON data files: "
+                    "report_saved_raw_data in multiqc_data.json, and the 'raw' block in multiqc.jsonl.gz."
+                ),
+            )
+            data_json_versions: list[Literal[1, 2]] | None = cfg(
+                (
+                    "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. "
+                    "2 is the JSON v2 record stream, sent to the exporters in data_export_formats "
+                    "(by default only multiqc.jsonl.gz, JSON Lines with a published schema)."
+                ),
+                examples=[[2]],
+            )
+            data_json_include: list[Literal["report", "tables", "plots", "raw"]] | None = cfg(
+                (
+                    "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, "
+                    "'tables' is every table, including general stats, with its column definitions. "
+                    "'plots' is the input data of every other plot. "
+                    "'raw' is the data each module saved with write_data_file(), left out when "
+                    "data_dump_file_write_raw is false. Without 'report', 'tables' or 'plots', MultiQC "
+                    "can't re-run from the file."
+                ),
+            )
+            data_json_compress: bool | None = cfg(
+                "Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.",
+            )
+            data_export_formats: list[str] | None = cfg(
+                (
+                    "Exporters that write the JSON v2 record stream, by their name in the "
+                    "multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins "
+                    "can add others. Used only when data_json_versions includes 2."
+                ),
+                examples=[["jsonl", "sqlite"]],
+            )
+            run_external: dict[str, Any] | None = cfg(
+                (
+                    "Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in "
+                    "multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as "
+                    "given. The --external-run-id, --external-run-name and --external-pipeline flags set the "
+                    "known keys."
+                ),
+                examples=[{"run_id": "a1b2c3d4", "run_name": "happy_turing", "pipeline": "nf-core/rnaseq"}],
             )
         with group("Plot export"):
             export_plots: bool | None = cfg(

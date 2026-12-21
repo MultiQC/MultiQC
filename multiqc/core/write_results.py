@@ -12,7 +12,6 @@ import subprocess
 import sys
 import time
 import traceback
-import uuid
 from pathlib import Path
 from typing import cast
 
@@ -21,7 +20,7 @@ from markupsafe import Markup
 
 from multiqc import config, report
 from multiqc.base_module import Section
-from multiqc.core import log_and_rich, plot_data_store, plugin_hooks, tmp_dir
+from multiqc.core import data_export, log_and_rich, plot_data_store, plugin_hooks, tmp_dir
 from multiqc.core.exceptions import NoAnalysisFound
 from multiqc.core.log_and_rich import iterate_using_progress_bar
 from multiqc.plots import table
@@ -374,6 +373,7 @@ def _render_general_stats_table(plots_dir_name: str) -> Plot | None:
     for i in empty_keys:
         del report.general_stats_data[i]
         del report.general_stats_headers[i]
+        report.general_stats_modules.pop(i, None)
 
     # all_hidden = True
     for headers in report.general_stats_headers.values():
@@ -461,8 +461,17 @@ def _write_data_files(data_dir: Path) -> None:
     report.dois_tofile(data_dir, report.modules)
 
     # Data Export / MegaQC integration - save report data to file or send report data to an API endpoint
-    if config.data_dump_file or (config.megaqc_url and config.megaqc_upload):
+    v1 = (config.data_dump_file and 1 in config.data_json_versions) or (config.megaqc_url and config.megaqc_upload)
+    v2 = config.data_dump_file and 2 in config.data_json_versions
+    if v1:
         report.multiqc_dump_json(data_dir)
+    if v2:
+        try:
+            data_export.export(data_dir)
+        except Exception as e:
+            logger.error(f"Could not export the data: {e}")
+            if config.strict:
+                raise
 
     if config.development:
         with (data_dir / "multiqc_plots.js").open("w") as f:
@@ -612,7 +621,6 @@ def _write_html_report(to_stdout: bool, report_path: Path | None, return_html: b
 
     # Use jinja2 to render the template and overwrite
     report.analysis_files = [os.path.realpath(d) for d in report.analysis_files]
-    report.report_uuid = str(uuid.uuid4())
 
     # Allow templates to override config settings
     if hasattr(template_mod, "template_dark_mode"):

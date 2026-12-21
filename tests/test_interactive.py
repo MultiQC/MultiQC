@@ -146,10 +146,12 @@ def test_write_report_multiple_times(data_dir, tmp_path):
     multiqc.parse_logs(data_dir / "modules/fastp")
     multiqc.write_report(output_dir=str(tmp_path / "a"), make_report=False)
     assert multiqc.list_modules() == ["fastp", "multiqc_software_versions"]
+    first_uuid = report.report_uuid
 
     multiqc.parse_logs(data_dir / "modules/bcftools")
     multiqc.write_report(output_dir=str(tmp_path / "b"), make_report=False)
     assert multiqc.list_modules() == ["fastp", "bcftools", "multiqc_software_versions"]
+    assert report.report_uuid != first_uuid
 
     # The last raw data keys have no JSON file left on this write
     multiqc.write_report(output_dir=str(tmp_path / "c"), make_report=False)

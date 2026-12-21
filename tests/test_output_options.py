@@ -104,9 +104,11 @@ def test_no_ai_skips_ai_report_metadata(data_dir, tmp_path, monkeypatch, no_ai, 
 
 @pytest.mark.parametrize("data_dump_file", [True, False])
 @pytest.mark.parametrize("no_megaqc_upload", [None, True])
-def test_megaqc_upload(data_dir, tmp_path, monkeypatch, data_dump_file, no_megaqc_upload):
+@pytest.mark.parametrize("versions", [[1, 2], [2]])
+def test_megaqc_upload(data_dir, tmp_path, monkeypatch, data_dump_file, no_megaqc_upload, versions):
     """
-    Verify that the MegaQC upload does not depend on data_dump_file and is skipped with no_megaqc_upload
+    Verify that the MegaQC upload does not depend on data_dump_file or data_json_versions and is skipped
+    with no_megaqc_upload
     """
     posted = []
 
@@ -121,7 +123,11 @@ def test_megaqc_upload(data_dir, tmp_path, monkeypatch, data_dump_file, no_megaq
             output_dir=tmp_path,
             no_megaqc_upload=no_megaqc_upload,
             data_format="json",
-            cl_config=["megaqc_url: http://megaqc.invalid/api", f"data_dump_file: {str(data_dump_file).lower()}"],
+            cl_config=[
+                "megaqc_url: http://megaqc.invalid/api",
+                f"data_dump_file: {str(data_dump_file).lower()}",
+                f"data_json_versions: {versions}",
+            ],
         ),
     )
 
@@ -129,6 +135,6 @@ def test_megaqc_upload(data_dir, tmp_path, monkeypatch, data_dump_file, no_megaq
     if posted:
         assert "report_general_stats_data" in posted[0]
         assert "multiqc_general_stats" in posted[0]["report_saved_raw_data"]
-    assert (tmp_path / "multiqc_data" / "multiqc_data.json").exists() == data_dump_file
+    assert (tmp_path / "multiqc_data" / "multiqc_data.json").exists() == (data_dump_file and 1 in versions)
     if not data_dump_file:
         assert (tmp_path / "multiqc_data" / "multiqc_kallisto.json").exists()

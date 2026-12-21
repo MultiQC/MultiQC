@@ -2909,7 +2909,7 @@
               multiline: false,
               type: "string",
               description:
-                "Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val_raw_type, val_str), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.",
+                "Parquet table layout. 'long' has one row per table cell (sample, metric, val_raw, val_mod, val_fmt), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.",
               default: "long",
               enum: ["long", "wide"],
               items_enum: null,
@@ -2921,7 +2921,8 @@
               deprecated: false,
               multiline: false,
               type: "boolean",
-              description: "Write a single JSON file containing all parsed data, for re-running MultiQC later.",
+              description:
+                "Write the JSON data files chosen by data_json_versions. MultiQC can re-run from multiqc.jsonl.gz.",
               default: true,
               enum: null,
               items_enum: null,
@@ -2931,11 +2932,72 @@
               deprecated: false,
               multiline: false,
               type: "boolean",
-              description: "Include raw values (before any normalisation or filtering) in the dumped JSON.",
+              description:
+                "Include the data that modules saved with write_data_file() in the JSON data files: report_saved_raw_data in multiqc_data.json, and the 'raw' block in multiqc.jsonl.gz.",
               default: true,
               enum: null,
               items_enum: null,
               examples: [],
+            },
+            data_json_versions: {
+              deprecated: false,
+              multiline: false,
+              type: "array",
+              description:
+                "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is the JSON v2 record stream, sent to the exporters in data_export_formats (by default only multiqc.jsonl.gz, JSON Lines with a published schema).",
+              default: [1, 2],
+              enum: null,
+              items_enum: [1, 2],
+              examples: [[2]],
+            },
+            data_json_include: {
+              deprecated: false,
+              multiline: false,
+              type: "array",
+              description:
+                "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot. 'raw' is the data each module saved with write_data_file(), left out when data_dump_file_write_raw is false. Without 'report', 'tables' or 'plots', MultiQC can't re-run from the file.",
+              default: ["report", "tables", "plots", "raw"],
+              enum: null,
+              items_enum: ["report", "tables", "plots", "raw"],
+              examples: [],
+            },
+            data_json_compress: {
+              deprecated: false,
+              multiline: false,
+              type: "boolean",
+              description: "Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.",
+              default: true,
+              enum: null,
+              items_enum: null,
+              examples: [],
+            },
+            data_export_formats: {
+              deprecated: false,
+              multiline: false,
+              type: "array",
+              description:
+                "Exporters that write the JSON v2 record stream, by their name in the multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins can add others. Used only when data_json_versions includes 2.",
+              default: ["jsonl"],
+              enum: null,
+              items_enum: null,
+              examples: [["jsonl", "sqlite"]],
+            },
+            run_external: {
+              deprecated: false,
+              multiline: false,
+              type: "object",
+              description:
+                "Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as given. The --external-run-id, --external-run-name and --external-pipeline flags set the known keys.",
+              default: {},
+              enum: null,
+              items_enum: null,
+              examples: [
+                {
+                  pipeline: "nf-core/rnaseq",
+                  run_id: "a1b2c3d4",
+                  run_name: "happy_turing",
+                },
+              ],
             },
           },
           "Plot export": {
@@ -3583,9 +3645,17 @@
               description:
                 "Override or add to the built-in module search patterns. Top-level keys are module IDs (eg. `fastqc`); values are a single `SearchPattern` dict or a list of them. See the SearchPattern definition below for the accepted fields.",
               default: {
-                multiqc_data: {
-                  fn: "*multiqc.parquet",
-                },
+                multiqc_data: [
+                  {
+                    fn: "*multiqc.parquet",
+                  },
+                  {
+                    fn: "*multiqc.jsonl",
+                  },
+                  {
+                    fn: "*multiqc.jsonl.gz",
+                  },
+                ],
                 adapterremoval: {
                   fn: "*.settings",
                   contents: "AdapterRemoval",
@@ -8220,7 +8290,7 @@
             ],
             default: null,
             description:
-              "Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val_raw_type, val_str), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.",
+              "Parquet table layout. 'long' has one row per table cell (sample, metric, val_raw, val_mod, val_fmt), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.",
             group: "Data files",
             section: "Output Options",
             title: "Parquet Format",
@@ -8235,7 +8305,8 @@
               },
             ],
             default: null,
-            description: "Write a single JSON file containing all parsed data, for re-running MultiQC later.",
+            description:
+              "Write the JSON data files chosen by data_json_versions. MultiQC can re-run from multiqc.jsonl.gz.",
             group: "Data dump",
             section: "Output Options",
             title: "Data Dump File",
@@ -8250,10 +8321,111 @@
               },
             ],
             default: null,
-            description: "Include raw values (before any normalisation or filtering) in the dumped JSON.",
+            description:
+              "Include the data that modules saved with write_data_file() in the JSON data files: report_saved_raw_data in multiqc_data.json, and the 'raw' block in multiqc.jsonl.gz.",
             group: "Data dump",
             section: "Output Options",
             title: "Data Dump File Write Raw",
+          },
+          data_json_versions: {
+            anyOf: [
+              {
+                items: {
+                  enum: [1, 2],
+                  type: "integer",
+                },
+                type: "array",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description:
+              "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is the JSON v2 record stream, sent to the exporters in data_export_formats (by default only multiqc.jsonl.gz, JSON Lines with a published schema).",
+            examples: [[2]],
+            group: "Data dump",
+            section: "Output Options",
+            title: "Data Json Versions",
+          },
+          data_json_include: {
+            anyOf: [
+              {
+                items: {
+                  enum: ["report", "tables", "plots"],
+                  type: "string",
+                },
+                type: "array",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description:
+              "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot. 'raw' is the data each module saved with write_data_file(), left out when data_dump_file_write_raw is false. Without 'report', 'tables' or 'plots', MultiQC can't re-run from the file.",
+            group: "Data dump",
+            section: "Output Options",
+            title: "Data Json Include",
+          },
+          data_json_compress: {
+            anyOf: [
+              {
+                type: "boolean",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description: "Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.",
+            group: "Data dump",
+            section: "Output Options",
+            title: "Data Json Compress",
+          },
+          data_export_formats: {
+            anyOf: [
+              {
+                items: {
+                  type: "string",
+                },
+                type: "array",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description:
+              "Exporters that write the JSON v2 record stream, by their name in the multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins can add others. Used only when data_json_versions includes 2.",
+            examples: [["jsonl", "sqlite"]],
+            group: "Data dump",
+            section: "Output Options",
+            title: "Data Export Formats",
+          },
+          run_external: {
+            anyOf: [
+              {
+                additionalProperties: true,
+                type: "object",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description:
+              "Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as given. The --external-run-id, --external-run-name and --external-pipeline flags set the known keys.",
+            examples: [
+              {
+                pipeline: "nf-core/rnaseq",
+                run_id: "a1b2c3d4",
+                run_name: "happy_turing",
+              },
+            ],
+            group: "Data dump",
+            section: "Output Options",
+            title: "Run External",
           },
           export_plots: {
             anyOf: [

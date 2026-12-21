@@ -62,6 +62,11 @@ zip_data_dir: false
 data_dump_file: true
 data_dump_file_write_raw: true # Write the `saved_raw_data` section in multiqc_data.json - useful to set to
 # false for large datasets as the raw data can be prohibitively large
+data_json_versions: [1, 2] # 1: multiqc_data.json, 2: multiqc.jsonl.gz
+data_json_include: [report, tables, plots, raw]
+data_json_compress: true
+data_export_formats: [jsonl] # entry points in multiqc.data_exporters.v1
+run_external: {} # run.external in multiqc.jsonl.gz
 megaqc_url: null
 megaqc_access_token: null
 megaqc_timeout: 30

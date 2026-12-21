@@ -240,7 +240,10 @@ class ValidatedConfig(BaseModel):
                         # list("abc") would split a string into characters
                         if isinstance(val, str) and cast_class in (list, tuple, set):
                             raise TypeError(f"Not casting a string to {cast_type}")
-                        val = cast_class(val)
+                        if isinstance(val, dict) and issubclass(cast_class, BaseModel):
+                            val = cast_class.model_validate(val)
+                        else:
+                            val = cast_class(val)
                         check_type(val, cast_type)
                     except Exception:
                         v_str = repr(val)

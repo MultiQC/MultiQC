@@ -7,6 +7,7 @@ It also stores all report metadata (modules, data sources, configs) to make repo
 # Deferred until first use on Python 3.15+ (PEP 810 lazy imports); ignored on older versions
 __lazy_modules__ = ["polars"]
 
+import dataclasses
 import json
 import logging
 import os
@@ -50,7 +51,10 @@ def fix_creation_date(df: pl.DataFrame) -> pl.DataFrame:
     Fix for Iceberg. Iceberg never keeps an arbitrary zone offset in the data –
     a value that has a zone is normalised to UTC, and the zone itself is discarded.
     """
-    return df.with_columns(pl.col("creation_date").dt.replace_time_zone(None))
+    col = pl.col("creation_date")
+    if getattr(df.schema["creation_date"], "time_zone", None):
+        col = col.dt.convert_time_zone("UTC")
+    return df.with_columns(col.dt.replace_time_zone(None))
 
 
 def append_to_parquet(df: pl.DataFrame) -> None:
@@ -157,6 +161,10 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         if "software_versions" in metadata_df.columns and not metadata_df.get_column("software_versions").is_empty():
             result["software_versions"] = json.loads(metadata_df.get_column("software_versions")[0])
 
+        for key in ("general_stats_modules", "software_versions_metadata"):
+            if key in metadata_df.columns and metadata_df.get_column(key)[0]:
+                result[key] = json.loads(metadata_df.get_column(key)[0])
+
         return result
     except Exception as e:
         logger.error(f"Error extracting report metadata from parquet: {e}")
@@ -178,6 +186,8 @@ def save_report_metadata() -> None:
             "info": mod.info,
             "intro": mod.intro,
             "comment": mod.comment,
+            "origin": mod.origin,
+            "custom_content": mod.custom_content,
             "sections": [section.model_dump(mode="json", exclude_none=True) for section in mod.sections],
             "versions": {
                 name: [version for _, version in versions_tuples] for name, versions_tuples in mod.versions.items()
@@ -237,6 +247,8 @@ def save_report_metadata() -> None:
             "multiqc_version": [config.version if hasattr(config, "version") else ""],
             "modules": [json.dumps(modules_data)],
             "software_versions": [json.dumps(dict(report.software_versions))],
+            "general_stats_modules": [json.dumps(report.general_stats_modules)],
+            "software_versions_metadata": [json.dumps(report.software_versions_metadata, default=dataclasses.asdict)],
         }
     )
 

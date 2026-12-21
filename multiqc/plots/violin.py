@@ -34,7 +34,7 @@ from multiqc.plots.table_object import (
     ValueT,
     render_html,
 )
-from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
+from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
 from multiqc.utils import mqc_colour
 from multiqc.utils.material_icons import get_material_icon
 
@@ -377,9 +377,52 @@ class ViolinPlotInputData(NormalizedPlotInputData[TableConfig]):
     @classmethod
     def merge(cls, old_data: "ViolinPlotInputData", new_data: "ViolinPlotInputData") -> "ViolinPlotInputData":
         """
-        Merge normalized data from old run and new run, using the wide format representation
-        with metrics as columns.
+        Merge normalized data from old run and new run cell by cell: a value in the new data replaces the
+        one for the same section, row and column in the old data. A sample with more than one row on either
+        side can't be matched cell by cell, so the new run's rows of that sample replace the old ones.
         """
+        if new_data.is_empty():
+            return old_data
+        rows_by_sample: dict[SectionKey, dict[SampleGroup, dict[SampleName, list[InputRow]]]] = {}
+        headers: dict[SectionKey, dict[ColumnKey, ColumnDict]] = {}
+        for side in (old_data, new_data):
+            for key, section in side.dt.section_by_id.items():
+                headers.setdefault(key, {}).update(
+                    {k: cast(ColumnDict, c.model_dump()) for k, c in section.column_by_key.items()}
+                )
+                groups = rows_by_sample.setdefault(key, {})
+                for group, rows in section.rows_by_sgroup.items():
+                    side_rows: dict[SampleName, list[InputRow]] = {}
+                    for row in rows:
+                        cells: dict[ColumnKeyT, Any] = {
+                            k: c for k, c in row.data.items() if c.raw is not None and c.fmt != ""
+                        }
+                        side_rows.setdefault(row.sample, []).append(InputRow(sample=row.sample, data=cells))
+                    samples = groups.setdefault(group, {})
+                    for sample, new_rows in side_rows.items():
+                        old_rows = samples.get(sample, [])
+                        if len(old_rows) == 1 and len(new_rows) == 1:
+                            old_rows[0].data.update(new_rows[0].data)
+                        else:
+                            samples[sample] = new_rows
+        data: dict[SectionKey, SectionT] = {
+            key: {group: [r for rows in samples.values() for r in rows] for group, samples in groups.items()}
+            for key, groups in rows_by_sample.items()
+            if groups
+        }
+        pconfig = new_data.pconfig
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.VIOLIN,
+            pconfig=pconfig,
+            dt=DataTable.create(data, pconfig.id, Anchor(f"{new_data.anchor}_table"), pconfig.model_copy(), headers),
+            show_table_by_default=new_data.show_table_by_default,
+            creation_date=new_data.creation_date,
+        )
+
+    @classmethod
+    def _merge_df(cls, old_data: "ViolinPlotInputData", new_data: "ViolinPlotInputData") -> "ViolinPlotInputData":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         # Create dataframe for new data
         if new_data.is_empty():
             return old_data
@@ -1141,7 +1184,7 @@ class ViolinPlot(Plot[Dataset, TableConfig]):
             show_table_by_default=inputs.show_table_by_default,
             anchor=inputs.anchor,
         )
-        inputs.save_to_parquet()
+        inputs.register()
         return plot
 
 

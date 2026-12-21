@@ -15,7 +15,15 @@ import polars as pl
 from natsort import natsorted
 
 from multiqc import config, report
-from multiqc.plots.plot import BaseDataset, NormalizedPlotInputData, PConfig, Plot, PlotType, plot_anchor
+from multiqc.plots.plot import (
+    BaseDataset,
+    NormalizedPlotInputData,
+    PConfig,
+    Plot,
+    PlotType,
+    merge_datasets,
+    plot_anchor,
+)
 from multiqc.plots.utils import determine_barplot_height
 from multiqc.types import Anchor, SampleName
 
@@ -340,7 +348,7 @@ class BoxPlotInputData(NormalizedPlotInputData):
         for ds_idx in range(int(max_dataset_idx) + 1):
             ds_group = df.filter(pl.col("dataset_idx") == ds_idx) if not df.is_empty() else pl.DataFrame()
 
-            data_label = ds_group.select("data_label").item(0) if not ds_group.is_empty() else None
+            data_label = ds_group.select("data_label").item(0, 0) if not ds_group.is_empty() else None
             data_labels.append(json.loads(data_label) if data_label else {})
 
             # Process each sample in this dataset
@@ -384,8 +392,26 @@ class BoxPlotInputData(NormalizedPlotInputData):
     @classmethod
     def merge(cls, old_data: "BoxPlotInputData", new_data: "BoxPlotInputData") -> "BoxPlotInputData":
         """
-        Merge normalized data from old run and new run, matching by data labels when available
+        Merge normalized data from old run and new run: a sample in the new data replaces the one in the
+        same dataset of the old data.
         """
+        if new_data.is_empty():
+            return old_data
+        n = max(len(old_data.list_of_data_by_sample), len(new_data.list_of_data_by_sample))
+        keys = [str(i) for i in range(n)]
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.BOX,
+            pconfig=new_data.merged_pconfig(old_data, n),
+            list_of_data_by_sample=merge_datasets(
+                old_data.list_of_data_by_sample, new_data.list_of_data_by_sample, keys, keys
+            ),
+            creation_date=new_data.creation_date,
+        )
+
+    @classmethod
+    def _merge_df(cls, old_data: "BoxPlotInputData", new_data: "BoxPlotInputData") -> "BoxPlotInputData":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         # Create dataframe for new data
         new_df = new_data.to_df()
         if new_df.is_empty():
@@ -536,7 +562,7 @@ class BoxPlot(Plot[Dataset, BoxPlotConfig]):
             pconfig=inputs.pconfig,
             anchor=inputs.anchor,
         )
-        inputs.save_to_parquet()
+        inputs.register()
         return plot
 
 

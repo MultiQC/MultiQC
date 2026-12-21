@@ -1,0 +1,997 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MultiQC data export, one line of multiqc.jsonl",
+  "$defs": {
+    "Column": {
+      "additionalProperties": true,
+      "description": "Column definition. Holds the table column config as well as the fields below.",
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "namespace": {
+          "title": "Namespace",
+          "type": "string"
+        },
+        "hidden": {
+          "title": "Hidden",
+          "type": "boolean"
+        },
+        "dtype": {
+          "anyOf": [
+            {
+              "enum": ["int", "float", "str", "bool", "mixed"],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Type of the values. Absent when the column has none",
+          "title": "Dtype"
+        },
+        "modified": {
+          "description": "The report shows values that differ from the raw values",
+          "title": "Modified",
+          "type": "boolean"
+        }
+      },
+      "required": ["title", "description", "namespace", "hidden", "modified"],
+      "title": "Column",
+      "type": "object"
+    },
+    "CustomRecord": {
+      "additionalProperties": true,
+      "description": "A plugin's own record. MultiQC doesn't use it, but carries it through a merge unchanged",
+      "properties": {
+        "type": {
+          "description": "x-<plugin>-<name>",
+          "pattern": "^x-[a-z0-9_]+-[a-z0-9_-]+$",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": ["type", "id"],
+      "title": "CustomRecord",
+      "type": "object"
+    },
+    "DataSourcesRecord": {
+      "properties": {
+        "type": {
+          "const": "data_sources",
+          "default": "data_sources",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Module anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name the sources are listed under in multiqc_sources.txt, if not the module name",
+          "title": "Label"
+        },
+        "sources": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "description": "Section, then sample, then the file it was read from",
+          "title": "Sources",
+          "type": "object"
+        }
+      },
+      "required": ["id", "sources"],
+      "title": "DataSourcesRecord",
+      "type": "object"
+    },
+    "Display": {
+      "properties": {
+        "mod": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mod"
+        },
+        "fmt": {
+          "title": "Fmt",
+          "type": "string"
+        }
+      },
+      "required": ["fmt"],
+      "title": "Display",
+      "type": "object"
+    },
+    "EndRecord": {
+      "properties": {
+        "type": {
+          "const": "end",
+          "default": "end",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Run ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "records": {
+          "description": "Number of lines before this one",
+          "title": "Records",
+          "type": "integer"
+        }
+      },
+      "required": ["id", "records"],
+      "title": "EndRecord",
+      "type": "object"
+    },
+    "External": {
+      "additionalProperties": true,
+      "description": "Identifies the run of whatever launched MultiQC, such as a pipeline. Other keys are kept as given",
+      "properties": {
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        },
+        "run_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Name"
+        },
+        "pipeline": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline"
+        }
+      },
+      "title": "External",
+      "type": "object"
+    },
+    "HeaderRecord": {
+      "properties": {
+        "type": {
+          "const": "header",
+          "default": "header",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Run ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 2,
+          "default": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "run": {
+          "$ref": "#/$defs/Run"
+        },
+        "includes": {
+          "description": "Blocks written to this file",
+          "items": {
+            "enum": ["report", "tables", "plots", "raw"],
+            "type": "string"
+          },
+          "title": "Includes",
+          "type": "array"
+        }
+      },
+      "required": ["id", "run", "includes"],
+      "title": "HeaderRecord",
+      "type": "object"
+    },
+    "ModuleRecord": {
+      "properties": {
+        "type": {
+          "const": "module",
+          "default": "module",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Module anchor, unique within the run. Other records refer to modules by it",
+          "title": "Id",
+          "type": "string"
+        },
+        "module_id": {
+          "description": "Not unique when a module runs more than once",
+          "title": "Module Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Python distribution that provided the module",
+          "title": "Origin"
+        },
+        "custom_content": {
+          "title": "Custom Content",
+          "type": "boolean"
+        },
+        "versions": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Versions",
+          "type": "object"
+        },
+        "info": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Info"
+        },
+        "intro": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Intro"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment"
+        },
+        "sections": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sections"
+        }
+      },
+      "required": ["id", "module_id", "name", "custom_content", "versions"],
+      "title": "ModuleRecord",
+      "type": "object"
+    },
+    "PlotDataRecord": {
+      "properties": {
+        "type": {
+          "const": "plot_data",
+          "default": "plot_data",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Plot anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "dataset": {
+          "description": "Index of the dataset. Always 0 for heatmaps",
+          "title": "Dataset",
+          "type": "integer"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {},
+              "type": "array"
+            }
+          ],
+          "description": "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. Line plot: list of series, without the fields that have their default value. Box plot: sample, then values or statistics. Scatter plot: point name, then a point or a list of points. Heatmap: rows of values. Numbers that are NaN or infinite are the strings \"NaN\", \"Infinity\" and \"-Infinity\"; missing values are null",
+          "title": "Data"
+        },
+        "group_labels": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bar plot: group label of each sample in data, in order",
+          "title": "Group Labels"
+        },
+        "offset_groups": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bar plot: offset group of each sample in data",
+          "title": "Offset Groups"
+        },
+        "ycats": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Heatmap: name of each row in data",
+          "title": "Ycats"
+        }
+      },
+      "required": ["id", "dataset", "data"],
+      "title": "PlotDataRecord",
+      "type": "object"
+    },
+    "PlotRecord": {
+      "properties": {
+        "type": {
+          "const": "plot",
+          "default": "plot",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Plot anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "plot_type": {
+          "enum": ["bar plot", "x/y line", "box plot", "heatmap", "scatter plot"],
+          "title": "Plot Type",
+          "type": "string"
+        },
+        "module": {
+          "description": "Module anchor",
+          "title": "Module",
+          "type": "string"
+        },
+        "pconfig": {
+          "additionalProperties": true,
+          "title": "Pconfig",
+          "type": "object"
+        },
+        "cats": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bar plot: categories of each dataset",
+          "title": "Cats"
+        },
+        "xcats": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Heatmap: column names",
+          "title": "Xcats"
+        }
+      },
+      "required": ["id", "plot_type", "module", "pconfig"],
+      "title": "PlotRecord",
+      "type": "object"
+    },
+    "RawRecord": {
+      "properties": {
+        "type": {
+          "const": "raw",
+          "default": "raw",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Module anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "section": {
+          "description": "Unique within the module",
+          "title": "Section",
+          "type": "string"
+        },
+        "shape": {
+          "description": "sample_scalar: sample, then key, then a scalar. sample_nested: sample, then key, then anything. rows: a list of dicts or lists. other: anything else",
+          "enum": ["sample_scalar", "sample_nested", "rows", "other"],
+          "title": "Shape",
+          "type": "string"
+        },
+        "source_key": {
+          "description": "Data file name, and key in report_saved_raw_data of multiqc_data.json",
+          "title": "Source Key",
+          "type": "string"
+        },
+        "data": {
+          "default": null,
+          "description": "As the module wrote it, with NaN and infinities as null. Records of the sample_ shapes hold up to 1000 samples, rows records up to 1000 rows",
+          "title": "Data"
+        }
+      },
+      "required": ["id", "section", "shape", "source_key"],
+      "title": "RawRecord",
+      "type": "object"
+    },
+    "Run": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "ISO 8601, UTC",
+          "title": "Created At",
+          "type": "string"
+        },
+        "multiqc_version": {
+          "title": "Multiqc Version",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment"
+        },
+        "header_info": {
+          "default": [],
+          "items": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "title": "Header Info",
+          "type": "array"
+        },
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "merged_from": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SourceRun"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Runs loaded into this one, and the runs those were merged from",
+          "title": "Merged From"
+        },
+        "external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/External"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": ["id", "created_at", "multiqc_version", "command"],
+      "title": "Run",
+      "type": "object"
+    },
+    "SoftwareVersionMetadata": {
+      "description": "FAIR metadata about a software tool, shown alongside its version(s) in the\nSoftware Versions section of the report: the software license and its\ncitation DOI(s).",
+      "properties": {
+        "license": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "License"
+        },
+        "license_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "License Url"
+        },
+        "doi": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Doi",
+          "type": "array"
+        }
+      },
+      "title": "SoftwareVersionMetadata",
+      "type": "object"
+    },
+    "SoftwareVersionsRecord": {
+      "properties": {
+        "type": {
+          "const": "software_versions",
+          "default": "software_versions",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Run ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "versions": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "description": "Group, then software name, then versions",
+          "title": "Versions",
+          "type": "object"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/SoftwareVersionMetadata"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Group, then software name, then its license and DOIs, where modules give them",
+          "title": "Metadata"
+        }
+      },
+      "required": ["id", "versions"],
+      "title": "SoftwareVersionsRecord",
+      "type": "object"
+    },
+    "SourceRun": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/External"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": ["id"],
+      "title": "SourceRun",
+      "type": "object"
+    },
+    "TableRecord": {
+      "properties": {
+        "type": {
+          "const": "table",
+          "default": "table",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Table anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "module": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Module anchor. Absent for general stats",
+          "title": "Module"
+        },
+        "show_table_by_default": {
+          "title": "Show Table By Default",
+          "type": "boolean"
+        },
+        "pconfig": {
+          "additionalProperties": true,
+          "title": "Pconfig",
+          "type": "object"
+        },
+        "sections": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TableSection"
+          },
+          "title": "Sections",
+          "type": "object"
+        }
+      },
+      "required": ["id", "show_table_by_default", "pconfig", "sections"],
+      "title": "TableRecord",
+      "type": "object"
+    },
+    "TableRow": {
+      "properties": {
+        "sample": {
+          "title": "Sample",
+          "type": "string"
+        },
+        "values": {
+          "description": "Raw values, in column_order. NaN is null",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sample group, if not the sample",
+          "title": "Group"
+        },
+        "display": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/Display"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Column, then the value and text the report shows, where the column definition can't reproduce them from the raw value (a modify or format function was applied, or the raw value is NaN or infinite)",
+          "title": "Display"
+        }
+      },
+      "required": ["sample", "values"],
+      "title": "TableRow",
+      "type": "object"
+    },
+    "TableRowsRecord": {
+      "properties": {
+        "type": {
+          "const": "table_rows",
+          "default": "table_rows",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Table anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "section": {
+          "title": "Section",
+          "type": "string"
+        },
+        "rows": {
+          "description": "In report order. A sample can have more than one row",
+          "items": {
+            "$ref": "#/$defs/TableRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": ["id", "section", "rows"],
+      "title": "TableRowsRecord",
+      "type": "object"
+    },
+    "TableSection": {
+      "properties": {
+        "module": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Module anchor. Set for general stats sections only",
+          "title": "Module"
+        },
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Column"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "column_order": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Column Order",
+          "type": "array"
+        }
+      },
+      "required": ["columns", "column_order"],
+      "title": "TableSection",
+      "type": "object"
+    }
+  },
+  "anyOf": [
+    {
+      "discriminator": {
+        "mapping": {
+          "data_sources": "#/$defs/DataSourcesRecord",
+          "end": "#/$defs/EndRecord",
+          "header": "#/$defs/HeaderRecord",
+          "module": "#/$defs/ModuleRecord",
+          "plot": "#/$defs/PlotRecord",
+          "plot_data": "#/$defs/PlotDataRecord",
+          "raw": "#/$defs/RawRecord",
+          "software_versions": "#/$defs/SoftwareVersionsRecord",
+          "table": "#/$defs/TableRecord",
+          "table_rows": "#/$defs/TableRowsRecord"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HeaderRecord"
+        },
+        {
+          "$ref": "#/$defs/ModuleRecord"
+        },
+        {
+          "$ref": "#/$defs/SoftwareVersionsRecord"
+        },
+        {
+          "$ref": "#/$defs/DataSourcesRecord"
+        },
+        {
+          "$ref": "#/$defs/TableRecord"
+        },
+        {
+          "$ref": "#/$defs/TableRowsRecord"
+        },
+        {
+          "$ref": "#/$defs/PlotRecord"
+        },
+        {
+          "$ref": "#/$defs/PlotDataRecord"
+        },
+        {
+          "$ref": "#/$defs/RawRecord"
+        },
+        {
+          "$ref": "#/$defs/EndRecord"
+        }
+      ]
+    },
+    {
+      "$ref": "#/$defs/CustomRecord"
+    }
+  ]
+}

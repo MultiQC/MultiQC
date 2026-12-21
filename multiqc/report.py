@@ -17,11 +17,12 @@ import os
 import re
 import sys
 import time
+import uuid
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path, PosixPath
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
 import yaml
 from dotenv import load_dotenv
@@ -55,6 +56,9 @@ from multiqc.utils.util_functions import (
     replace_defaultdicts,
     rmtree_with_retries,
 )
+
+if TYPE_CHECKING:
+    from multiqc.core.data_export import CustomRecord, RawRecord, RecordFilter, SourceRun
 
 load_dotenv()
 
@@ -90,6 +94,9 @@ runtimes: Runtimes
 peak_memory_bytes_per_module: dict[str, int]
 diff_memory_bytes_per_module: dict[str, int]
 report_uuid: str
+merged_from: list["SourceRun"]  # runs loaded from data exports
+loaded_external: dict[str, Any]  # run.external of the one run loaded from a data export, if only one
+loaded_runs: int  # runs loaded from data exports, parquet included
 
 # File search state - also reset between interactive runs
 analysis_files: list[str]  # input files to search
@@ -119,6 +126,8 @@ html_ids_by_scope: dict[str | None, set[Anchor]] = defaultdict(set)
 
 # relative paths to parquet files to combine data from previous runs
 plot_input_data: dict[Anchor, NormalizedPlotInputData] = {}
+# inputs of every plot built in this run, for data exports; also has plots dropped from the report (see plot_by_id)
+current_plot_inputs: dict[Anchor, NormalizedPlotInputData] = {}
 # plot objects to retried when plots are rendered, for ai, and for interactive use
 plot_by_id: dict[Anchor, Plot[Any, Any] | str] = {}
 # plot dumps to embed in html and load with js
@@ -126,12 +135,22 @@ plot_data: dict[Anchor, dict[str, Any]] = {}
 
 general_stats_data: dict[SectionKey, dict[SampleGroup, list[InputRow]]]
 general_stats_headers: dict[SectionKey, dict[ColumnKey, ColumnDict]]
+# anchor of the module that added each general stats section; section keys get suffixes, so differ from it
+general_stats_modules: dict[SectionKey, Anchor]
 software_versions: dict[str, dict[str, list[str]]]  # map software tools to unique versions
 # Map group -> software -> FAIR metadata (license, DOI) shown in the Software Versions section
 software_versions_metadata: dict[str, dict[str, SoftwareVersionMetadata]]
 plot_compressed_json: str
-# to make sure write_data_file don't overwrite for repeated modules. dict for fast lookup and to preserve insertion order:
-saved_raw_data_keys: dict[str, None]
+# to make sure write_data_file don't overwrite for repeated modules. dict for fast lookup and to preserve insertion order.
+# Values are (module anchor, section) of module raw data; None for tables saved with save_file
+saved_raw_data_keys: dict[str, tuple[str, str] | None]
+# raw data loaded from multiqc.jsonl files, by module anchor and section, with the date of its newest run
+loaded_raw_data: dict[tuple[str, str], tuple[datetime, "RawRecord"]]
+# plugin records (x-<plugin>-<name>) loaded from data exports, written again unchanged
+loaded_custom_records: list["CustomRecord"]
+# applied in order to every exported record; emptied after each export, so plugins add them in before_data_export
+data_export_filters: list["RecordFilter"]
+data_export_paths: list[Path]  # files written by the data exporters
 saved_raw_data: dict[str, Any] = {}  # only populated if preserve_module_raw_data is enabled
 
 
@@ -155,6 +174,9 @@ def reset():
     global peak_memory_bytes_per_module
     global diff_memory_bytes_per_module
     global report_uuid
+    global merged_from
+    global loaded_external
+    global loaded_runs
 
     global data_sources
     global data_source_labels
@@ -162,12 +184,18 @@ def reset():
     global plot_data
     global plot_by_id
     global plot_input_data
+    global current_plot_inputs
     global general_stats_data
     global general_stats_headers
+    global general_stats_modules
     global software_versions
     global software_versions_metadata
     global plot_compressed_json
     global saved_raw_data_keys
+    global loaded_raw_data
+    global loaded_custom_records
+    global data_export_filters
+    global data_export_paths
     global saved_raw_data
 
     global ai_global_summary
@@ -202,7 +230,10 @@ def reset():
     runtimes = Runtimes()
     peak_memory_bytes_per_module = {}
     diff_memory_bytes_per_module = {}
-    report_uuid = ""
+    report_uuid = str(uuid.uuid4())
+    merged_from = []
+    loaded_external = {}
+    loaded_runs = 0
 
     reset_file_search()
 
@@ -226,12 +257,18 @@ def reset():
     plot_data = {}
     plot_by_id = {}
     plot_input_data = {}
+    current_plot_inputs = {}
     general_stats_data = {}
     general_stats_headers = {}
+    general_stats_modules = {}
     software_versions = defaultdict(lambda: defaultdict(list))
     software_versions_metadata = defaultdict(dict)
     plot_compressed_json = ""
     saved_raw_data_keys = {}
+    loaded_raw_data = {}
+    loaded_custom_records = []
+    data_export_filters = []
+    data_export_paths = []
     saved_raw_data = {}
 
     plot_data_store.reset()
@@ -1168,9 +1205,10 @@ def multiqc_dump_json(data_dir: Path):
             config_analysis_dir_abs.append(str(os.path.abspath(config_analysis_dir)))
     exported_data["config_analysis_dir_abs"] = config_analysis_dir_abs
 
-    # MegaQC reads the upload from this file, so write it even without data_dump_file
+    # MegaQC reads the upload from this file, so write it even when the v1 file is not wanted
     upload = config.megaqc_url and config.megaqc_upload
-    out_path = (data_dir if config.data_dump_file else tmp_dir.get_tmp_dir()) / "multiqc_data.json"
+    v1 = config.data_dump_file and 1 in config.data_json_versions
+    out_path = (data_dir if v1 else tmp_dir.get_tmp_dir()) / "multiqc_data.json"
     with out_path.open("w") as f:
         dump_json(exported_data, f, indent=4, ensure_ascii=False)
 

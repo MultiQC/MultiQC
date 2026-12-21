@@ -25,6 +25,7 @@ from multiqc.plots.plot import (
     Plot,
     PlotType,
     convert_dash_style,
+    merge_datasets,
     plot_anchor,
 )
 from multiqc.types import Anchor, SampleName
@@ -558,9 +559,34 @@ class LinePlotNormalizedInputData(NormalizedPlotInputData[LinePlotConfig], Gener
         new_data: "LinePlotNormalizedInputData[KeyT, ValT]",
     ) -> "LinePlotNormalizedInputData[KeyT, ValT]":
         """
-        Merge normalized data from old run and new run, leveraging our tabular representation
-        for more efficient and reliable merging.
+        Merge normalized data from old run and new run: a sample in the new data replaces the old one.
         """
+        if new_data.is_empty():
+            return old_data
+        n = max(len(old_data.data), len(new_data.data))
+        merged = merge_datasets(
+            [{s.name: s for s in ds} for ds in old_data.data],
+            [{s.name: s for s in ds} for ds in new_data.data],
+            old_data.dataset_keys(n),
+            new_data.dataset_keys(n),
+        )
+        data = [natsorted(ds.values(), key=lambda s: s.name) for ds in merged]
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.LINE,
+            data=data,
+            pconfig=new_data.merged_pconfig(old_data, n),
+            sample_names=list(dict.fromkeys(SampleName(s.name) for ds in data for s in ds)),
+            creation_date=new_data.creation_date,
+        )
+
+    @classmethod
+    def _merge_df(
+        cls,
+        old_data: "LinePlotNormalizedInputData[KeyT, ValT]",
+        new_data: "LinePlotNormalizedInputData[KeyT, ValT]",
+    ) -> "LinePlotNormalizedInputData[KeyT, ValT]":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         logger.debug(f"LinePlot merge called for anchor {new_data.anchor}")
         new_df = new_data.to_df()
         if new_df.is_empty():
@@ -652,7 +678,8 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
     @staticmethod
     def from_inputs(inputs: LinePlotNormalizedInputData[KeyT, ValT]) -> Union["LinePlot", str, None]:
         pconf = inputs.pconfig
-        datasets = inputs.data
+        # Copies, so that extra series, colours and markers stay out of the inputs
+        datasets = [[series.model_copy() for series in ds] for ds in inputs.data]
         sample_names = inputs.sample_names
 
         # Add extra annotation data series
@@ -671,7 +698,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
                 assert isinstance(list_of_raw_series, list)
                 for series in list_of_raw_series:
                     if i < len(datasets):
-                        datasets[i].append(series)
+                        datasets[i].append(series.model_copy())
 
         # Process categories
         for ds_idx, series_by_sample in enumerate(datasets):
@@ -692,7 +719,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
                         pairs = dict(series.pairs)
                         series.pairs = [(x, pairs[x]) for x in xs]
 
-        inputs.save_to_parquet()
+        inputs.register()
 
         scale = mqc_colour.mqc_colour_scale("plot_defaults")
         for _, series_by_sample in enumerate(datasets):
@@ -701,7 +728,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
                     series.color = scale.get_colour(si, lighten=1)
 
         plot = LinePlot.create(
-            lists_of_lines=inputs.data,
+            lists_of_lines=datasets,
             pconfig=inputs.pconfig,
             anchor=inputs.anchor,
             sample_names=sample_names,

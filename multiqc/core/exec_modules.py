@@ -118,8 +118,11 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
 
             # Clean up non-base attribute to save memory.
             trace_memory("before cleaning up attributes")
+            origin = entry_point.dist.name if entry_point.dist else None
             for module in these_modules:
                 module.clean_child_attributes()
+                module.origin = origin
+                module.custom_content = this_module == "custom_content"
             trace_memory("after cleaning up attributes")
 
             # Override duplicated outputs

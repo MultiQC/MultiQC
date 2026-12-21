@@ -11,9 +11,10 @@ import platform
 import random
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from functools import lru_cache
+from itertools import zip_longest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, Union, cast
 
@@ -467,6 +468,8 @@ class BaseDataset(BaseModel):
 
 DatasetT = TypeVar("DatasetT", bound="BaseDataset")
 PConfigT = TypeVar("PConfigT", bound="PConfig")
+K = TypeVar("K")
+V = TypeVar("V")
 
 
 def plot_anchor(pconfig: PConfig) -> Anchor:
@@ -572,12 +575,17 @@ class NormalizedPlotInputData(BaseModel, Generic[PConfigT]):
         return plot_data_store.fix_creation_date(
             df.with_columns(
                 pl.lit(str(self.anchor)).alias("anchor"),
-                pl.lit(self.creation_date.replace(tzinfo=None)).alias("creation_date"),
+                pl.lit(self.creation_date).alias("creation_date"),
                 pl.lit("plot_input_row").alias("type"),
                 pl.lit(str(self.plot_type.value)).alias("plot_type"),
                 pl.lit(self.pconfig.model_dump_json(exclude_none=True)).alias("pconfig"),
             )
         )
+
+    def register(self) -> None:
+        """Record the inputs of a built plot, for data exports."""
+        report.current_plot_inputs[self.anchor] = self
+        self.save_to_parquet()
 
     def save_to_parquet(self) -> None:
         """
@@ -607,7 +615,7 @@ class NormalizedPlotInputData(BaseModel, Generic[PConfigT]):
             {
                 "anchor": [str(self.anchor)],
                 "type": ["plot_input"],
-                "creation_date": [self.creation_date.replace(tzinfo=None)],
+                "creation_date": [self.creation_date],
                 "plot_type": [str(self.plot_type.value)],
                 "plot_input_data": [nan_safe_dumps(self.model_dump(mode="json", exclude_none=True))],
             }
@@ -634,6 +642,34 @@ class NormalizedPlotInputData(BaseModel, Generic[PConfigT]):
         Should be implemented by subclasses.
         """
         raise NotImplementedError("Subclasses must implement merge()")
+
+    def dataset_keys(self, n_datasets: int) -> list[str]:
+        """Keys that match datasets across runs: the data label, or one key for all without labels"""
+        if self.pconfig.data_labels:
+            return [json.dumps(label) for label in self.pconfig.data_labels]
+        return [""] * n_datasets
+
+    def merged_pconfig(self, old_data: Self, n_datasets: int) -> PConfigT:
+        """This run's config, plus the data labels of datasets that only the old data has"""
+        labels = self.pconfig.data_labels
+        if len(labels) < n_datasets and len(old_data.pconfig.data_labels) > len(labels):
+            return self.pconfig.model_copy(update={"data_labels": labels + old_data.pconfig.data_labels[len(labels) :]})
+        return self.pconfig
+
+
+def merge_datasets(
+    old: Sequence[Mapping[K, V]], new: Sequence[Mapping[K, V]], old_keys: Sequence[str], new_keys: Sequence[str]
+) -> list[dict[K, V]]:
+    """
+    Merge datasets by position. A sample in a new dataset replaces that sample in every old dataset with
+    the same key. Old samples come first.
+    """
+    replaced = {(key, s) for key, ds in zip(new_keys, new) for s in ds}
+    empty: Mapping[K, V] = {}
+    return [
+        {**{s: v for s, v in o.items() if (old_keys[i], s) not in replaced}, **n}
+        for i, (o, n) in enumerate(zip_longest(old, new, fillvalue=empty))
+    ]
 
 
 class Plot(BaseModel, Generic[DatasetT, PConfigT]):

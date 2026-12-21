@@ -308,6 +308,12 @@ gathered = "multiqc.templates.gathered"
 geo = "multiqc.templates.geo"
 disco = "multiqc.templates.disco"
 
+[project.entry-points."multiqc.data_exporters.v1"]
+jsonl = "multiqc.core.data_export:export_jsonl"
+
+[project.entry-points."multiqc.data_loaders.v1"]
+jsonl = "multiqc.core.data_export:JsonlLoader"
+
 ### See https://docs.seqera.io/multiqc/development/plugins for documentation
 #[project.entry-points."multiqc.cli_options.v1"]
 #my-new-option = "myplugin.cli:new_option"
@@ -319,6 +325,8 @@ disco = "multiqc.templates.disco"
 #before_modules = "myplugin.hooks:before_modules"
 #after_modules = "myplugin.hooks:after_modules"
 #before_report_generation = "myplugin.hooks:before_report_generation"
+#before_data_export = "myplugin.hooks:before_data_export"
+#after_data_export = "myplugin.hooks:after_data_export"
 #execution_finish = "myplugin.hooks:execution_finish"
 
 [tool.setuptools.packages.find]
