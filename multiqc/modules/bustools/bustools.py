@@ -33,7 +33,7 @@ class MultiqcModule(BaseMultiqcModule):
         self.prepare_data()
 
         log.info(f"Found {len(self.bustools_data)} logs")
-        self.write_data_file(self.bustools_data, "multiqc_macs")
+        self.write_data_file(self.bustools_data, "multiqc_bustools")
 
         self.bustools_general_stats()
         self.bustools_section()
