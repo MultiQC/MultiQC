@@ -253,6 +253,11 @@ def test_table_numpy_scalar_values(value, expected):
     assert type(cell.raw) is type(expected)
 
 
+@pytest.mark.parametrize("value", [np.datetime64("2020-01-01T00:00:00.000000000"), np.timedelta64(5, "ns")])
+def test_input_row_drops_numpy_time_values(value):
+    assert InputRow(sample=SampleName("s1"), data={"x": value}).data == {}
+
+
 def test_general_stats_grouping_numpy_scalar_values():
     """Merged rows of grouped samples average and sum numpy scalars instead of counting them as 0."""
     module = BaseMultiqcModule(name="Test", anchor=Anchor("test"))

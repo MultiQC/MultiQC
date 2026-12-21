@@ -308,8 +308,9 @@ class InputRow(BaseModel):
     def __init__(self, sample: SampleName, data: Mapping[str | ColumnKey, Any]):
         valid_data: dict[ColumnKey, Any] = {}
         for k, v in data.items():
-            # np.int64, np.bool_ etc. are not int/bool subclasses
-            if isinstance(v, np.generic):
+            # np.int64, np.bool_ etc. are not int/bool subclasses. Kinds exclude
+            # datetime64/timedelta64, whose .item() can be an int of nanoseconds.
+            if isinstance(v, np.generic) and v.dtype.kind in "biuf":
                 v = v.item()
             if is_valid_value(v):
                 valid_data[ColumnKey(k)] = v
