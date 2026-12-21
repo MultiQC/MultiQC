@@ -19,7 +19,11 @@ hooks = [
 [[repos]]
 repo = "builtin"
 hooks = [
-  { id = "check-added-large-files" },
+  {
+    id = "check-added-large-files",
+    # Vendored, minified plotting bundles and fonts for static export
+    exclude = '^(multiqc/templates/.*/assets/js/packages/.*\.min\.js|multiqc/plots/echarts/fonts/.*)$'
+  },
   { id = "check-merge-conflict" },
   # Replaces Lucas-C/pre-commit-hooks remove-crlf
   { id = "mixed-line-ending", args = ["--fix=lf"] },
@@ -30,6 +34,7 @@ hooks = [
     exclude = '''(?x)^(
         multiqc/utils/material_icons/.*
       | multiqc/templates/[^/]+/assets/(js/packages|fonts)/.*
+      | multiqc/plots/echarts/fonts/.*
       | multiqc/templates/[^/]+/compiled/.*
       | docs/images/.*\.svg
       | .*\.min\.(js|css)
@@ -38,6 +43,7 @@ hooks = [
   { id = "end-of-file-fixer", exclude = '''(?x)^(
         multiqc/utils/material_icons/.*
       | multiqc/templates/[^/]+/assets/(js/packages|fonts)/.*
+      | multiqc/plots/echarts/fonts/.*
       | multiqc/templates/[^/]+/compiled/.*
       | docs/images/.*\.svg
       | .*\.min\.(js|css)

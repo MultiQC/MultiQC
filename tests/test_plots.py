@@ -1,5 +1,3 @@
-import multiprocessing
-import platform
 from unittest.mock import patch
 
 import pytest
@@ -10,13 +8,7 @@ from multiqc.core.exceptions import RunError
 from multiqc.core.update_config import ClConfig, update_config
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
-from multiqc.plots.plot import (
-    BaseDataset,
-    BatchExportProcess,
-    ExportProcess,
-    Plot,
-    is_running_under_rosetta,
-)
+from multiqc.plots.plot import BaseDataset, Plot
 from multiqc.plots.table_object import ColumnDict, InputRow, render_html
 from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
 from multiqc.validation import ModuleConfigValidationError
@@ -1042,6 +1034,35 @@ def test_linegraph_multiple_datasets():
     assert len(report.plot_data[plot.anchor]["datasets"]) == 2
 
 
+def test_flat_plot_plotly_engine_falls_back_to_interactive(reset):
+    """
+    The Plotly engine renders interactive plots only: static/flat export was kaleido-based
+    and kaleido has been removed (ECharts owns flat export, covered by
+    tests/test_echarts_static_export.py). When a flat plot is requested under the Plotly
+    engine, add_to_report logs an error and falls back to the interactive plot; under strict
+    mode it raises instead. (This test replaces the old kaleido-based flat-export test.)
+    """
+    config.plotting_engine = "plotly"
+
+    plot = linegraph.plot({"Sample1": {0: 1, 1: 1}}, {"id": "flat_fallback", "title": "Line Graph"})
+    assert isinstance(plot, Plot)
+    plot.flat = True
+    html = plot.add_to_report(module_anchor=Anchor("test"), section_anchor=Anchor("test"))
+    # Fell back to the interactive plot: it got serialized into the report.
+    assert html is not None
+    assert len(report.plot_data) == 1
+    assert plot.id in report.plot_data
+
+    # Under strict mode the same request raises instead of falling back.
+    report.reset()
+    config.strict = True
+    plot2 = linegraph.plot({"Sample1": {0: 1, 1: 1}}, {"id": "flat_strict", "title": "Line Graph"})
+    assert isinstance(plot2, Plot)
+    plot2.flat = True
+    with pytest.raises(ValueError):
+        plot2.add_to_report(module_anchor=Anchor("test"), section_anchor=Anchor("test"))
+
+
 def test_missing_pconfig(reset):
     from multiqc import config
 
@@ -1732,38 +1753,3 @@ def test_linegraph_custom_plot_config_per_tab_with_plot_level_bands(reset):
     assert line0 == []
     assert len(line1) == 1
     assert line1[0]["y0"] == 15
-
-
-@pytest.mark.parametrize(
-    "ps_lines, expected",
-    [
-        ([b"root 1 /run/rosetta/rosetta /usr/bin/python3"], True),
-        ([b"root 1 /usr/bin/python3"], False),
-    ],
-)
-def test_rosetta_check_with_non_ascii_process(ps_lines, expected):
-    """
-    Another process with UTF-8 in its command line must not break the check when the locale is ASCII
-    """
-    ps_output = b"\n".join(ps_lines + ["user 2 echo café – done".encode()])
-
-    def check_output(args, **kwargs):
-        if kwargs.get("universal_newlines") or kwargs.get("text"):
-            return ps_output.decode("ascii")  # what an ASCII locale does
-        return ps_output
-
-    is_running_under_rosetta.cache_clear()
-    try:
-        with (
-            patch("multiqc.plots.plot.platform.machine", return_value="x86_64"),
-            patch("multiqc.plots.plot.subprocess.check_output", side_effect=check_output),
-        ):
-            assert is_running_under_rosetta() is expected
-    finally:
-        is_running_under_rosetta.cache_clear()
-
-
-def test_export_processes_start_method():
-    expected = multiprocessing.get_context("fork").Process if platform.system() == "Linux" else multiprocessing.Process
-    assert ExportProcess.__bases__ == (expected,)
-    assert BatchExportProcess.__bases__ == (expected,)
