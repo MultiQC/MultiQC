@@ -35,7 +35,7 @@ from multiqc.base_module import BaseMultiqcModule
 from multiqc.core import ai, log_and_rich, plot_data_store, tmp_dir
 from multiqc.core.exceptions import NoAnalysisFound
 from multiqc.core.log_and_rich import iterate_using_progress_bar
-from multiqc.core.tmp_dir import data_tmp_dir
+from multiqc.core.tmp_dir import data_tmp_dir, raw_data_tmp_dir
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.table_object import Cell, ColumnDict, InputRow, SampleName, ValueT
 from multiqc.plots.violin import ViolinPlot
@@ -950,6 +950,7 @@ def write_data_file(
     fn: str,
     sort_cols: bool = False,
     data_format: str | None = None,
+    out_dir: Path | None = None,
 ):
     """
     Write a data file to the report directory. Will do nothing
@@ -958,6 +959,7 @@ def write_data_file(
     :param: fn - Desired filename. Directory will be prepended automatically.
     :param: sort_cols - Sort columns alphabetically
     :param: data_format - Output format. Defaults to config.data_format (usually tsv)
+    :param: out_dir - Directory to write to. Defaults to data_tmp_dir(), which is copied to multiqc_data
     :return: None
     """
 
@@ -1022,8 +1024,7 @@ def write_data_file(
 
     # Add relevant file extension to filename, save file.
     fn = f"{fn}.{config.data_format_extensions[data_format]}"
-    fpath = data_tmp_dir() / fn
-    assert data_tmp_dir() and data_tmp_dir().exists()
+    fpath = (out_dir or data_tmp_dir()) / fn
     with open(fpath, "w", encoding="utf-8", errors="ignore") as f:
         if data_format == "json":
             dump_json(data, f, indent=4, ensure_ascii=False)
@@ -1164,7 +1165,7 @@ def multiqc_dump_json(data_dir: Path):
 
                 # Write each key's data individually
                 for i, key in enumerate(saved_raw_data_keys.keys()):
-                    if (json_path := data_dir / f"{key}.json").exists():
+                    if (json_path := raw_data_tmp_dir() / f"{key}.json").exists():
                         fh.write(f'        "{key}": ')
                         # Stream the contents of the individual JSON file
                         with open(json_path, encoding="utf-8") as single_fh:

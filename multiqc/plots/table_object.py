@@ -1060,7 +1060,7 @@ def render_html(
                 flatten_raw_vals[str(s_name)] = {str(k): v for k, v in s_data.items()}
         report.write_data_file(flatten_raw_vals, fname)
         if config.data_dump_file_write_raw:
-            report.write_data_file(flatten_raw_vals, fname, data_format="json")
+            report.write_data_file(flatten_raw_vals, fname, data_format="json", out_dir=report.raw_data_tmp_dir())
             report.saved_raw_data_keys[fname] = None
 
     # Pandoc ignores CSS. Filter the columns used for both headers and cells

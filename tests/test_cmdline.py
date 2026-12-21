@@ -8,6 +8,9 @@ import subprocess
 
 import pytest
 
+import multiqc
+from multiqc.core.update_config import ClConfig
+
 
 @pytest.fixture()
 def single_module_dir(data_dir):
@@ -34,6 +37,27 @@ def test_commandline(single_module_dir, tmp_path):
     assert "config_analysis_dir" in data
     assert "report_saved_raw_data" in data
     assert "multiqc_general_stats" in data["report_saved_raw_data"]
+
+
+@pytest.mark.parametrize("data_format,data_dump_file", [("json", True), ("tsv", False)])
+def test_raw_data_json_leaves_data_files_alone(single_module_dir, tmp_path, data_format, data_dump_file):
+    """
+    The raw data JSON copies for multiqc_data.json must not delete the module data files when they share
+    a name, or be left behind in multiqc_data when multiqc_data.json is not written
+    """
+    multiqc.run(
+        single_module_dir,
+        cfg=ClConfig(
+            output_dir=tmp_path,
+            data_format=data_format,
+            cl_config=[f"data_dump_file: {str(data_dump_file).lower()}"],
+        ),
+    )
+
+    files = {p.name for p in (tmp_path / "multiqc_data").iterdir()}
+    ext = "json" if data_format == "json" else "txt"
+    for stem in ("multiqc_kallisto", "multiqc_general_stats"):
+        assert {f for f in files if f.startswith(f"{stem}.")} == {f"{stem}.{ext}"}
 
 
 @pytest.mark.parametrize("clean_up", [True, False])
