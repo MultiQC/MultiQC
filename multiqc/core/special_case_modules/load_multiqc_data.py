@@ -345,7 +345,6 @@ class LoadMultiqcData(BaseMultiqcModule):
         self.collected_software_versions: dict[tuple[str, str], list[str]] = {}
         self.plot_inputs: dict[Anchor, list[NormalizedPlotInputData]] = {}
         self.raw_by_run: list[tuple[datetime, list[data_export.RawRecord]]] = []
-        self.runs: list[data_export.Run] = []
 
         files_by_run: dict[Path, list[Path]] = {}
         for f in self.find_log_files("multiqc_data", filecontents=False):
@@ -373,9 +372,9 @@ class LoadMultiqcData(BaseMultiqcModule):
                             log.info(f"Skipping {skipped}: loaded {path.name} of the same run instead")
                     break
 
-            # A re-run of one file keeps the identity that its launcher gave it
-            if len(files_by_run) == 1 and len(self.runs) == 1 and self.runs[0].external:
-                report.loaded_external = self.runs[0].external.model_dump(exclude_none=True)
+            # Only a re-run of one file keeps the identity that its launcher gave it
+            if len(files_by_run) > 1:
+                report.loaded_external = {}
 
             # After loading all files, process and deduplicate software versions
             self._process_collected_software_versions()
@@ -435,7 +434,7 @@ class LoadMultiqcData(BaseMultiqcModule):
         report.loaded_custom_records = list(
             {r.model_dump_json(): r for r in [*report.loaded_custom_records, *custom]}.values()
         )
-        self.runs.append(run)
+        report.loaded_external = run.external.model_dump(exclude_none=True) if run.external else {}
         sources = [
             *report.merged_from,
             data_export.SourceRun(id=run.id, external=run.external),

@@ -206,9 +206,10 @@ class PlotDataRecord(BaseModel):
     data: dict[str, Any] | list[Any] = Field(
         description=(
             "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. "
-            "Line plot: list of series, without the fields that have their default value. Box plot: sample, then values or statistics. Scatter plot: point name, "
-            "then a point or a list of points. Heatmap: rows of values. Numbers that are NaN or infinite are the "
-            'strings "NaN", "Infinity" and "-Infinity"; missing values are null'
+            "Line plot: list of series, without the fields that have their default value. Box plot: sample, then "
+            "values or statistics. Scatter plot: point name, then a point or a list of points. Heatmap: rows of "
+            'values. Numbers that are NaN or infinite are the strings "NaN", "Infinity" and "-Infinity"; missing '
+            "values are null"
         )
     )
     group_labels: list[str] | None = Field(None, description="Bar plot: group label of each sample in data, in order")
@@ -658,24 +659,22 @@ def _table_rows_records(
         section = dt.section_by_id[key]
         grouped_rows = [(group, row) for group, rows in section.rows_by_sgroup.items() for row in rows]
         for start in range(0, len(grouped_rows), chunk_size):
-            yield TableRowsRecord(
-                id=anchor,
-                section=key,
-                rows=[
+            rows: list[TableRow] = []
+            for group, row in grouped_rows[start : start + chunk_size]:
+                display = {
+                    k: d
+                    for k in column_order
+                    if k in row.data and (d := _display(row.data[k], section.column_by_key[k])) is not None
+                }
+                rows.append(
                     TableRow(
                         sample=row.sample,
                         values=[_value(row.data[k].raw) if k in row.data else None for k in column_order],
                         group=group if group != row.sample else None,
-                        display={
-                            k: d
-                            for k in column_order
-                            if k in row.data and (d := _display(row.data[k], section.column_by_key[k])) is not None
-                        }
-                        or None,
+                        display=display or None,
                     )
-                    for group, row in grouped_rows[start : start + chunk_size]
-                ],
-            )
+                )
+            yield TableRowsRecord(id=anchor, section=key, rows=rows)
 
 
 def _display(cell: Cell, column: ColumnMeta) -> Display | None:
