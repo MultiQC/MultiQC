@@ -323,7 +323,7 @@ class BarPlotInputData(NormalizedPlotInputData[BarPlotConfig]):
                                 val = None
                     if val is None:
                         val = float("nan")
-                    elif isinstance(val, float) and math.floor(val) == val:
+                    elif isinstance(val, float) and math.isfinite(val) and math.floor(val) == val:
                         val = int(val)
                     filtered_val_by_cat[cat_id] = val
                 # Remove samples with no data
