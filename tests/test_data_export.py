@@ -490,6 +490,11 @@ def test_jsonl_rerun(data_dir, tmp_path):
         modules / "samtools/ampliconclip",
         modules / "samtools/rmdup",
         modules / "adapterremoval/single_end",
+        # Infinite values next to finite ones in a column
+        modules / "dragen/issue_2328_inf_values",
+        modules / "dragen/pr_1880/sample_0.wgs_coverage_metrics.csv",
+        modules / "qualimap/rnaseqqc/issue_3451",
+        modules / "qualimap/rnaseqqc/kidney",
         out=tmp_path / "a",
     )
     run_id = report.report_uuid
