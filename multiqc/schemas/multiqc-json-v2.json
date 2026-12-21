@@ -78,7 +78,7 @@
           "title": "Id",
           "type": "string"
         },
-        "key": {
+        "label": {
           "anyOf": [
             {
               "type": "string"
@@ -88,8 +88,8 @@
             }
           ],
           "default": null,
-          "description": "Key the module filed these sources under, if not its name",
-          "title": "Key"
+          "description": "Name the sources are listed under in multiqc_sources.txt, if not the module name",
+          "title": "Label"
         },
         "sources": {
           "additionalProperties": {

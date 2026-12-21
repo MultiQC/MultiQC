@@ -80,8 +80,8 @@ def test_module_provenance_survives_parquet_rerun(data_dir, tmp_path):
         data_dir / "modules/fastp/SAMPLE.json", tmp_path, cfg=ClConfig(output_dir=tmp_path / "run_a", strict=True)
     )
     gs_modules = dict(report.general_stats_modules)
-    ds_modules = dict(report.data_sources_modules)
-    assert ds_modules["fastp"] == "fastp"
+    labels = dict(report.data_source_labels)
+    assert labels["fastp"] == "fastp"
 
     multiqc.run(
         tmp_path / "run_a" / "multiqc_data" / "multiqc.parquet",
@@ -91,7 +91,7 @@ def test_module_provenance_survives_parquet_rerun(data_dir, tmp_path):
     assert (modules["fastp"].origin, modules["fastp"].custom_content) == ("multiqc", False)
     assert (modules["my_bars"].origin, modules["my_bars"].custom_content) == ("multiqc", True)
     assert report.general_stats_modules == gs_modules
-    assert report.data_sources_modules == ds_modules
+    assert report.data_source_labels == labels
 
 
 def test_jsonl_export(data_dir, tmp_path):
@@ -416,18 +416,17 @@ def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     trimmed.name = "Falco"
     report.modules = [trimmed, raw]
     records = [r for r in data_export.iter_records(tmp_path) if isinstance(r, data_export.DataSourcesRecord)]
-    assert [(r.id, r.key, r.sources) for r in records] == [
+    assert [(r.id, r.label, r.sources) for r in records] == [
         ("fastqc_trimmed", "FastQC (trimmed)", {"all_sections": {"s1": "/trimmed/s1.zip"}}),
-        ("fastqc", None, {"all_sections": {"s2": "/raw/s2.zip"}}),
-        ("fastqc", "fastqc_extra", {"all_sections": {"s3": "/raw/s3.txt"}}),
+        ("fastqc", "fastqc_extra", {"all_sections": {"s2": "/raw/s2.zip", "s3": "/raw/s3.txt"}}),
     ]
     metadata = read_records(data_export.read_jsonl(write_jsonl(tmp_path)))[1]
     assert metadata["data_sources"] == {k: {s: dict(v) for s, v in d.items()} for k, d in report.data_sources.items()}
-    assert metadata["data_sources_modules"] == report.data_sources_modules
+    assert metadata["data_source_labels"] == report.data_source_labels
 
-    report.data_sources_modules.clear()
+    report.data_source_labels["fastqc"] = "FastQC"
     records = [r for r in data_export.iter_records(tmp_path) if isinstance(r, data_export.DataSourcesRecord)]
-    assert [(r.id, r.key) for r in records] == [("fastqc", None)]
+    assert [(r.id, r.label) for r in records] == [("fastqc_trimmed", "FastQC (trimmed)"), ("fastqc", None)]
 
 
 def test_jsonl_schema_is_up_to_date():

@@ -161,7 +161,7 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         if "software_versions" in metadata_df.columns and not metadata_df.get_column("software_versions").is_empty():
             result["software_versions"] = json.loads(metadata_df.get_column("software_versions")[0])
 
-        for key in ("general_stats_modules", "data_sources_modules", "software_versions_metadata"):
+        for key in ("general_stats_modules", "software_versions_metadata"):
             if key in metadata_df.columns and metadata_df.get_column(key)[0]:
                 result[key] = json.loads(metadata_df.get_column(key)[0])
 
@@ -248,7 +248,6 @@ def save_report_metadata() -> None:
             "modules": [json.dumps(modules_data)],
             "software_versions": [json.dumps(dict(report.software_versions))],
             "general_stats_modules": [json.dumps(report.general_stats_modules)],
-            "data_sources_modules": [json.dumps(report.data_sources_modules)],
             "software_versions_metadata": [json.dumps(report.software_versions_metadata, default=dataclasses.asdict)],
         }
     )

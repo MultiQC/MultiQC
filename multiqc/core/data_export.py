@@ -131,7 +131,9 @@ class SoftwareVersionsRecord(BaseModel):
 class DataSourcesRecord(BaseModel):
     type: Literal["data_sources"] = "data_sources"
     id: str = Field(description="Module anchor")
-    key: str | None = Field(None, description="Key the module filed these sources under, if not its name")
+    label: str | None = Field(
+        None, description="Name the sources are listed under in multiqc_sources.txt, if not the module name"
+    )
     sources: dict[str, dict[str, str]] = Field(description="Section, then sample, then the file it was read from")
 
 
@@ -528,18 +530,12 @@ def _module_record(mod: BaseMultiqcModule, with_report: bool) -> ModuleRecord:
 
 
 def _data_sources_records(modules: list[BaseMultiqcModule]) -> Iterator[DataSourcesRecord]:
-    # Keys with no recorded module, e.g. from parquet files of older versions, belong to the module of that name
-    by_name: dict[str, Anchor] = {}
     for mod in modules:
-        by_name.setdefault(mod.name, mod.anchor)
-    keys_by_module: dict[Anchor, list[str]] = {}
-    for key in report.data_sources:
-        if anchor := report.data_sources_modules.get(key) or by_name.get(key):
-            keys_by_module.setdefault(anchor, []).append(key)
-    for mod in modules:
-        for key in keys_by_module.get(mod.anchor, []):
-            if sources := {section: dict(by_sample) for section, by_sample in report.data_sources[key].items()}:
-                yield DataSourcesRecord(id=mod.anchor, key=key if key != mod.name else None, sources=sources)
+        if sources := {
+            section: dict(by_sample) for section, by_sample in report.data_sources.get(mod.anchor, {}).items()
+        }:
+            label = report.data_source_labels.get(mod.anchor)
+            yield DataSourcesRecord(id=mod.anchor, label=label if label != mod.name else None, sources=sources)
 
 
 def _plot_record(inputs: PlotInputs, module: Anchor) -> PlotRecord:

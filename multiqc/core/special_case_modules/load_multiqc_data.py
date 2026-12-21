@@ -10,6 +10,7 @@ __lazy_modules__ = ["polars"]
 import json
 import logging
 import math
+from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from functools import cached_property, reduce
@@ -166,7 +167,7 @@ def read_records(
     metadata: dict[str, Any] = {
         "modules": [],
         "data_sources": {},
-        "data_sources_modules": {},
+        "data_source_labels": {},
         "general_stats_modules": {},
         "creation_date": created_at,
     }
@@ -188,9 +189,8 @@ def read_records(
             metadata["software_versions"] = record.versions
             metadata["software_versions_metadata"] = record.model_dump(include={"metadata"})["metadata"] or {}
         elif isinstance(record, data_export.DataSourcesRecord):
-            key = record.key or module_names.get(record.id, record.id)
-            metadata["data_sources"][key] = record.sources
-            metadata["data_sources_modules"][key] = record.id
+            metadata["data_sources"][record.id] = record.sources
+            metadata["data_source_labels"][record.id] = record.label or module_names.get(record.id, record.id)
         elif isinstance(record, data_export.TableRecord):
             tables[record.id] = _Table(record)
             if record.id == data_export.GENERAL_STATS_ANCHOR:
@@ -460,6 +460,22 @@ class LoadMultiqcData(BaseMultiqcModule):
         Load modules, software versions, data sources and the creation date from metadata in the shape
         that plot_data_store.get_report_metadata() gives
         """
+        # Data sources first: the modules loop below pops name and anchor
+        if "data_sources" in metadata:
+            anchor_by_key: dict[str, str] = {}
+            labels = metadata.get("data_source_labels")
+            if labels is None:
+                # Older files key data sources by module name
+                modules = metadata.get("modules", [])
+                name_counts = Counter(m["name"] for m in modules)
+                anchor_by_key = {m["name"]: m["anchor"] for m in modules if name_counts[m["name"]] == 1}
+                labels = {anchor_by_key.get(key, key): key for key in metadata["data_sources"]}
+            report.data_source_labels.update(labels)
+            for key, source_dict in metadata["data_sources"].items():
+                anchor = anchor_by_key.get(key, key)
+                for section_name, sources in source_dict.items():
+                    report.data_sources[anchor][section_name].update(sources)
+
         # Load modules
         if "modules" in metadata:
             for mod_dict in metadata["modules"]:
@@ -646,15 +662,6 @@ class LoadMultiqcData(BaseMultiqcModule):
 
         for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
             report.general_stats_modules.setdefault(section_key, module_anchor)
-        for key, module_anchor in metadata.get("data_sources_modules", {}).items():
-            report.data_sources_modules.setdefault(key, module_anchor)
-
-        # Load data sources
-        if "data_sources" in metadata:
-            for mod_id, source_dict in metadata["data_sources"].items():
-                for section_name, sources in source_dict.items():
-                    for sname, source in sources.items():
-                        report.data_sources[mod_id][section_name][sname] = source
 
         # Set creation date
         if "creation_date" in metadata:
