@@ -709,14 +709,16 @@ def test_bar_plot_nan_and_inf_values():
         pconfig={"id": "test_bar_plot_nan_and_inf_values", "title": "Test: Bar Graph"},
     )
     dataset = inputs.data[0]
-    assert "Sample3" not in dataset
-    assert math.isnan(dataset["Sample1"]["Cat1"])
-    assert dataset["Sample1"]["Cat2"] == 2
-    assert isinstance(dataset["Sample1"]["Cat2"], int)
-    assert dataset["Sample1"]["Cat3"] == 2.5
-    assert dataset["Sample2"]["Cat1"] == float("inf")
-    assert dataset["Sample2"]["Cat2"] == float("-inf")
-    assert dataset["Sample2"]["Cat3"] == 1
+    assert SampleName("Sample3") not in dataset
+    sample1 = dataset[SampleName("Sample1")]
+    sample2 = dataset[SampleName("Sample2")]
+    assert math.isnan(sample1[bargraph.CatName("Cat1")])
+    assert sample1[bargraph.CatName("Cat2")] == 2
+    assert isinstance(sample1[bargraph.CatName("Cat2")], int)
+    assert sample1[bargraph.CatName("Cat3")] == 2.5
+    assert sample2[bargraph.CatName("Cat1")] == float("inf")
+    assert sample2[bargraph.CatName("Cat2")] == float("-inf")
+    assert sample2[bargraph.CatName("Cat3")] == 1
 
 
 def test_bar_plot_cats_dicts():
