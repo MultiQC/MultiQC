@@ -725,7 +725,7 @@ def _determine_dmin_and_dmax(
             v_by_col = rows[0].data
             try:
                 val = v_by_col[col_key].mod if v_by_col[col_key].mod is not None else v_by_col[col_key].raw
-                if isinstance(val, float) or isinstance(val, int) and math.isfinite(val) and not math.isnan(val):
+                if isinstance(val, (int, float)) and math.isfinite(val):
                     if set_dmax:
                         column.dmax = max(column.dmax, val)
                     if set_dmin:
