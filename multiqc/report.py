@@ -830,12 +830,9 @@ def data_sources_by_label() -> dict[str, dict[str, dict[str, Any]]]:
 
     Modules that share a name (a module run twice with different anchors) are keyed by their anchors instead.
     """
-    counts = Counter(data_source_labels.get(anchor, anchor) for anchor in data_sources)
-    by_label = {}
-    for anchor, sections in data_sources.items():
-        label = data_source_labels.get(anchor, anchor)
-        by_label[label if counts[label] == 1 else anchor] = sections
-    return by_label
+    labels = {anchor: data_source_labels.get(anchor, anchor) for anchor in data_sources}
+    counts = Counter(labels.values())
+    return {label if counts[label] == 1 else anchor: data_sources[anchor] for anchor, label in labels.items()}
 
 
 def data_sources_tofile(data_dir: Path):

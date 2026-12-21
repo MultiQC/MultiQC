@@ -162,7 +162,7 @@ class LoadMultiqcData(BaseMultiqcModule):
                 log.error(f"Failed to extract metadata from parquet file: {path}")
                 return
 
-            # Load data sources
+            # Data sources first: the modules loop below pops name and anchor
             if "data_sources" in metadata:
                 anchor_by_key: dict[str, str] = {}
                 labels = metadata.get("data_source_labels")
@@ -176,8 +176,7 @@ class LoadMultiqcData(BaseMultiqcModule):
                 for key, source_dict in metadata["data_sources"].items():
                     anchor = anchor_by_key.get(key, key)
                     for section_name, sources in source_dict.items():
-                        for sname, source in sources.items():
-                            report.data_sources[anchor][section_name][sname] = source
+                        report.data_sources[anchor][section_name].update(sources)
 
             # Load modules
             if "modules" in metadata:

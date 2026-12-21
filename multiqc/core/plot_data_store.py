@@ -144,8 +144,10 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         # Read data sources
         if "data_sources" in metadata_df.columns and not metadata_df.get_column("data_sources").is_empty():
             result["data_sources"] = json.loads(metadata_df.get_column("data_sources")[0])
-        if "data_source_labels" in metadata_df.columns and not metadata_df.get_column("data_source_labels").is_empty():
-            result["data_source_labels"] = json.loads(metadata_df.get_column("data_source_labels")[0])
+        # Null in an older run's row when files are concatenated
+        labels = metadata_df.get_column("data_source_labels") if "data_source_labels" in metadata_df.columns else None
+        if labels is not None and not labels.is_empty() and labels[0] is not None:
+            result["data_source_labels"] = json.loads(labels[0])
 
         # Read creation date
         if "creation_date" in metadata_df.columns and not metadata_df.get_column("creation_date").is_empty():
