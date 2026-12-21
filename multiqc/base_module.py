@@ -12,6 +12,7 @@ import itertools
 import json
 import logging
 import mimetypes
+import numbers
 import os
 import re
 import textwrap
@@ -838,7 +839,7 @@ class BaseMultiqcModule:
                 for col in sum_by_col:
                     for _, _, original_s_name in labels_s_names:
                         val = data_by_sample[original_s_name][col]
-                        if isinstance(val, (int, float)):
+                        if isinstance(val, numbers.Real):
                             sum_by_col[col] += float(val)
 
                 for col, weight_col in grouping_config.cols_to_weighted_average:
@@ -849,8 +850,8 @@ class BaseMultiqcModule:
                                 [
                                     float(data_by_sample[original_s_name][col])
                                     * float(data_by_sample[original_s_name][weight_col])
-                                    if (isinstance(data_by_sample[original_s_name][col], (float, int)))
-                                    and (isinstance(data_by_sample[original_s_name][weight_col], (float, int)))
+                                    if (isinstance(data_by_sample[original_s_name][col], numbers.Real))
+                                    and (isinstance(data_by_sample[original_s_name][weight_col], numbers.Real))
                                     else 0
                                     for _, _, original_s_name in labels_s_names
                                 ]
@@ -863,7 +864,7 @@ class BaseMultiqcModule:
                     merged_row.data[col] = sum(
                         [
                             float(data_by_sample[original_s_name][col])
-                            if (isinstance(data_by_sample[original_s_name][col], (float, int)))
+                            if (isinstance(data_by_sample[original_s_name][col], numbers.Real))
                             else 0
                             for _, _, original_s_name in labels_s_names
                         ]
@@ -877,7 +878,7 @@ class BaseMultiqcModule:
                         merged_row.data[col] = sum(
                             [
                                 float(data_by_sample[original_s_name][col])
-                                if (isinstance(data_by_sample[original_s_name][col], (float, int)))
+                                if (isinstance(data_by_sample[original_s_name][col], numbers.Real))
                                 else 0
                                 for _, _, original_s_name in labels_s_names
                             ]
