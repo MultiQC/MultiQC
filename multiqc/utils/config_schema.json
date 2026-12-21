@@ -1566,7 +1566,7 @@
       "anyOf": [
         {
           "items": {
-            "enum": ["report", "tables"],
+            "enum": ["report", "tables", "plots"],
             "type": "string"
           },
           "type": "array"
@@ -1576,7 +1576,7 @@
         }
       ],
       "default": null,
-      "description": "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions.",
+      "description": "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot.",
       "group": "Data dump",
       "section": "Output Options",
       "title": "Data Json Include"

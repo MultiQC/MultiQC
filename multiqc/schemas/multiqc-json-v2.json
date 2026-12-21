@@ -46,6 +46,35 @@
       "title": "Column",
       "type": "object"
     },
+    "DataSourcesRecord": {
+      "properties": {
+        "type": {
+          "const": "data_sources",
+          "default": "data_sources",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Module anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "sources": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "description": "Section, then sample, then the file it was read from",
+          "title": "Sources",
+          "type": "object"
+        }
+      },
+      "required": ["id", "sources"],
+      "title": "DataSourcesRecord",
+      "type": "object"
+    },
     "Display": {
       "properties": {
         "mod": {
@@ -126,7 +155,7 @@
         "includes": {
           "description": "Blocks written to this file",
           "items": {
-            "enum": ["report", "tables"],
+            "enum": ["report", "tables", "plots"],
             "type": "string"
           },
           "title": "Includes",
@@ -243,6 +272,174 @@
       "title": "ModuleRecord",
       "type": "object"
     },
+    "PlotDataRecord": {
+      "properties": {
+        "type": {
+          "const": "plot_data",
+          "default": "plot_data",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Plot anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "dataset": {
+          "description": "Index of the dataset. Always 0 for heatmaps",
+          "title": "Dataset",
+          "type": "integer"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "items": {},
+              "type": "array"
+            }
+          ],
+          "description": "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. Line plot: list of series. Box plot: sample, then values or statistics. Scatter plot: point name, then a point or a list of points. Heatmap: rows of values. NaN is null",
+          "title": "Data"
+        },
+        "group_labels": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bar plot: group label of each sample in data, in order",
+          "title": "Group Labels"
+        },
+        "offset_groups": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bar plot: offset group of each sample in data",
+          "title": "Offset Groups"
+        },
+        "ycats": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Heatmap: name of each row in data",
+          "title": "Ycats"
+        }
+      },
+      "required": ["id", "dataset", "data"],
+      "title": "PlotDataRecord",
+      "type": "object"
+    },
+    "PlotRecord": {
+      "properties": {
+        "type": {
+          "const": "plot",
+          "default": "plot",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Plot anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "plot_type": {
+          "enum": ["bar plot", "x/y line", "box plot", "heatmap", "scatter plot"],
+          "title": "Plot Type",
+          "type": "string"
+        },
+        "module": {
+          "description": "Module anchor",
+          "title": "Module",
+          "type": "string"
+        },
+        "pconfig": {
+          "additionalProperties": true,
+          "title": "Pconfig",
+          "type": "object"
+        },
+        "cats": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bar plot: categories of each dataset",
+          "title": "Cats"
+        },
+        "xcats": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Heatmap: column names",
+          "title": "Xcats"
+        }
+      },
+      "required": ["id", "plot_type", "module", "pconfig"],
+      "title": "PlotRecord",
+      "type": "object"
+    },
     "Run": {
       "properties": {
         "id": {
@@ -314,6 +511,38 @@
       "title": "Run",
       "type": "object"
     },
+    "SoftwareVersionsRecord": {
+      "properties": {
+        "type": {
+          "const": "software_versions",
+          "default": "software_versions",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Run ID",
+          "title": "Id",
+          "type": "string"
+        },
+        "versions": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "description": "Group, then software name, then versions",
+          "title": "Versions",
+          "type": "object"
+        }
+      },
+      "required": ["id", "versions"],
+      "title": "SoftwareVersionsRecord",
+      "type": "object"
+    },
     "TableRecord": {
       "properties": {
         "type": {
@@ -339,18 +568,6 @@
           "default": null,
           "description": "Module anchor. Absent for general stats",
           "title": "Module"
-        },
-        "title": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Title"
         },
         "show_table_by_default": {
           "title": "Show Table By Default",
@@ -494,9 +711,13 @@
   },
   "discriminator": {
     "mapping": {
+      "data_sources": "#/$defs/DataSourcesRecord",
       "end": "#/$defs/EndRecord",
       "header": "#/$defs/HeaderRecord",
       "module": "#/$defs/ModuleRecord",
+      "plot": "#/$defs/PlotRecord",
+      "plot_data": "#/$defs/PlotDataRecord",
+      "software_versions": "#/$defs/SoftwareVersionsRecord",
       "table": "#/$defs/TableRecord",
       "table_rows": "#/$defs/TableRowsRecord"
     },
@@ -510,10 +731,22 @@
       "$ref": "#/$defs/ModuleRecord"
     },
     {
+      "$ref": "#/$defs/SoftwareVersionsRecord"
+    },
+    {
+      "$ref": "#/$defs/DataSourcesRecord"
+    },
+    {
       "$ref": "#/$defs/TableRecord"
     },
     {
       "$ref": "#/$defs/TableRowsRecord"
+    },
+    {
+      "$ref": "#/$defs/PlotRecord"
+    },
+    {
+      "$ref": "#/$defs/PlotDataRecord"
     },
     {
       "$ref": "#/$defs/EndRecord"

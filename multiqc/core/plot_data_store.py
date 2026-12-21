@@ -163,6 +163,9 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         if "general_stats_modules" in metadata_df.columns and metadata_df.get_column("general_stats_modules")[0]:
             result["general_stats_modules"] = json.loads(metadata_df.get_column("general_stats_modules")[0])
 
+        if "data_sources_modules" in metadata_df.columns and metadata_df.get_column("data_sources_modules")[0]:
+            result["data_sources_modules"] = json.loads(metadata_df.get_column("data_sources_modules")[0])
+
         return result
     except Exception as e:
         logger.error(f"Error extracting report metadata from parquet: {e}")
@@ -245,6 +248,7 @@ def save_report_metadata() -> None:
             "modules": [json.dumps(modules_data)],
             "software_versions": [json.dumps(dict(report.software_versions))],
             "general_stats_modules": [json.dumps(report.general_stats_modules)],
+            "data_sources_modules": [json.dumps(report.data_sources_modules)],
         }
     )
 

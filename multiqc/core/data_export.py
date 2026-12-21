@@ -2,31 +2,53 @@
 Version 2 of the JSON data export, multiqc.jsonl.gz: JSON Lines with one typed record
 per line. The JSON Schema in multiqc/schemas/multiqc-json-v2.json describes one line.
 
-Record order: header, module, table, table_rows, end. Every line starts with
-{"type":"<type>","id":"<id>"}, so a reader can skip records without parsing them.
+Record order: header, module, software_versions, data_sources, table, table_rows, plot,
+plot_data, end. Every line starts with {"type":"<type>","id":"<id>"}, so a reader can skip
+records without parsing them.
 """
 
 import gzip
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import timezone
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule
+from multiqc.plots.bargraph import BarPlotInputData
+from multiqc.plots.box import BoxPlotInputData
+from multiqc.plots.heatmap import HeatmapNormalizedInputData
+from multiqc.plots.linegraph import LinePlotNormalizedInputData
+from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.table_object import Cell, ColumnMeta, DataTable, ValueT, _process_and_format_value
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, ColumnKey, SectionKey
+from multiqc.types import Anchor, ColumnKey, PlotType, SectionKey
 
 SCHEMA_VERSION: Literal[2] = 2
-CHUNK_SIZE = 1000  # rows per table_rows record, so that no line grows with the number of samples
+CHUNK_SIZE = 1000  # samples per table_rows or plot_data record, so that no line grows with the number of samples
 GENERAL_STATS_ANCHOR = Anchor("general_stats_table")
+CUSTOM_CONTENT_ANCHOR = Anchor("custom_content")
 
-Block = Literal["report", "tables"]
+Block = Literal["report", "tables", "plots"]
+PlotTypeName = Literal["bar plot", "x/y line", "box plot", "heatmap", "scatter plot"]
+PlotInputs = (
+    BarPlotInputData
+    | LinePlotNormalizedInputData
+    | BoxPlotInputData
+    | HeatmapNormalizedInputData
+    | ScatterNormalizedInputData
+)
+_PLOT_DATA_FIELDS = {
+    PlotType.BAR: "data",
+    PlotType.LINE: "data",
+    PlotType.BOX: "list_of_data_by_sample",
+    PlotType.HEATMAP: "rows",
+    PlotType.SCATTER: "datasets",
+}
 DType = Literal["int", "float", "str", "bool", "mixed"]
 _DTYPES: dict[type, DType] = {bool: "bool", int: "int", float: "float", str: "str"}
 
@@ -64,6 +86,18 @@ class ModuleRecord(BaseModel):
     sections: list[dict[str, Any]] | None = None
 
 
+class SoftwareVersionsRecord(BaseModel):
+    type: Literal["software_versions"] = "software_versions"
+    id: str = Field(description="Run ID")
+    versions: dict[str, dict[str, list[str]]] = Field(description="Group, then software name, then versions")
+
+
+class DataSourcesRecord(BaseModel):
+    type: Literal["data_sources"] = "data_sources"
+    id: str = Field(description="Module anchor")
+    sources: dict[str, dict[str, str]] = Field(description="Section, then sample, then the file it was read from")
+
+
 class Column(BaseModel):
     """
     Column definition. Holds the table column config as well as the fields below.
@@ -89,7 +123,6 @@ class TableRecord(BaseModel):
     type: Literal["table"] = "table"
     id: str = Field(description="Table anchor")
     module: str | None = Field(None, description="Module anchor. Absent for general stats")
-    title: str | None = None
     show_table_by_default: bool
     pconfig: dict[str, Any]
     sections: dict[str, TableSection]
@@ -115,6 +148,32 @@ class TableRowsRecord(BaseModel):
     )
 
 
+class PlotRecord(BaseModel):
+    type: Literal["plot"] = "plot"
+    id: str = Field(description="Plot anchor")
+    plot_type: PlotTypeName
+    module: str = Field(description="Module anchor")
+    pconfig: dict[str, Any]
+    cats: list[dict[str, dict[str, Any]]] | None = Field(None, description="Bar plot: categories of each dataset")
+    xcats: list[str | int] | None = Field(None, description="Heatmap: column names")
+
+
+class PlotDataRecord(BaseModel):
+    type: Literal["plot_data"] = "plot_data"
+    id: str = Field(description="Plot anchor")
+    dataset: int = Field(description="Index of the dataset. Always 0 for heatmaps")
+    data: dict[str, Any] | list[Any] = Field(
+        description=(
+            "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. "
+            "Line plot: list of series. Box plot: sample, then values or statistics. Scatter plot: point name, "
+            "then a point or a list of points. Heatmap: rows of values. NaN is null"
+        )
+    )
+    group_labels: list[str] | None = Field(None, description="Bar plot: group label of each sample in data, in order")
+    offset_groups: dict[str, str] | None = Field(None, description="Bar plot: offset group of each sample in data")
+    ycats: list[str | int] | None = Field(None, description="Heatmap: name of each row in data")
+
+
 class EndRecord(BaseModel):
     type: Literal["end"] = "end"
     id: str = Field(description="Run ID")
@@ -122,7 +181,15 @@ class EndRecord(BaseModel):
 
 
 Record = Annotated[
-    HeaderRecord | ModuleRecord | TableRecord | TableRowsRecord | EndRecord,
+    HeaderRecord
+    | ModuleRecord
+    | SoftwareVersionsRecord
+    | DataSourcesRecord
+    | TableRecord
+    | TableRowsRecord
+    | PlotRecord
+    | PlotDataRecord
+    | EndRecord,
     Field(discriminator="type"),
 ]
 record_adapter: TypeAdapter[Record] = TypeAdapter(Record)
@@ -136,21 +203,38 @@ def json_schema() -> dict[str, Any]:
     }
 
 
-def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[HeaderRecord | ModuleRecord | TableRecord | TableRowsRecord]:
-    includes: list[Block] = [b for b in ("report", "tables") if b in config.data_json_include]
+def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
+    includes: list[Block] = [b for b in ("report", "tables", "plots") if b in config.data_json_include]
     yield HeaderRecord(id=report.report_uuid, run=_run(), includes=includes)
 
-    for mod in report.modules:
-        if not mod.hidden:
-            yield _module_record(mod, with_report="report" in includes)
+    visible = [mod for mod in report.modules if not mod.hidden]
+    hidden = {mod.anchor for mod in report.modules if mod.hidden}
+    for mod in visible:
+        yield _module_record(mod, with_report="report" in includes)
+    # Custom content adds general stats columns through a module that is not kept when other custom content
+    # files make their own modules
+    if CUSTOM_CONTENT_ANCHOR in report.general_stats_modules.values() and not any(
+        mod.anchor == CUSTOM_CONTENT_ANCHOR for mod in report.modules
+    ):
+        yield ModuleRecord(
+            id=CUSTOM_CONTENT_ANCHOR,
+            module_id=CUSTOM_CONTENT_ANCHOR,
+            name="Custom content",
+            origin="multiqc",
+            custom_content=True,
+            versions={},
+        )
 
+    yield SoftwareVersionsRecord(id=report.report_uuid, versions=report.software_versions)
+    yield from _data_sources_records(visible)
+
+    module_by_plot = {s.plot_anchor: s.module_anchor for s in report.get_all_sections() if s.plot_anchor}
     if "tables" in includes:
-        module_by_plot = {s.plot_anchor: s.module_anchor for s in report.get_all_sections() if s.plot_anchor}
         # current_plot_inputs also holds plots that are not in the report: removed sections, modules that
         # raised ModuleNoSamplesFound, or were excluded in an interactive rerun
         in_report = module_by_plot.keys() | ({GENERAL_STATS_ANCHOR} & report.plot_by_id.keys())
         tables = [
-            (inputs, _column_orders(inputs.dt))
+            (inputs, _column_orders(inputs, hidden))
             for anchor, inputs in report.current_plot_inputs.items()
             if isinstance(inputs, ViolinPlotInputData) and anchor in in_report
         ]
@@ -158,6 +242,17 @@ def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[HeaderRecord | Module
             yield _table_record(inputs, orders, module_by_plot.get(inputs.anchor))
         for inputs, orders in tables:
             yield from _table_rows_records(inputs.anchor, inputs.dt, orders, chunk_size)
+
+    if "plots" in includes:
+        plots = [
+            (plot, module_by_plot[anchor])
+            for anchor, plot in report.current_plot_inputs.items()
+            if isinstance(plot, PlotInputs) and anchor in module_by_plot
+        ]
+        for plot, module in plots:
+            yield _plot_record(plot, module)
+        for plot, _ in plots:
+            yield from _plot_data_records(plot, chunk_size)
 
 
 def write_jsonl(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Path:
@@ -205,6 +300,60 @@ def _module_record(mod: BaseMultiqcModule, with_report: bool) -> ModuleRecord:
     return record
 
 
+def _data_sources_records(modules: list[BaseMultiqcModule]) -> Iterator[DataSourcesRecord]:
+    by_module: dict[Anchor, dict[str, dict[str, str]]] = {}
+    for key, by_section in report.data_sources.items():
+        if anchor := report.data_sources_modules.get(key):
+            for section, by_sample in by_section.items():
+                by_module.setdefault(anchor, {}).setdefault(section, {}).update(by_sample)
+    for mod in modules:
+        if sources := by_module.get(mod.anchor):
+            yield DataSourcesRecord(id=mod.anchor, sources=sources)
+
+
+def _plot_record(inputs: PlotInputs, module: Anchor) -> PlotRecord:
+    return PlotRecord(
+        id=inputs.anchor,
+        plot_type=cast(PlotTypeName, inputs.plot_type.value),
+        module=module,
+        pconfig=inputs.pconfig.model_dump(mode="json", exclude_none=True),
+        cats=inputs.model_dump(mode="json", exclude_none=True, include={"cats"})["cats"]
+        if isinstance(inputs, BarPlotInputData)
+        else None,
+        xcats=inputs.xcats if isinstance(inputs, HeatmapNormalizedInputData) else None,
+    )
+
+
+def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotDataRecord]:
+    field = _PLOT_DATA_FIELDS[inputs.plot_type]
+    heatmap = isinstance(inputs, HeatmapNormalizedInputData)
+    data: list[Any] = getattr(inputs, field)
+    datasets = [data] if heatmap else data
+    group_labels = getattr(inputs, "group_labels", None) or []
+    offset_groups = getattr(inputs, "offset_groups", None) or []
+    for i, dataset in enumerate(datasets):
+        by_sample = isinstance(dataset, Mapping)
+        items = list(dataset.items()) if by_sample else dataset
+        # At least one record per dataset, so that a reader knows about empty ones
+        for start in range(0, max(len(items), 1), chunk_size):
+            end = start + chunk_size
+            chunk = dict(items[start:end]) if by_sample else items[start:end]
+            # Dump only this chunk, through the model's own field serialisers
+            dumped = inputs.model_copy(update={field: chunk if heatmap else [chunk]}).model_dump(
+                mode="json", exclude_none=True, include={field}
+            )[field]
+            yield PlotDataRecord(
+                id=inputs.anchor,
+                dataset=i,
+                data=dumped if heatmap else dumped[0],
+                group_labels=group_labels[i][start:end] if i < len(group_labels) else None,
+                offset_groups={s: offset_groups[i][s] for s in chunk if s in offset_groups[i]}
+                if i < len(offset_groups)
+                else None,
+                ycats=inputs.ycats[start:end] if isinstance(inputs, HeatmapNormalizedInputData) else None,
+            )
+
+
 def _table_record(
     inputs: ViolinPlotInputData, orders: dict[SectionKey, list[ColumnKey]], module: Anchor | None
 ) -> TableRecord:
@@ -229,7 +378,6 @@ def _table_record(
     return TableRecord(
         id=inputs.anchor,
         module=module,
-        title=inputs.pconfig.title,
         show_table_by_default=inputs.show_table_by_default,
         pconfig=inputs.pconfig.model_dump(mode="json", exclude_none=True),
         sections=sections,
@@ -276,11 +424,14 @@ def _same(a: ValueT, b: ValueT) -> bool:
     return a == b or (isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b))
 
 
-def _column_orders(dt: DataTable) -> dict[SectionKey, list[ColumnKey]]:
-    keys = list(dt.section_by_id)
+def _column_orders(inputs: ViolinPlotInputData, hidden: set[Anchor]) -> dict[SectionKey, list[ColumnKey]]:
+    keys = list(inputs.dt.section_by_id)
     orders: dict[SectionKey, list[ColumnKey]] = {key: [] for key in keys}
-    for section_idx, col_key, _ in dt.get_headers_in_order():
+    for section_idx, col_key, _ in inputs.dt.get_headers_in_order():
         orders[keys[section_idx]].append(col_key)
+    if inputs.anchor == GENERAL_STATS_ANCHOR:
+        # Modules hidden by an interactive rerun keep their general stats columns in the report
+        orders = {k: v for k, v in orders.items() if report.general_stats_modules.get(k) not in hidden}
     return orders
 
 

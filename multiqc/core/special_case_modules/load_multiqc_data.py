@@ -343,6 +343,8 @@ class LoadMultiqcData(BaseMultiqcModule):
 
             for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
                 report.general_stats_modules.setdefault(section_key, module_anchor)
+            for key, module_anchor in metadata.get("data_sources_modules", {}).items():
+                report.data_sources_modules.setdefault(key, module_anchor)
 
             # Load data sources
             if "data_sources" in metadata:

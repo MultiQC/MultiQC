@@ -2953,10 +2953,10 @@
               multiline: false,
               type: "array",
               description:
-                "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions.",
-              default: ["report", "tables"],
+                "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot.",
+              default: ["report", "tables", "plots"],
               enum: null,
-              items_enum: ["report", "tables"],
+              items_enum: ["report", "tables", "plots"],
               examples: [],
             },
             data_json_compress: {
@@ -8313,7 +8313,7 @@
             anyOf: [
               {
                 items: {
-                  enum: ["report", "tables"],
+                  enum: ["report", "tables", "plots"],
                   type: "string",
                 },
                 type: "array",
@@ -8324,7 +8324,7 @@
             ],
             default: null,
             description:
-              "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions.",
+              "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot.",
             group: "Data dump",
             section: "Output Options",
             title: "Data Json Include",

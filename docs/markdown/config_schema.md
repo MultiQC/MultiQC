@@ -664,9 +664,9 @@ data_json_versions:
 
 #### `data_json_include`
 
-**Type**: <code>List[Literal["report", "tables"]]</code> (default: `["report","tables"]`)
+**Type**: <code>List[Literal["report", "tables", "plots"]]</code> (default: `["report","tables","plots"]`)
 
-Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions.
+Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot.
 
 #### `data_json_compress`
 

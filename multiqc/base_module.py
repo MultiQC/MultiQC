@@ -1273,6 +1273,7 @@ class BaseMultiqcModule:
         if path is None and f is not None:
             path = os.path.abspath(os.path.join(f["root"], f["fn"]))
         report.data_sources[module][section][s_name] = str(path)
+        report.data_sources_modules.setdefault(module, self.anchor)
 
     def add_software_version(
         self,

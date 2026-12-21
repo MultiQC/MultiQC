@@ -130,6 +130,7 @@ general_stats_data: dict[SectionKey, dict[SampleGroup, list[InputRow]]]
 general_stats_headers: dict[SectionKey, dict[ColumnKey, ColumnDict]]
 # anchor of the module that added each general stats section; section keys get suffixes, so differ from it
 general_stats_modules: dict[SectionKey, Anchor]
+data_sources_modules: dict[str, Anchor]  # data_sources key to module anchor
 software_versions: dict[str, dict[str, list[str]]]  # map software tools to unique versions
 # Map group -> software -> FAIR metadata (license, DOI) shown in the Software Versions section
 software_versions_metadata: dict[str, dict[str, SoftwareVersionMetadata]]
@@ -169,6 +170,7 @@ def reset():
     global general_stats_data
     global general_stats_headers
     global general_stats_modules
+    global data_sources_modules
     global software_versions
     global software_versions_metadata
     global plot_compressed_json
@@ -234,6 +236,7 @@ def reset():
     general_stats_data = {}
     general_stats_headers = {}
     general_stats_modules = {}
+    data_sources_modules = {}
     software_versions = defaultdict(lambda: defaultdict(list))
     software_versions_metadata = defaultdict(dict)
     plot_compressed_json = ""

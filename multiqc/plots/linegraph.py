@@ -652,7 +652,8 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
     @staticmethod
     def from_inputs(inputs: LinePlotNormalizedInputData[KeyT, ValT]) -> Union["LinePlot", str, None]:
         pconf = inputs.pconfig
-        datasets = inputs.data
+        # Copies, so that extra series stay out of the registered inputs
+        datasets = [list(ds) for ds in inputs.data]
         sample_names = inputs.sample_names
 
         # Add extra annotation data series
@@ -701,7 +702,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
                     series.color = scale.get_colour(si, lighten=1)
 
         plot = LinePlot.create(
-            lists_of_lines=inputs.data,
+            lists_of_lines=datasets,
             pconfig=inputs.pconfig,
             anchor=inputs.anchor,
             sample_names=sample_names,
