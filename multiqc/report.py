@@ -1136,7 +1136,7 @@ def multiqc_dump_json(data_dir: Path):
 
     # MegaQC reads the upload from this file, so write it even without data_dump_file
     upload = config.megaqc_url and config.megaqc_upload
-    out_path = data_dir / "multiqc_data.json"
+    out_path = (data_dir if config.data_dump_file else tmp_dir.get_tmp_dir()) / "multiqc_data.json"
     with out_path.open("w") as f:
         dump_json(exported_data, f, indent=4, ensure_ascii=False)
 
@@ -1180,7 +1180,8 @@ def multiqc_dump_json(data_dir: Path):
                             fh.write("\n")
 
                         # Clean up individual JSON file if no longer needed
-                        json_path.unlink()
+                        if config.data_dump_file:
+                            json_path.unlink()
 
                 # Close the JSON object
                 fh.write("    }\n")
@@ -1190,8 +1191,6 @@ def multiqc_dump_json(data_dir: Path):
 
     if upload:
         megaqc.multiqc_api_post(out_path)
-    if not config.data_dump_file:
-        out_path.unlink()
 
 
 def get_all_sections() -> list[Section]:
