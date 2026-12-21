@@ -472,10 +472,6 @@ def _write_data_files(data_dir: Path) -> None:
             logger.error(f"Could not export the data: {e}")
             if config.strict:
                 raise
-    # Both writers read the raw data from these
-    if (v1 or v2) and (config.data_dump_file_write_raw or config.megaqc_url):
-        for key in report.saved_raw_data_keys:
-            (data_dir / f"{key}.json").unlink(missing_ok=True)
 
     if config.development:
         with (data_dir / "multiqc_plots.js").open("w") as f:

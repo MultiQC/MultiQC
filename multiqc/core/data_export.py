@@ -289,7 +289,7 @@ def json_schema() -> dict[str, Any]:
     }
 
 
-def iter_records(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
+def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
     """
     The stream that exporters get: the report's records through report.data_export_filters, then the end
     record counting them
@@ -298,7 +298,7 @@ def iter_records(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[Recor
     written: set[tuple[str, str]] = set()
     # Lazy, so it sees the plugin records that the filters wrote before it
     loaded = (r for r in report.loaded_custom_records if (r.type, r.id) not in written)
-    for record in itertools.chain(_report_records(data_dir, chunk_size), loaded):
+    for record in itertools.chain(_report_records(chunk_size), loaded):
         for out in _filter(record, report.data_export_filters):
             if isinstance(out, HeaderRecord) != (n == 0):
                 raise ValueError("data_export_filters must leave the header record first, and only there")
@@ -320,9 +320,9 @@ def _filter(record: Record, filters: list[RecordFilter]) -> Iterator[Record]:
         yield from _filter(out, filters[1:])
 
 
-def _report_records(data_dir: Path, chunk_size: int) -> Iterator[Record]:
+def _report_records(chunk_size: int) -> Iterator[Record]:
     """
-    Raw data of this run is read from the JSON files that write_data_file() left in data_dir
+    Raw data of this run is read from the JSON files that write_data_file() left in report.raw_data_tmp_dir()
     """
     includes: list[Block] = [
         b
@@ -381,7 +381,7 @@ def _report_records(data_dir: Path, chunk_size: int) -> Iterator[Record]:
             yield from _plot_data_records(plot, chunk_size)
 
     if "raw" in includes:
-        yield from _raw_records({mod.anchor for mod in visible}, data_dir, chunk_size)
+        yield from _raw_records({mod.anchor for mod in visible}, chunk_size)
 
 
 def read_jsonl(path: Path) -> Iterator[Record]:
@@ -471,7 +471,7 @@ def export(data_dir: Path) -> None:
                     raise ValueError(msg)
                 log.warning(msg)
 
-        records: Iterable[Record] = iter_records(data_dir)
+        records: Iterable[Record] = iter_records()
         if len(exporters) > 1:
             # ponytail: holds the whole stream in memory when there are several exporters. If that gets too big,
             # feed each exporter from its own bounded queue in a thread instead
@@ -600,16 +600,17 @@ def _raw_shape(data: Any) -> RawShape:
     return "other"
 
 
-def _raw_records(modules: set[Anchor], data_dir: Path, chunk_size: int) -> Iterator[RawRecord]:
+def _raw_records(modules: set[Anchor], chunk_size: int) -> Iterator[RawRecord]:
+    raw_dir = report.raw_data_tmp_dir()
     current = {
-        entry: key for key, entry in report.saved_raw_data_keys.items() if entry and (data_dir / f"{key}.json").exists()
+        entry: key for key, entry in report.saved_raw_data_keys.items() if entry and (raw_dir / f"{key}.json").exists()
     }
     for module, section in {**dict.fromkeys(report.loaded_raw_data), **dict.fromkeys(current)}:
         if module not in modules:
             continue
         _, raw = report.loaded_raw_data.get((module, section), (None, None))
         if key := current.get((module, section)):
-            with (data_dir / f"{key}.json").open(encoding="utf-8") as f:
+            with (raw_dir / f"{key}.json").open(encoding="utf-8") as f:
                 data = json.load(f)
             raw = merge_raw(
                 raw, RawRecord(id=module, section=section, shape=_raw_shape(data), source_key=key, data=data)

@@ -52,7 +52,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def write_jsonl(data_dir: Path, chunk_size: int = data_export.CHUNK_SIZE) -> Path:
-    return data_export.export_jsonl(data_export.iter_records(data_dir, chunk_size), data_dir)
+    return data_export.export_jsonl(data_export.iter_records(chunk_size), data_dir)
 
 
 def test_report_state_maps_plots_and_general_stats_to_modules(data_dir, tmp_path):
@@ -166,7 +166,7 @@ def test_jsonl_export(data_dir, tmp_path):
         for r in records
         if r["type"] in ("module", "plot") and r.get("module", r["id"]) not in hidden
     }
-    rerun = list(data_export.iter_records(tmp_path))
+    rerun = list(data_export.iter_records())
     assert {(r.type, r.id) for r in rerun if r.type in ("module", "table", "plot")} == expected | {
         ("table", "general_stats_table")
     }
@@ -415,7 +415,7 @@ def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     raw.add_data_source(s_name="s3", path="/raw/s3.txt", module="fastqc_extra")
     trimmed.name = "Falco"
     report.modules = [trimmed, raw]
-    records = [r for r in data_export.iter_records(tmp_path) if isinstance(r, data_export.DataSourcesRecord)]
+    records = [r for r in data_export.iter_records() if isinstance(r, data_export.DataSourcesRecord)]
     assert [(r.id, r.label, r.sources) for r in records] == [
         ("fastqc_trimmed", "FastQC (trimmed)", {"all_sections": {"s1": "/trimmed/s1.zip"}}),
         ("fastqc", "fastqc_extra", {"all_sections": {"s2": "/raw/s2.zip", "s3": "/raw/s3.txt"}}),
@@ -425,7 +425,7 @@ def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     assert metadata["data_source_labels"] == report.data_source_labels
 
     report.data_source_labels["fastqc"] = "FastQC"
-    records = [r for r in data_export.iter_records(tmp_path) if isinstance(r, data_export.DataSourcesRecord)]
+    records = [r for r in data_export.iter_records() if isinstance(r, data_export.DataSourcesRecord)]
     assert [(r.id, r.label) for r in records] == [("fastqc_trimmed", "FastQC (trimmed)"), ("fastqc", None)]
 
 
