@@ -729,8 +729,7 @@ def search_files(sp_keys: list[str]):
                 if any(search_file(sp, sf, data_mod_id) for sp in data_sps):
                     data_files.append(f)
         if data_files:
-            logger.log(
-                logging.INFO if files else logging.WARNING,
+            logger.warning(
                 f"Skipping '{path}': to load data from an earlier MultiQC run, pass the file instead: "
                 + ", ".join(str(f) for f in data_files),
             )

@@ -628,7 +628,7 @@ def test_rerun_on_data_dir_logs_hint(data_dir, tmp_path, caplog, request):
         data_dir / "modules/fastp/SAMPLE.json",
         cfg=ClConfig(output_dir=tmp_path / "run_c", strict=True),
     )
-    assert [r.levelname for r in caplog.records if r.getMessage() == hint] == ["INFO"]
+    assert [r.levelname for r in caplog.records if r.getMessage() == hint] == ["WARNING"]
 
     caplog.clear()
     multiqc.run(run_a_dir, cfg=ClConfig(output_dir=tmp_path / "run_d", strict=True))
