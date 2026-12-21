@@ -34,6 +34,7 @@ hooks = [
     exclude = '''(?x)^(
         multiqc/utils/material_icons/.*
       | multiqc/templates/[^/]+/assets/(js/packages|fonts)/.*
+      | multiqc/plots/echarts/fonts/.*
       | multiqc/templates/[^/]+/compiled/.*
       | docs/images/.*\.svg
       | .*\.min\.(js|css)
@@ -42,6 +43,7 @@ hooks = [
   { id = "end-of-file-fixer", exclude = '''(?x)^(
         multiqc/utils/material_icons/.*
       | multiqc/templates/[^/]+/assets/(js/packages|fonts)/.*
+      | multiqc/plots/echarts/fonts/.*
       | multiqc/templates/[^/]+/compiled/.*
       | docs/images/.*\.svg
       | .*\.min\.(js|css)
