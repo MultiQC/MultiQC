@@ -1,5 +1,6 @@
 import copy
 import json
+import logging
 import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -848,3 +849,31 @@ def test_rerun_keeps_current_creation_date(data_dir, tmp_path, fn):
     assert all(p.creation_date < started for p in report.plot_input_data.values())
     created_at = datetime.fromisoformat(data_export._run().created_at.replace("Z", "+00:00"))
     assert created_at == started.replace(microsecond=0)
+
+
+def test_rerun_on_data_dir_logs_hint(data_dir, tmp_path, caplog, request):
+    """A multiqc_data/ passed as a search path is still skipped, with a hint to pass the data file instead."""
+    run_a_dir = tmp_path / "run_a"
+    multiqc.run(data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True))
+    hint = f"Skipping '{run_a_dir / 'multiqc_data'}': to load data from an earlier MultiQC run, pass the file instead: {run_a_dir / 'multiqc_data' / 'multiqc.jsonl.gz'}, {run_a_dir / 'multiqc_data' / 'multiqc.parquet'}"
+    # multiqc.run() stops its logger propagating to the root logger, where caplog listens.
+    report_logger = logging.getLogger("multiqc.report")
+    report_logger.addHandler(caplog.handler)
+    request.addfinalizer(lambda: report_logger.removeHandler(caplog.handler))
+
+    caplog.clear()
+    result = multiqc.run(run_a_dir / "multiqc_data", cfg=ClConfig(output_dir=tmp_path / "run_b", strict=True))
+    assert result.message == "No analysis results found"
+    assert [r.levelname for r in caplog.records if r.getMessage() == hint] == ["WARNING"]
+
+    caplog.clear()
+    multiqc.run(
+        run_a_dir / "multiqc_data",
+        data_dir / "modules/fastp/SAMPLE.json",
+        cfg=ClConfig(output_dir=tmp_path / "run_c", strict=True),
+    )
+    assert [r.levelname for r in caplog.records if r.getMessage() == hint] == ["WARNING"]
+
+    caplog.clear()
+    multiqc.run(run_a_dir, cfg=ClConfig(output_dir=tmp_path / "run_d", strict=True))
+    assert "to load data from an earlier MultiQC run" not in caplog.text

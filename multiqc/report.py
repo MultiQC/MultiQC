@@ -754,6 +754,23 @@ def search_files(sp_keys: list[str]):
 
     run_search_files(spatterns, searchfiles)
 
+    # A search path skipped by fn_ignore_dirs is usually an earlier run's multiqc_data/ that the user wants to load.
+    data_mod_id = ModuleId("multiqc_data")
+    data_sps = [sp for bucket in spatterns for sp in bucket.get(data_mod_id, [])]
+    for path in map(Path, analysis_files):
+        if path not in file_search_stats["skipped_directory_fn_ignore_dirs"]:
+            continue
+        data_files: list[Path] = []
+        for f in sorted(p for p in path.iterdir() if p.is_file()):
+            with SearchFile(f) as sf:
+                if any(search_file(sp, sf, data_mod_id) for sp in data_sps):
+                    data_files.append(f)
+        if data_files:
+            logger.warning(
+                f"Skipping '{path}': to load data from an earlier MultiQC run, pass the file instead: "
+                + ", ".join(str(f) for f in data_files),
+            )
+
 
 def search_file(
     pattern: SearchPattern,

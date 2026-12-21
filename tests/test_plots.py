@@ -1,13 +1,15 @@
 import math
 import multiprocessing
 import platform
+from typing import Any
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 from bs4 import BeautifulSoup
 
 from multiqc import config, report
-from multiqc.base_module import BaseMultiqcModule
+from multiqc.base_module import BaseMultiqcModule, SampleGroupingConfig
 from multiqc.core.exceptions import RunError
 from multiqc.core.update_config import ClConfig, update_config
 from multiqc.core.write_results import _render_general_stats_table
@@ -21,7 +23,7 @@ from multiqc.plots.plot import (
     is_running_under_rosetta,
 )
 from multiqc.plots.table_object import ColumnDict, InputRow, render_html
-from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
+from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
 from multiqc.validation import ModuleConfigValidationError
 
 
@@ -259,6 +261,44 @@ def test_table_color_scale_skips_non_finite_values():
     columns = section.column_by_key
     assert (columns[ColumnKey("x")].dmin, columns[ColumnKey("x")].dmax) == (0, 1.5)
     assert (columns[ColumnKey("y")].dmin, columns[ColumnKey("y")].dmax) == (-2.0, 3)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(np.int64(3), 3), (np.int32(3), 3), (np.uint64(3), 3), (np.float32(0.5), 0.5), (np.bool_(True), 1.0)],
+)
+def test_table_numpy_scalar_values(value, expected):
+    """Numpy scalars behave like the matching Python types instead of dropping the column."""
+    plot = table.plot(
+        data={"sample1": {"x": value, "y": 1}}, pconfig=table.TableConfig(id="table_numpy", title="Table")
+    )
+    assert isinstance(plot, Plot)
+    dt = plot.datasets[0].dt
+    assert [col_key for _, col_key, _ in dt.get_headers_in_order()] == ["x", "y"]
+    cell = next(iter(dt.section_by_id.values())).rows_by_sgroup[SampleGroup("sample1")][0].data[ColumnKey("x")]
+    assert cell.raw == expected
+    assert type(cell.raw) is type(expected)
+
+
+@pytest.mark.parametrize("value", [np.datetime64("2020-01-01T00:00:00.000000000"), np.timedelta64(5, "ns")])
+def test_input_row_drops_numpy_time_values(value):
+    assert InputRow(sample=SampleName("s1"), data={"x": value}).data == {}
+
+
+def test_general_stats_grouping_numpy_scalar_values():
+    """Merged rows of grouped samples average and sum numpy scalars instead of counting them as 0."""
+    module = BaseMultiqcModule(name="Test", anchor=Anchor("test"))
+    data: dict[str | SampleName, dict[str | ColumnKey, Any]] = {
+        "s1": {"x": np.int64(2), "n": np.int64(1)},
+        "s2": {"x": np.float32(4), "n": np.int64(3)},
+    }
+    rows = module.group_samples_and_average_metrics(
+        data,
+        SampleGroupingConfig(
+            explicit_groups={"g": ["s1", "s2"]}, cols_to_average=[ColumnKey("x")], cols_to_sum=[ColumnKey("n")]
+        ),
+    )
+    assert rows[SampleGroup("g")][0].data == {"x": 3.0, "n": 4.0}
 
 
 def test_table_cond_formatting_precedence():
