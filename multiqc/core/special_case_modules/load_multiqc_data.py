@@ -9,7 +9,6 @@ __lazy_modules__ = ["polars"]
 
 import json
 import logging
-from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -345,19 +344,6 @@ class LoadMultiqcData(BaseMultiqcModule):
                     for section_name, sources in source_dict.items():
                         for sname, source in sources.items():
                             report.data_sources[mod_id][section_name][sname] = source
-
-            # Set creation date
-            if "creation_date" in metadata:
-                try:
-                    # Convert the datetime to a Python datetime object
-                    if isinstance(metadata["creation_date"], datetime):
-                        report.creation_date = metadata["creation_date"]
-                    else:
-                        creation_date_str = str(metadata["creation_date"])
-                        # Use standard Python datetime parsing
-                        report.creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
-                except ValueError as e:
-                    log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
 
             if "config" in metadata:
                 pass  # We do not load config, but keep the current one
