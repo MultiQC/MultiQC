@@ -3,7 +3,7 @@ MultiQC datatable class, used by tables and violin plots
 """
 
 # Deferred until first use on Python 3.15+ (PEP 810 lazy imports); ignored on older versions
-__lazy_modules__ = ["natsort"]
+__lazy_modules__ = ["natsort", "numpy"]
 
 import logging
 import math
@@ -15,6 +15,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, NewType, TypedDict
 
+import numpy as np
 from natsort import natsorted
 from pydantic import BaseModel, Field
 
@@ -305,10 +306,14 @@ class InputRow(BaseModel):
     data: dict[ColumnKey, ExtValueT | None] = Field(default_factory=dict)
 
     def __init__(self, sample: SampleName, data: Mapping[str | ColumnKey, Any]):
-        super().__init__(
-            sample=sample,
-            data={ColumnKey(k): v for k, v in data.items() if is_valid_value(v)},
-        )
+        valid_data: dict[ColumnKey, Any] = {}
+        for k, v in data.items():
+            # np.int64, np.bool_ etc. are not int/bool subclasses
+            if isinstance(v, np.generic):
+                v = v.item()
+            if is_valid_value(v):
+                valid_data[ColumnKey(k)] = v
+        super().__init__(sample=sample, data=valid_data)
 
 
 ColumnKeyT = str | ColumnKey
