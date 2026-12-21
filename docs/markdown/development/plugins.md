@@ -254,13 +254,7 @@ records_json = "my_plugin.load:JsonArrayLoader"
 
 - `load()` must give the `header` record first. It can leave out the `end` record.
 - To re-run, the `includes` field of the header must list `report`, `tables` and `plots`.
-- MultiQC offers loaders the files that the `multiqc_data` search pattern finds. Add a pattern for your file name, for example in a `config_loaded` hook (see below), or in a config file:
-
-  ```yaml
-  sp:
-    multiqc_data:
-      - fn: "*multiqc.records.json"
-  ```
+- MultiQC offers loaders the files that the `multiqc_data` search pattern finds. Append a pattern for your file name in a `config_loaded` hook (see the example below). Don't set `sp: multiqc_data` in a config file: a list there replaces the default patterns, so MultiQC would no longer find `multiqc.jsonl.gz` or `multiqc.parquet` files.
 
 - MultiQC uses the first loader whose `can_load()` returns true. The built-in loader reads `.jsonl` and `.jsonl.gz` files.
 - MultiQC loads one file for each run. Files in the same directory with the same name before `multiqc.` are the same run. It tries files that end in `.gz` first, then other files, then `.parquet`, and stops at the first one that loads. So when your file is beside `multiqc.jsonl.gz`, MultiQC only loads yours if `multiqc.jsonl.gz` can't be loaded.
@@ -337,6 +331,7 @@ The `type` must have the form `x-<plugin>-<name>`. The plugin name can have lowe
 
 - MultiQC doesn't use these records, but it keeps them when it loads a file and writes them again on a re-run or merge, without duplicates. The plugin doesn't have to be installed for this.
 - A loaded record is not written again if the record filters write a record with the same `type` and `id`. The new record replaces it.
+- Loaded records are written after all other records, before `end`, not where they were in the loaded file. Don't rely on their position.
 - Readers that don't know a record type should skip it.
 - MultiQC refuses a file with a record `type` that is neither a built-in type nor of the form `x-<plugin>-<name>`.
 
