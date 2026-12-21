@@ -1188,9 +1188,10 @@ def multiqc_dump_json(data_dir: Path):
             config_analysis_dir_abs.append(str(os.path.abspath(config_analysis_dir)))
     exported_data["config_analysis_dir_abs"] = config_analysis_dir_abs
 
-    # MegaQC reads the upload from this file, so write it even without data_dump_file
+    # MegaQC reads the upload from this file, so write it even when the v1 file is not wanted
     upload = config.megaqc_url and config.megaqc_upload
-    out_path = (data_dir if config.data_dump_file else tmp_dir.get_tmp_dir()) / "multiqc_data.json"
+    v1 = config.data_dump_file and 1 in config.data_json_versions
+    out_path = (data_dir if v1 else tmp_dir.get_tmp_dir()) / "multiqc_data.json"
     with out_path.open("w") as f:
         dump_json(exported_data, f, indent=4, ensure_ascii=False)
 
