@@ -17,7 +17,7 @@ import os
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path, PosixPath
@@ -113,7 +113,8 @@ ai_pseudonym_map: dict[str, str] = {}
 ai_pseudonym_map_base64: str = ""
 
 # Following fields are preserved between interactive runs
-data_sources: dict[str, dict[str, dict[str, Any]]]
+data_sources: dict[str, dict[str, dict[str, Any]]]  # module anchor -> section -> sample name -> path
+data_source_labels: dict[str, str] = {}  # module anchor -> name to list its sources under in multiqc_sources.*
 html_ids_by_scope: dict[str | None, set[Anchor]] = defaultdict(set)
 
 # relative paths to parquet files to combine data from previous runs
@@ -156,6 +157,7 @@ def reset():
     global report_uuid
 
     global data_sources
+    global data_source_labels
     global html_ids_by_scope
     global plot_data
     global plot_by_id
@@ -219,6 +221,7 @@ def reset():
     ai_pseudonym_map = {}
     ai_pseudonym_map_base64 = ""
     data_sources = defaultdict(lambda: defaultdict(lambda: defaultdict()))
+    data_source_labels = {}
     html_ids_by_scope = defaultdict(set)
     plot_data = {}
     plot_by_id = {}
@@ -822,22 +825,36 @@ def exclude_file(sp, f: SearchFile):
     return False
 
 
+def data_sources_by_label() -> dict[str, dict[str, dict[str, Any]]]:
+    """`data_sources` keyed by module name, as written to the data directory.
+
+    Modules that share a name (a module run twice with different anchors) are keyed by their anchors instead.
+    """
+    counts = Counter(data_source_labels.get(anchor, anchor) for anchor in data_sources)
+    by_label = {}
+    for anchor, sections in data_sources.items():
+        label = data_source_labels.get(anchor, anchor)
+        by_label[label if counts[label] == 1 else anchor] = sections
+    return by_label
+
+
 def data_sources_tofile(data_dir: Path):
     fn = f"multiqc_sources.{config.data_format_extensions[config.data_format]}"
+    sources = data_sources_by_label()
     with open(data_dir / fn, "w", encoding="utf-8") as f:
         if config.data_format == "json":
-            json.dump(data_sources, f, indent=4, ensure_ascii=False)
+            json.dump(sources, f, indent=4, ensure_ascii=False)
         elif config.data_format == "yaml":
             # Unlike JSON, YAML represents defaultdicts as objects, so need to convert
             # them to normal dicts.
             # Use CSafeDumper for 3-4x faster serialization when libyaml is available
             Dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
-            yaml.dump(replace_defaultdicts(data_sources), f, default_flow_style=False, Dumper=Dumper)
+            yaml.dump(replace_defaultdicts(sources), f, default_flow_style=False, Dumper=Dumper)
         else:
             lines = [["Module", "Section", "Sample Name", "Source"]]
-            for mod in data_sources:
-                for sec in data_sources[mod]:
-                    for s_name, source in data_sources[mod][sec].items():
+            for mod in sources:
+                for sec in sources[mod]:
+                    for s_name, source in sources[mod][sec].items():
                         lines.append([mod, sec, s_name, source])
             body = "\n".join(["\t".join(line) for line in lines])
             print(body.encode("utf-8", "ignore").decode("utf-8"), file=f)
@@ -1095,6 +1112,8 @@ def multiqc_dump_json(data_dir: Path):
                                     fl_sec = rows  # old format without grouping, in case if user plugins override it
                             flattened_sections[section_key] = fl_sec
                         val = flattened_sections
+                    elif name == "data_sources":
+                        val = data_sources_by_label()
                     elif name == "modules":
                         val = [
                             {

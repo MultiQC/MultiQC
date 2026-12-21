@@ -1255,8 +1255,6 @@ class BaseMultiqcModule:
         if f is None and path is None:
             lint_error(f"add_data_source needs f or path to be set, got: {locals()}")
             return
-        if module is None:
-            module = self.name
         if section is None:
             section = "all_sections"
         if s_name is None and f is not None:
@@ -1267,7 +1265,8 @@ class BaseMultiqcModule:
             return
         if path is None and f is not None:
             path = os.path.abspath(os.path.join(f["root"], f["fn"]))
-        report.data_sources[module][section][s_name] = str(path)
+        report.data_sources[self.anchor][section][s_name] = str(path)
+        report.data_source_labels[self.anchor] = module or self.name
 
     def add_software_version(
         self,
