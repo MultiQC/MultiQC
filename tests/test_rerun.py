@@ -586,3 +586,21 @@ def test_rerun_parquet_follows_module_order(tmp_path):
     multiqc.reset()
     multiqc.parse_logs(run_b_dir / "multiqc_data" / "multiqc.parquet", config_files=[config_file], strict=True)
     assert [m.anchor for m in report.modules] == ["samtools_a", "featurecounts", "samtools_b"]
+
+
+def test_rerun_keeps_current_creation_date(data_dir, tmp_path):
+    """The report date is the time of the new run, not of the loaded parquet's run (#3858)."""
+    from multiqc import report
+
+    run_a_dir = tmp_path / "run_a"
+    multiqc.run(
+        data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True, make_report=False)
+    )
+
+    multiqc.reset()
+    started = report.creation_date
+    multiqc.parse_logs(run_a_dir / "multiqc_data" / "multiqc.parquet", strict=True)
+
+    assert report.creation_date == started
+    assert report.plot_input_data
+    assert all(p.creation_date < started for p in report.plot_input_data.values())

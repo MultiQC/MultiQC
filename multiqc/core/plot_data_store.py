@@ -125,7 +125,7 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
     Args:
         file_path: Optional path to the parquet file. If None, uses the default path.
 
-    Returns a dictionary with modules, data_sources, creation_date, and config.
+    Returns a dictionary with modules, data_sources, config and software_versions.
     """
     if df.is_empty():
         return None
@@ -148,10 +148,6 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         labels = metadata_df.get_column("data_source_labels") if "data_source_labels" in metadata_df.columns else None
         if labels is not None and not labels.is_empty() and labels[0] is not None:
             result["data_source_labels"] = json.loads(labels[0])
-
-        # Read creation date
-        if "creation_date" in metadata_df.columns and not metadata_df.get_column("creation_date").is_empty():
-            result["creation_date"] = metadata_df.get_column("creation_date")[0]
 
         # Read config
         if "config" in metadata_df.columns and not metadata_df.get_column("config").is_empty():
