@@ -1260,8 +1260,6 @@ class BaseMultiqcModule:
         if f is None and path is None:
             lint_error(f"add_data_source needs f or path to be set, got: {locals()}")
             return
-        if module is None:
-            module = self.name
         if section is None:
             section = "all_sections"
         if s_name is None and f is not None:
@@ -1272,8 +1270,8 @@ class BaseMultiqcModule:
             return
         if path is None and f is not None:
             path = os.path.abspath(os.path.join(f["root"], f["fn"]))
-        report.data_sources[module][section][s_name] = str(path)
-        report.data_sources_modules.setdefault(module, self.anchor)
+        report.data_sources[self.anchor][section][s_name] = str(path)
+        report.data_source_labels[self.anchor] = module or self.name
 
     def add_software_version(
         self,
@@ -1405,7 +1403,7 @@ class BaseMultiqcModule:
 
         # Also write data to JSON to later load into multiqc_data.json
         if config.data_dump_file_write_raw:
-            report.write_data_file(data, fn, sort_cols, "json")
+            report.write_data_file(data, fn, sort_cols, "json", out_dir=report.raw_data_tmp_dir())
 
         # Also save the data to the module instance to enable `get_module_data()` in interactive sessions
         if config.preserve_module_raw_data:

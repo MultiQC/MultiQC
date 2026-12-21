@@ -297,8 +297,7 @@ def load_defaults():
         custom_data, \
         report_section_order, \
         output_fn, \
-        filename, \
-        megaqc_upload
+        filename
     run_modules = []
     custom_content_modules = []
     exclude_modules = []
@@ -308,7 +307,6 @@ def load_defaults():
     report_section_order = {}
     output_fn = None
     filename = None
-    megaqc_upload = False
 
     # Available modules.
     global avail_modules

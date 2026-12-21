@@ -3841,7 +3841,7 @@
         }
       ],
       "default": null,
-      "description": "Upload report data to MegaQC after generation. Requires megaqc_url and megaqc_access_token.",
+      "description": "Upload report data to MegaQC after generation, if megaqc_url is set.",
       "group": "MegaQC Integration",
       "section": "MegaQC",
       "title": "Megaqc Upload"

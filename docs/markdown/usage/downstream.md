@@ -670,7 +670,8 @@ The `multiqc.parquet` file contains several different types of rows that can be 
 1. **`run_metadata`**: Contains metadata about the MultiQC run, including:
    - `creation_date`: Timestamp when the report was generated
    - `modules`: JSON-encoded list of modules included in the report
-   - `data_sources`: JSON-encoded information about the data source files
+   - `data_sources`: JSON-encoded paths of the data source files, by module anchor, section and sample name
+   - `data_source_labels`: JSON-encoded name that each module anchor's sources are listed under in `multiqc_sources.txt`
    - `config`: JSON-encoded MultiQC configuration used for the run
    - `multiqc_version`: The version of MultiQC used
 

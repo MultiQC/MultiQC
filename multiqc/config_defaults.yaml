@@ -70,6 +70,7 @@ run_external: {} # run.external in multiqc.jsonl.gz
 megaqc_url: null
 megaqc_access_token: null
 megaqc_timeout: 30
+megaqc_upload: true
 export_plots: false
 export_plots_timeout: 60
 make_report: true

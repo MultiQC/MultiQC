@@ -1,5 +1,8 @@
+import gzip
+import json
 import os
 import re
+from unittest import mock
 
 import pytest
 
@@ -97,3 +100,35 @@ def test_no_ai_skips_ai_report_metadata(data_dir, tmp_path, monkeypatch, no_ai, 
     assert bool(metadata.group(1)) == expect_ai_data
     assert bool(pseudonym_map.group(1)) == expect_ai_data
     assert (tmp_path / "multiqc_data" / "llms-full.txt").exists() == expect_ai_data
+
+
+@pytest.mark.parametrize("data_dump_file", [True, False])
+@pytest.mark.parametrize("no_megaqc_upload", [None, True])
+def test_megaqc_upload(data_dir, tmp_path, monkeypatch, data_dump_file, no_megaqc_upload):
+    """
+    Verify that the MegaQC upload does not depend on data_dump_file and is skipped with no_megaqc_upload
+    """
+    posted = []
+
+    def fake_post(url, data, **kwargs):
+        posted.append(json.loads(gzip.decompress(data))["data"])
+        return mock.Mock(status_code=200, text='{"success": true, "message": "ok"}')
+
+    monkeypatch.setattr("multiqc.utils.megaqc.requests.post", fake_post)
+    multiqc.run(
+        data_dir / "modules/kallisto",
+        cfg=ClConfig(
+            output_dir=tmp_path,
+            no_megaqc_upload=no_megaqc_upload,
+            data_format="json",
+            cl_config=["megaqc_url: http://megaqc.invalid/api", f"data_dump_file: {str(data_dump_file).lower()}"],
+        ),
+    )
+
+    assert len(posted) == (0 if no_megaqc_upload else 1)
+    if posted:
+        assert "report_general_stats_data" in posted[0]
+        assert "multiqc_general_stats" in posted[0]["report_saved_raw_data"]
+    assert (tmp_path / "multiqc_data" / "multiqc_data.json").exists() == data_dump_file
+    if not data_dump_file:
+        assert (tmp_path / "multiqc_data" / "multiqc_kallisto.json").exists()

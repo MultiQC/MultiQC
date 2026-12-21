@@ -828,3 +828,21 @@ def test_parquet_creation_date_is_utc_on_every_row(parquet_format, tz, monkeypat
         "run_metadata",
     }
     assert df.get_column("creation_date").unique().to_list() == [datetime(2026, 12, 20, 14, 39)]
+
+
+def test_rerun_keeps_current_creation_date(data_dir, tmp_path):
+    """The report date is the time of the new run, not of the loaded parquet's run (#3858)."""
+    from multiqc import report
+
+    run_a_dir = tmp_path / "run_a"
+    multiqc.run(
+        data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True, make_report=False)
+    )
+
+    multiqc.reset()
+    started = report.creation_date
+    multiqc.parse_logs(run_a_dir / "multiqc_data" / "multiqc.parquet", strict=True)
+
+    assert report.creation_date == started
+    assert report.plot_input_data
+    assert all(p.creation_date < started for p in report.plot_input_data.values())
