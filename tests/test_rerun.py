@@ -37,7 +37,7 @@ def test_rerun_parquet(data_dir, tmp_path):
     run_a_dir.mkdir()
     multiqc.run(
         data_dir / "modules/fastp/SAMPLE.json",
-        data_dir / "modules/adapterRemoval/single_end",
+        data_dir / "modules/adapterremoval/single_end",
         cfg=ClConfig(output_dir=run_a_dir, strict=True),
     )
     software_metadata = dict(report.software_versions_metadata)
