@@ -57,7 +57,7 @@ def register(module: BaseMultiqcModule, f: Any, s_name: str | None = None, secti
     """
     s_name = sample_name(module, f) if s_name is None else s_name
     section = f["sp_key"].split("/", 1)[-1] if section is None else section
-    if s_name in report.data_sources[module.name][section]:
+    if s_name in report.data_sources[module.anchor][section]:
         log.debug(f"Duplicate sample name found in {f['fn']}! Overwriting: {s_name} ({section})")
     module.add_data_source(f, s_name, section=section)
     module.add_software_version(None, s_name)
