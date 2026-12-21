@@ -34,7 +34,7 @@ from multiqc.plots.linegraph import LinePlotNormalizedInputData
 from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.table_object import Cell, ColumnMeta, DataTable, ValueT, _process_and_format_value
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, ColumnKey, PlotType, SectionKey
+from multiqc.types import Anchor, ColumnKey, PlotType, SectionKey, SoftwareVersionMetadata
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +122,9 @@ class SoftwareVersionsRecord(BaseModel):
     type: Literal["software_versions"] = "software_versions"
     id: str = Field(description="Run ID")
     versions: dict[str, dict[str, list[str]]] = Field(description="Group, then software name, then versions")
+    metadata: dict[str, dict[str, SoftwareVersionMetadata]] | None = Field(
+        None, description="Group, then software name, then its license and DOIs, where modules give them"
+    )
 
 
 class DataSourcesRecord(BaseModel):
@@ -339,7 +342,9 @@ def _report_records(data_dir: Path, chunk_size: int) -> Iterator[Record]:
             versions={},
         )
 
-    yield SoftwareVersionsRecord(id=report.report_uuid, versions=report.software_versions)
+    yield SoftwareVersionsRecord(
+        id=report.report_uuid, versions=report.software_versions, metadata=report.software_versions_metadata or None
+    )
     yield from _data_sources_records(visible)
 
     module_by_plot = {s.plot_anchor: s.module_anchor for s in report.get_all_sections() if s.plot_anchor}

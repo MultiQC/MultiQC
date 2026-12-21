@@ -35,7 +35,13 @@ def test_rerun_parquet(data_dir, tmp_path):
     # Run 1: Normal run on test data
     run_a_dir = tmp_path / "run_a"
     run_a_dir.mkdir()
-    multiqc.run(data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True))
+    multiqc.run(
+        data_dir / "modules/fastp/SAMPLE.json",
+        data_dir / "modules/adapterRemoval/single_end",
+        cfg=ClConfig(output_dir=run_a_dir, strict=True),
+    )
+    software_metadata = dict(report.software_versions_metadata)
+    assert software_metadata
 
     # Get the first report contents
     with open(run_a_dir / "multiqc_data" / "multiqc_data.json") as f:
@@ -47,6 +53,7 @@ def test_rerun_parquet(data_dir, tmp_path):
     multiqc.run(run_a_dir / "multiqc_data" / "multiqc.parquet", cfg=ClConfig(output_dir=run_b_dir, strict=True))
     assert report.creation_date.utcoffset() == timedelta(0)
     assert set(report.current_plot_inputs) == set(report.plot_by_id)
+    assert report.software_versions_metadata == software_metadata
 
     # Compare reports
     with open(run_b_dir / "multiqc_data" / "multiqc_data.json") as f:

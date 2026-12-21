@@ -7,6 +7,7 @@ It also stores all report metadata (modules, data sources, configs) to make repo
 # Deferred until first use on Python 3.15+ (PEP 810 lazy imports); ignored on older versions
 __lazy_modules__ = ["polars"]
 
+import dataclasses
 import json
 import logging
 import os
@@ -166,6 +167,12 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         if "data_sources_modules" in metadata_df.columns and metadata_df.get_column("data_sources_modules")[0]:
             result["data_sources_modules"] = json.loads(metadata_df.get_column("data_sources_modules")[0])
 
+        if (
+            "software_versions_metadata" in metadata_df.columns
+            and metadata_df.get_column("software_versions_metadata")[0]
+        ):
+            result["software_versions_metadata"] = json.loads(metadata_df.get_column("software_versions_metadata")[0])
+
         return result
     except Exception as e:
         logger.error(f"Error extracting report metadata from parquet: {e}")
@@ -249,6 +256,7 @@ def save_report_metadata() -> None:
             "software_versions": [json.dumps(dict(report.software_versions))],
             "general_stats_modules": [json.dumps(report.general_stats_modules)],
             "data_sources_modules": [json.dumps(report.data_sources_modules)],
+            "software_versions_metadata": [json.dumps(report.software_versions_metadata, default=dataclasses.asdict)],
         }
     )
 

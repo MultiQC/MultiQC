@@ -39,7 +39,16 @@ from multiqc.plots.table_object import (
     _process_and_format_value,
 )
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, ColumnKey, ModuleId, PlotType, SampleGroup, SampleName, SectionKey
+from multiqc.types import (
+    Anchor,
+    ColumnKey,
+    ModuleId,
+    PlotType,
+    SampleGroup,
+    SampleName,
+    SectionKey,
+    SoftwareVersionMetadata,
+)
 
 log = logging.getLogger(__name__)
 
@@ -177,6 +186,7 @@ def read_records(
                 )
         elif isinstance(record, data_export.SoftwareVersionsRecord):
             metadata["software_versions"] = record.versions
+            metadata["software_versions_metadata"] = record.model_dump(include={"metadata"})["metadata"] or {}
         elif isinstance(record, data_export.DataSourcesRecord):
             key = record.key or module_names.get(record.id, record.id)
             metadata["data_sources"][key] = record.sources
@@ -241,7 +251,8 @@ class _Table:
         key = SectionKey(record.section)
         columns = {k: ColumnMeta.model_validate(dict(h)) for k, h in self.headers[key].items()}
         for r in record.rows:
-            row = InputRow(sample=SampleName(r.sample), data={})
+            # Empty cells are kept as None, so that DataTable.create keeps columns that have no values
+            row = InputRow(sample=SampleName(r.sample), data=dict.fromkeys(columns))
             display = r.display or {}
             for (k, column), raw in zip(columns.items(), r.values, strict=True):
                 if shown := display.get(k):
@@ -253,18 +264,21 @@ class _Table:
     def inputs(self, created_at: str) -> ViolinPlotInputData:
         """Built like the parquet loader does, so the config of this run applies to the columns"""
         pconfig = TableConfig.model_validate(self.record.pconfig)
+        dt = DataTable.create(
+            self.data,  # type: ignore[arg-type]
+            pconfig.id,
+            Anchor(f"{self.record.id}_table"),
+            pconfig.model_copy(),
+            self.headers,  # type: ignore[arg-type]
+        )
+        # DataTable.create turns it off for a section without columns
+        dt.pconfig.only_defined_headers = pconfig.only_defined_headers
         return ViolinPlotInputData(
             anchor=Anchor(self.record.id),
             plot_type=PlotType.VIOLIN,
             pconfig=pconfig,
             creation_date=created_at,
-            dt=DataTable.create(
-                self.data,  # type: ignore[arg-type]
-                pconfig.id,
-                Anchor(f"{self.record.id}_table"),
-                pconfig.model_copy(),
-                self.headers,  # type: ignore[arg-type]
-            ),
+            dt=dt,
             show_table_by_default=self.record.show_table_by_default,
         )
 
@@ -626,6 +640,10 @@ class LoadMultiqcData(BaseMultiqcModule):
             for group, group_versions in software_versions_data.items():
                 for software_name, versions_list in group_versions.items():
                     self.collected_software_versions.setdefault((group, software_name), []).extend(versions_list)
+
+        for group, tools in metadata.get("software_versions_metadata", {}).items():
+            for tool, meta in tools.items():
+                report.software_versions_metadata[group][tool] = SoftwareVersionMetadata(**meta)
 
         for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
             report.general_stats_modules.setdefault(section_key, module_anchor)

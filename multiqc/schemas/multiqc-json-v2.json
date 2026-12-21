@@ -653,6 +653,44 @@
       "title": "Run",
       "type": "object"
     },
+    "SoftwareVersionMetadata": {
+      "description": "FAIR metadata about a software tool, shown alongside its version(s) in the\nSoftware Versions section of the report: the software license and its\ncitation DOI(s).",
+      "properties": {
+        "license": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "License"
+        },
+        "license_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "License Url"
+        },
+        "doi": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Doi",
+          "type": "array"
+        }
+      },
+      "title": "SoftwareVersionMetadata",
+      "type": "object"
+    },
     "SoftwareVersionsRecord": {
       "properties": {
         "type": {
@@ -679,6 +717,25 @@
           "description": "Group, then software name, then versions",
           "title": "Versions",
           "type": "object"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/SoftwareVersionMetadata"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Group, then software name, then its license and DOIs, where modules give them",
+          "title": "Metadata"
         }
       },
       "required": ["id", "versions"],

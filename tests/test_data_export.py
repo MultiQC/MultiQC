@@ -480,8 +480,18 @@ def _blocks(path: Path) -> dict[str, list[dict]]:
 
 
 def test_jsonl_rerun(data_dir, tmp_path):
+    modules = data_dir / "modules"
     first, inputs = _run(
-        data_dir / "modules/fastp/SAMPLE.json", _custom_content(tmp_path / "in", ["s1", "s2"]), out=tmp_path / "a"
+        modules / "fastp/SAMPLE.json",
+        _custom_content(tmp_path / "in", ["s1", "s2"]),
+        # Columns without values, a general stats section without columns, software licenses and DOIs
+        modules / "happy",
+        modules / "gtdbtk",
+        modules / "nextclade/SAMPLE_01.csv",
+        modules / "samtools/ampliconclip",
+        modules / "samtools/rmdup",
+        modules / "adapterRemoval/single_end",
+        out=tmp_path / "a",
     )
     run_id = report.report_uuid
     # Only the v2 file of a run is loaded when both are given
