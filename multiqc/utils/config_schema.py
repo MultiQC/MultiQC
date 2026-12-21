@@ -456,11 +456,13 @@ class MultiQCConfig(BaseModel):
                 ),
                 examples=[[2]],
             )
-            data_json_include: list[Literal["report", "tables", "plots"]] | None = cfg(
+            data_json_include: list[Literal["report", "tables", "plots", "raw"]] | None = cfg(
                 (
                     "Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, "
                     "'tables' is every table, including general stats, with its column definitions. "
-                    "'plots' is the input data of every other plot."
+                    "'plots' is the input data of every other plot. "
+                    "'raw' is the data each module saved with write_data_file(), left out when "
+                    "data_dump_file_write_raw is false."
                 ),
             )
             data_json_compress: bool | None = cfg(

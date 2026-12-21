@@ -22,7 +22,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path, PosixPath
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
 import yaml
 from dotenv import load_dotenv
@@ -56,6 +56,9 @@ from multiqc.utils.util_functions import (
     replace_defaultdicts,
     rmtree_with_retries,
 )
+
+if TYPE_CHECKING:
+    from multiqc.core.data_export import RawRecord
 
 load_dotenv()
 
@@ -136,8 +139,11 @@ software_versions: dict[str, dict[str, list[str]]]  # map software tools to uniq
 # Map group -> software -> FAIR metadata (license, DOI) shown in the Software Versions section
 software_versions_metadata: dict[str, dict[str, SoftwareVersionMetadata]]
 plot_compressed_json: str
-# to make sure write_data_file don't overwrite for repeated modules. dict for fast lookup and to preserve insertion order:
-saved_raw_data_keys: dict[str, None]
+# to make sure write_data_file don't overwrite for repeated modules. dict for fast lookup and to preserve insertion order.
+# Values are (module anchor, section) of module raw data; None for tables saved with save_file
+saved_raw_data_keys: dict[str, tuple[str, str] | None]
+# raw data loaded from multiqc.jsonl files, by module anchor and section
+loaded_raw_data: dict[tuple[str, str], "RawRecord"]
 saved_raw_data: dict[str, Any] = {}  # only populated if preserve_module_raw_data is enabled
 
 
@@ -177,6 +183,7 @@ def reset():
     global software_versions_metadata
     global plot_compressed_json
     global saved_raw_data_keys
+    global loaded_raw_data
     global saved_raw_data
 
     global ai_global_summary
@@ -244,6 +251,7 @@ def reset():
     software_versions_metadata = defaultdict(dict)
     plot_compressed_json = ""
     saved_raw_data_keys = {}
+    loaded_raw_data = {}
     saved_raw_data = {}
 
     plot_data_store.reset()
@@ -1193,9 +1201,6 @@ def multiqc_dump_json(data_dir: Path):
                             fh.write(",\n")
                         else:
                             fh.write("\n")
-
-                        # Clean up individual JSON file if no longer needed
-                        json_path.unlink()
 
                 # Close the JSON object
                 fh.write("    }\n")

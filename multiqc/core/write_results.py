@@ -461,15 +461,21 @@ def _write_data_files(data_dir: Path) -> None:
     report.dois_tofile(data_dir, report.modules)
 
     # Data Export / MegaQC integration - save report data to file or send report data to an API endpoint
-    if (config.data_dump_file and 1 in config.data_json_versions) or (config.megaqc_url and config.megaqc_upload):
+    v1 = (config.data_dump_file and 1 in config.data_json_versions) or (config.megaqc_url and config.megaqc_upload)
+    v2 = config.data_dump_file and 2 in config.data_json_versions
+    if v1:
         report.multiqc_dump_json(data_dir)
-    if config.data_dump_file and 2 in config.data_json_versions:
+    if v2:
         try:
             data_export.write_jsonl(data_dir)
         except Exception as e:
             logger.error(f"Could not write the JSON Lines data file: {e}")
             if config.strict:
                 raise
+    # Both writers read the raw data from these
+    if (v1 or v2) and (config.data_dump_file_write_raw or config.megaqc_url):
+        for key in report.saved_raw_data_keys:
+            (data_dir / f"{key}.json").unlink(missing_ok=True)
 
     if config.development:
         with (data_dir / "multiqc_plots.js").open("w") as f:

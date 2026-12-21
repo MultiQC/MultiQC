@@ -1365,9 +1365,27 @@ class BaseMultiqcModule:
             if d not in meta.doi:
                 meta.doi.append(d)
 
-    def write_data_file(self, data: Any, fn: str, sort_cols: bool = False, data_format: str | None = None):
+    def write_data_file(
+        self,
+        data: Any,
+        fn: str,
+        sort_cols: bool = False,
+        data_format: str | None = None,
+        section: str | None = None,
+    ):
         """Saves raw data to a dictionary for downstream use, then redirects
-        to report.write_data_file() to create the file in the report directory"""
+        to report.write_data_file() to create the file in the report directory.
+        `section` names the data in the JSON export. Defaults to `fn` without the `multiqc_` prefix and
+        the module ID, or `main` when nothing is left"""
+
+        if section is None:
+            section = re.sub(rf"^{re.escape(self.id)}(_|$)", "", fn.removeprefix("multiqc_")) or "main"
+        taken = set(report.saved_raw_data_keys.values())
+        base_section = section
+        i = 1
+        while (self.anchor, section) in taken:
+            section = f"{base_section}_{i}"
+            i += 1
 
         # Append custom module anchor if set
         if self.mod_cust_config.get("anchor"):
@@ -1380,8 +1398,7 @@ class BaseMultiqcModule:
             fn = f"{base_fn}_{i}"
             i += 1
 
-        # To map back keys data to specific module
-        report.saved_raw_data_keys[fn] = None
+        report.saved_raw_data_keys[fn] = (self.anchor, section)
 
         # Save the file (usualy TSV)
         report.write_data_file(data, fn, sort_cols, data_format)

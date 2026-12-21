@@ -168,7 +168,7 @@
         "includes": {
           "description": "Blocks written to this file",
           "items": {
-            "enum": ["report", "tables", "plots"],
+            "enum": ["report", "tables", "plots", "raw"],
             "type": "string"
           },
           "title": "Includes",
@@ -451,6 +451,45 @@
       },
       "required": ["id", "plot_type", "module", "pconfig"],
       "title": "PlotRecord",
+      "type": "object"
+    },
+    "RawRecord": {
+      "properties": {
+        "type": {
+          "const": "raw",
+          "default": "raw",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "description": "Module anchor",
+          "title": "Id",
+          "type": "string"
+        },
+        "section": {
+          "description": "Unique within the module",
+          "title": "Section",
+          "type": "string"
+        },
+        "shape": {
+          "description": "sample_scalar: sample, then key, then a scalar. sample_nested: sample, then key, then anything. rows: a list of dicts or lists. other: anything else",
+          "enum": ["sample_scalar", "sample_nested", "rows", "other"],
+          "title": "Shape",
+          "type": "string"
+        },
+        "source_key": {
+          "description": "Data file name, and key in report_saved_raw_data of multiqc_data.json",
+          "title": "Source Key",
+          "type": "string"
+        },
+        "data": {
+          "default": null,
+          "description": "As the module wrote it, with NaN and infinities as null. Records of the sample_ shapes hold up to 1000 samples, rows records up to 1000 rows",
+          "title": "Data"
+        }
+      },
+      "required": ["id", "section", "shape", "source_key"],
+      "title": "RawRecord",
       "type": "object"
     },
     "Run": {
@@ -746,6 +785,7 @@
       "module": "#/$defs/ModuleRecord",
       "plot": "#/$defs/PlotRecord",
       "plot_data": "#/$defs/PlotDataRecord",
+      "raw": "#/$defs/RawRecord",
       "software_versions": "#/$defs/SoftwareVersionsRecord",
       "table": "#/$defs/TableRecord",
       "table_rows": "#/$defs/TableRowsRecord"
@@ -776,6 +816,9 @@
     },
     {
       "$ref": "#/$defs/PlotDataRecord"
+    },
+    {
+      "$ref": "#/$defs/RawRecord"
     },
     {
       "$ref": "#/$defs/EndRecord"

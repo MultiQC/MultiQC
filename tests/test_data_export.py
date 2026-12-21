@@ -1,5 +1,6 @@
 import gzip
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ RECORD_ORDER = [
     "table_rows",
     "plot",
     "plot_data",
+    "raw",
     "end",
 ]
 
@@ -107,7 +109,7 @@ def test_jsonl_export(data_dir, tmp_path):
     assert header["id"] == header["run"]["id"] == end["id"] == report.report_uuid
     assert header["run"]["created_at"].endswith("Z")
     assert header["run"]["header_info"] == [{"Date": "2024-01-01"}]
-    assert header["includes"] == ["report", "tables", "plots"]
+    assert header["includes"] == ["report", "tables", "plots", "raw"]
     assert end["records"] == len(records) - 1
 
     by_type: dict[str, list[dict]] = {}
@@ -156,7 +158,7 @@ def test_jsonl_export(data_dir, tmp_path):
         for r in records
         if r["type"] in ("module", "plot") and r.get("module", r["id"]) not in hidden
     }
-    rerun = list(data_export.iter_records())
+    rerun = list(data_export.iter_records(tmp_path))
     assert {(r.type, r.id) for r in rerun if r.type in ("module", "table", "plot")} == expected | {
         ("table", "general_stats_table")
     }
@@ -307,6 +309,57 @@ def test_jsonl_plots(tmp_path, monkeypatch):
     assert not {"plot", "plot_data"} & {r["type"] for r in read_jsonl(data_export.write_jsonl(tmp_path))}
 
 
+def test_jsonl_raw(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "data_json_compress", False)
+    mod = BaseMultiqcModule(name="Mod", anchor=Anchor("mymod"))
+    report.modules = [mod]
+    mod.write_data_file({"s1": {"a": 1, "b": float("nan")}, "s2": {"a": float("inf")}, "s3": {"a": 2}}, "multiqc_mymod")
+    mod.write_data_file({"s1": {"h": [1, 2]}}, "multiqc_mymod_hist")
+    mod.write_data_file([{"x": 1}, {"x": 2}, [3]], "mymod_lines", section="lines")
+    mod.write_data_file([1, 2, 3], "other_thing")
+    mod.write_data_file({"s4": {"a": 4}}, "multiqc_mymod")
+    hidden = BaseMultiqcModule(name="Hidden", anchor=Anchor("hidden"))
+    hidden.hidden = True
+    report.modules.append(hidden)
+    hidden.write_data_file({"s1": {"a": 1}}, "multiqc_hidden")
+    shutil.copytree(report.data_tmp_dir(), tmp_path, dirs_exist_ok=True)
+
+    raw = [r for r in read_jsonl(data_export.write_jsonl(tmp_path, chunk_size=2)) if r["type"] == "raw"]
+    assert [(r["id"], r["section"], r["shape"], r["source_key"], r["data"]) for r in raw] == [
+        ("mymod", "main", "sample_scalar", "multiqc_mymod", {"s1": {"a": 1, "b": None}, "s2": {"a": None}}),
+        ("mymod", "main", "sample_scalar", "multiqc_mymod", {"s3": {"a": 2}}),
+        ("mymod", "hist", "sample_nested", "multiqc_mymod_hist", {"s1": {"h": [1, 2]}}),
+        ("mymod", "lines", "rows", "mymod_lines", [{"x": 1}, {"x": 2}]),
+        ("mymod", "lines", "rows", "mymod_lines", [[3]]),
+        ("mymod", "other_thing", "other", "other_thing", [1, 2, 3]),
+        ("mymod", "main_1", "sample_scalar", "multiqc_mymod_1", {"s4": {"a": 4}}),
+    ]
+
+    monkeypatch.setattr(config, "data_json_include", ["report", "tables", "plots"])
+    records = read_jsonl(data_export.write_jsonl(tmp_path))
+    assert records[0]["includes"] == ["report", "tables", "plots"]
+    assert "raw" not in {r["type"] for r in records}
+    monkeypatch.setattr(config, "data_json_include", ["report", "tables", "plots", "raw"])
+    monkeypatch.setattr(config, "data_dump_file_write_raw", False)
+    assert "raw" not in {r["type"] for r in read_jsonl(data_export.write_jsonl(tmp_path))}
+
+
+def test_jsonl_raw_matches_v1(data_dir, tmp_path):
+    modules = data_dir / "modules"
+    multiqc.run(
+        modules / "fastp", modules / "samtools/stats", modules / "rseqc", cfg=ClConfig(output_dir=tmp_path, strict=True)
+    )
+    out = tmp_path / "multiqc_data"
+    v1 = json.loads((out / "multiqc_data.json").read_text())["report_saved_raw_data"]
+    raw: dict[str, Any] = {}
+    for r in read_jsonl(out / "multiqc.jsonl.gz"):
+        if r["type"] == "raw":
+            raw.setdefault(r["source_key"], {}).update(r["data"])
+    # Tables saved to a file are in tables
+    assert {k: v for k, v in v1.items() if k != "multiqc_general_stats"} == raw
+    assert [p.name for p in out.glob("*.json")] == ["multiqc_data.json"]
+
+
 def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     trimmed = BaseMultiqcModule(name="FastQC (trimmed)", anchor=Anchor("fastqc_trimmed"))
     raw = BaseMultiqcModule(name="FastQC", anchor=Anchor("fastqc"))
@@ -315,7 +368,7 @@ def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     raw.add_data_source(s_name="s3", path="/raw/s3.txt", module="fastqc_extra")
     trimmed.name = "Falco"
     report.modules = [trimmed, raw]
-    records = [r for r in data_export.iter_records() if isinstance(r, data_export.DataSourcesRecord)]
+    records = [r for r in data_export.iter_records(tmp_path) if isinstance(r, data_export.DataSourcesRecord)]
     assert [(r.id, r.key, r.sources) for r in records] == [
         ("fastqc_trimmed", "FastQC (trimmed)", {"all_sections": {"s1": "/trimmed/s1.zip"}}),
         ("fastqc", None, {"all_sections": {"s2": "/raw/s2.zip"}}),
@@ -324,6 +377,10 @@ def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     metadata = read_jsonl_v2(data_export.write_jsonl(tmp_path))[1]
     assert metadata["data_sources"] == {k: {s: dict(v) for s, v in d.items()} for k, d in report.data_sources.items()}
     assert metadata["data_sources_modules"] == report.data_sources_modules
+
+    report.data_sources_modules.clear()
+    records = [r for r in data_export.iter_records(tmp_path) if isinstance(r, data_export.DataSourcesRecord)]
+    assert [(r.id, r.key) for r in records] == [("fastqc", None)]
 
 
 def test_jsonl_schema_is_up_to_date():
@@ -385,6 +442,7 @@ def test_jsonl_rerun(data_dir, tmp_path):
     second, rerun_inputs = _run(first, first.parent / "multiqc.parquet", out=tmp_path / "b")
     assert rerun_inputs == inputs
     assert _blocks(second) == _blocks(first)
+    assert {(r["id"], r["section"]) for r in _blocks(first)["raw"]} >= {("fastp", "main"), ("my_bargraph", "main")}
     assert read_jsonl(second)[0]["run"]["merged_from"] == [run_id]
 
     # Chunked files read back the same
@@ -405,6 +463,9 @@ def test_jsonl_merge(tmp_path):
     assert set(inputs["my_bargraph-section-plot"]["data"][0]) == {"s1", "s2", "s3"}
     header = read_jsonl(merged)[0]
     assert header["run"]["merged_from"] == ids
+    # Raw data of both runs, by sample
+    bars = [r["data"] for r in read_jsonl(merged) if r["type"] == "raw" and r["id"] == "my_bargraph"]
+    assert bars == [{"s1": {"x": 1}, "s2": {"x": 1}, "s3": {"x": 2, "y": 3}}]
 
     run3, _ = _run(_custom_content(tmp_path / "in3", ["s4"]), out=tmp_path / "run3")
     again, _ = _run(merged, run3, out=tmp_path / "again")
@@ -412,10 +473,10 @@ def test_jsonl_merge(tmp_path):
 
     # A previous run plus new logs
     new_data = _custom_content(tmp_path / "in4", ["s3", "s5"])
-    assert (
-        _run(run1, new_data, out=tmp_path / "new")[1]
-        == _run(run1.parent / "multiqc.parquet", new_data, out=tmp_path / "new_pq")[1]
-    )
+    new, new_inputs = _run(run1, new_data, out=tmp_path / "new")
+    assert new_inputs == _run(run1.parent / "multiqc.parquet", new_data, out=tmp_path / "new_pq")[1]
+    bars = [r["data"] for r in read_jsonl(new) if r["type"] == "raw" and r["id"] == "my_bargraph"]
+    assert bars == [{"s1": {"x": 1}, "s2": {"x": 2, "y": 3}, "s3": {"x": 1}, "s5": {"x": 2, "y": 3}}]
 
 
 def test_jsonl_refuses_incomplete_files(tmp_path):

@@ -3,11 +3,12 @@ Version 2 of the JSON data export, multiqc.jsonl.gz: JSON Lines with one typed r
 per line. The JSON Schema in multiqc/schemas/multiqc-json-v2.json describes one line.
 
 Record order: header, module, software_versions, data_sources, table, table_rows, plot,
-plot_data, end. Every line starts with {"type":"<type>","id":"<id>"}, so a reader can skip
+plot_data, raw, end. Every line starts with {"type":"<type>","id":"<id>"}, so a reader can skip
 records without parsing them.
 """
 
 import gzip
+import json
 import math
 from collections.abc import Iterable, Iterator, Mapping
 from datetime import timezone
@@ -29,11 +30,12 @@ from multiqc.plots.violin import ViolinPlotInputData
 from multiqc.types import Anchor, ColumnKey, PlotType, SectionKey
 
 SCHEMA_VERSION: Literal[2] = 2
-CHUNK_SIZE = 1000  # samples per table_rows or plot_data record, so that no line grows with the number of samples
+CHUNK_SIZE = 1000  # samples (or raw rows) per data record, so that no line grows with the number of samples
 GENERAL_STATS_ANCHOR = Anchor("general_stats_table")
 CUSTOM_CONTENT_ANCHOR = Anchor("custom_content")
 
-Block = Literal["report", "tables", "plots"]
+Block = Literal["report", "tables", "plots", "raw"]
+RawShape = Literal["sample_scalar", "sample_nested", "rows", "other"]
 PlotTypeName = Literal["bar plot", "x/y line", "box plot", "heatmap", "scatter plot"]
 PlotInputs = (
     BarPlotInputData
@@ -179,6 +181,26 @@ class PlotDataRecord(BaseModel):
     ycats: list[str | int] | None = Field(None, description="Heatmap: name of each row in data")
 
 
+class RawRecord(BaseModel):
+    type: Literal["raw"] = "raw"
+    id: str = Field(description="Module anchor")
+    section: str = Field(description="Unique within the module")
+    shape: RawShape = Field(
+        description=(
+            "sample_scalar: sample, then key, then a scalar. sample_nested: sample, then key, then anything. "
+            "rows: a list of dicts or lists. other: anything else"
+        )
+    )
+    source_key: str = Field(description="Data file name, and key in report_saved_raw_data of multiqc_data.json")
+    data: Any = Field(
+        None,
+        description=(
+            "As the module wrote it, with NaN and infinities as null. Records of the sample_ shapes hold up to "
+            f"{CHUNK_SIZE} samples, rows records up to {CHUNK_SIZE} rows"
+        ),
+    )
+
+
 class EndRecord(BaseModel):
     type: Literal["end"] = "end"
     id: str = Field(description="Run ID")
@@ -194,6 +216,7 @@ Record = Annotated[
     | TableRowsRecord
     | PlotRecord
     | PlotDataRecord
+    | RawRecord
     | EndRecord,
     Field(discriminator="type"),
 ]
@@ -208,8 +231,15 @@ def json_schema() -> dict[str, Any]:
     }
 
 
-def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
-    includes: list[Block] = [b for b in ("report", "tables", "plots") if b in config.data_json_include]
+def iter_records(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
+    """
+    Raw data of this run is read from the JSON files that write_data_file() left in data_dir
+    """
+    includes: list[Block] = [
+        b
+        for b in ("report", "tables", "plots", "raw")
+        if b in config.data_json_include and (b != "raw" or config.data_dump_file_write_raw)
+    ]
     yield HeaderRecord(id=report.report_uuid, run=_run(), includes=includes)
 
     visible = [mod for mod in report.modules if not mod.hidden]
@@ -259,6 +289,9 @@ def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
         for plot, _ in plots:
             yield from _plot_data_records(plot, chunk_size)
 
+    if "raw" in includes:
+        yield from _raw_records({mod.anchor for mod in visible}, data_dir, chunk_size)
+
 
 def read_jsonl(path: Path) -> Iterator[Record]:
     """
@@ -290,7 +323,7 @@ def write_jsonl(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Path:
         if config.data_json_compress
         else path.open("w", encoding="utf-8")
     ) as f:
-        for n, record in enumerate(iter_records(chunk_size), 1):
+        for n, record in enumerate(iter_records(data_dir, chunk_size), 1):
             f.write(record.model_dump_json(exclude_none=True) + "\n")
         f.write(EndRecord(id=report.report_uuid, records=n).model_dump_json() + "\n")
     return path
@@ -333,9 +366,13 @@ def _module_record(mod: BaseMultiqcModule, with_report: bool) -> ModuleRecord:
 
 
 def _data_sources_records(modules: list[BaseMultiqcModule]) -> Iterator[DataSourcesRecord]:
+    # Keys with no recorded module, e.g. from parquet files of older versions, belong to the module of that name
+    by_name: dict[str, Anchor] = {}
+    for mod in modules:
+        by_name.setdefault(mod.name, mod.anchor)
     keys_by_module: dict[Anchor, list[str]] = {}
     for key in report.data_sources:
-        if anchor := report.data_sources_modules.get(key):
+        if anchor := report.data_sources_modules.get(key) or by_name.get(key):
             keys_by_module.setdefault(anchor, []).append(key)
     for mod in modules:
         for key in keys_by_module.get(mod.anchor, []):
@@ -384,6 +421,49 @@ def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotData
                 else None,
                 ycats=inputs.ycats[start:end] if isinstance(inputs, HeatmapNormalizedInputData) else None,
             )
+
+
+def merge_raw(old: RawRecord | None, new: RawRecord) -> RawRecord:
+    """
+    The same raw section from two runs: samples are merged, the newer winning; other shapes are replaced
+    """
+    if old is None or not (old.shape.startswith("sample_") and new.shape.startswith("sample_")):
+        return new
+    shape: RawShape = "sample_nested" if "sample_nested" in (old.shape, new.shape) else "sample_scalar"
+    return new.model_copy(update={"data": {**old.data, **new.data}, "shape": shape})
+
+
+def _raw_shape(data: Any) -> RawShape:
+    if isinstance(data, dict) and all(isinstance(v, dict) for v in data.values()):
+        nested = any(isinstance(x, (dict, list)) for v in data.values() for x in v.values())
+        return "sample_nested" if nested else "sample_scalar"
+    if isinstance(data, list) and all(isinstance(v, (dict, list)) for v in data):
+        return "rows"
+    return "other"
+
+
+def _raw_records(modules: set[Anchor], data_dir: Path, chunk_size: int) -> Iterator[RawRecord]:
+    current = {
+        entry: key for key, entry in report.saved_raw_data_keys.items() if entry and (data_dir / f"{key}.json").exists()
+    }
+    for module, section in {**dict.fromkeys(report.loaded_raw_data), **dict.fromkeys(current)}:
+        if module not in modules:
+            continue
+        raw = report.loaded_raw_data.get((module, section))
+        if key := current.get((module, section)):
+            with (data_dir / f"{key}.json").open(encoding="utf-8") as f:
+                data = json.load(f)
+            raw = merge_raw(
+                raw, RawRecord(id=module, section=section, shape=_raw_shape(data), source_key=key, data=data)
+            )
+        assert raw is not None
+        if raw.shape == "other":
+            yield raw
+            continue
+        items = raw.data if raw.shape == "rows" else list(raw.data.items())
+        for start in range(0, max(len(items), 1), chunk_size):
+            chunk = items[start : start + chunk_size]
+            yield raw.model_copy(update={"data": chunk if raw.shape == "rows" else dict(chunk)})
 
 
 def _table_record(

@@ -124,10 +124,12 @@ def load_plot_input(plot_input_data_dict: dict) -> tuple[NormalizedPlotInputData
     return plot_input, plot
 
 
-def read_jsonl_v2(path: Path) -> tuple[data_export.Run, dict[str, Any], list[NormalizedPlotInputData]]:
+def read_jsonl_v2(
+    path: Path,
+) -> tuple[data_export.Run, dict[str, Any], list[NormalizedPlotInputData], list[data_export.RawRecord]]:
     """
     Read a multiqc.jsonl(.gz) file into the run info, report metadata in the shape that
-    plot_data_store.get_report_metadata() gives for parquet, and plot inputs
+    plot_data_store.get_report_metadata() gives for parquet, plot inputs, and raw sections with their chunks joined
     """
     records = data_export.read_jsonl(path)
     header = next(records, None)
@@ -149,6 +151,7 @@ def read_jsonl_v2(path: Path) -> tuple[data_export.Run, dict[str, Any], list[Nor
     module_names: dict[str, str] = {}
     tables: dict[str, _Table] = {}
     plots: dict[str, dict[str, Any]] = {}
+    raw: dict[tuple[str, str], data_export.RawRecord] = {}
     for record in records:
         if isinstance(record, data_export.ModuleRecord):
             module_names[record.id] = record.name
@@ -183,6 +186,11 @@ def read_jsonl_v2(path: Path) -> tuple[data_export.Run, dict[str, Any], list[Nor
             }
         elif isinstance(record, data_export.PlotDataRecord):
             _add_plot_data(plots[record.id], record)
+        elif isinstance(record, data_export.RawRecord):
+            if (prev := raw.get((record.id, record.section))) is None:
+                raw[(record.id, record.section)] = record
+            else:
+                _join(prev.data, record.data)
 
     plot_inputs: list[NormalizedPlotInputData] = [table.inputs(created_at) for table in tables.values()]
     # Popped so that each dump is freed once its inputs are built
@@ -192,7 +200,7 @@ def read_jsonl_v2(path: Path) -> tuple[data_export.Run, dict[str, Any], list[Nor
         if plot_type == PlotType.LINE:
             dump["sample_names"] = list(dict.fromkeys(s["name"] for ds in dump["data"] for s in ds))
         plot_inputs.append(_INPUT_CLASSES[plot_type](**dump))
-    return header.run, metadata, plot_inputs
+    return header.run, metadata, plot_inputs, list(raw.values())
 
 
 class _Table:
@@ -263,10 +271,15 @@ def _add_plot_data(dump: dict[str, Any], record: data_export.PlotDataRecord) -> 
 def _extend(datasets: list[Any], idx: int, chunk: dict[str, Any] | list[Any]) -> None:
     if idx == len(datasets):
         datasets.append(chunk)
-    elif isinstance(chunk, dict):
-        datasets[idx].update(chunk)
     else:
-        datasets[idx].extend(chunk)
+        _join(datasets[idx], chunk)
+
+
+def _join(data: dict[str, Any] | list[Any], chunk: dict[str, Any] | list[Any]) -> None:
+    if isinstance(data, dict):
+        data.update(chunk)
+    else:
+        data.extend(chunk)
 
 
 def _null_to_nan(plot_type: PlotType, chunk: Any) -> Any:
@@ -376,10 +389,13 @@ class LoadMultiqcData(BaseMultiqcModule):
         Load a multiqc.jsonl(.gz) file written by data_export.write_jsonl()
         """
         log.debug(f"Loading report data from {path}")
-        run, metadata, plot_inputs = read_jsonl_v2(path)
+        run, metadata, plot_inputs, raw = read_jsonl_v2(path)
         self._load_metadata(metadata, path)
         for plot_input in plot_inputs:
             self._add_plot_input(plot_input.anchor, plot_input)
+        for record in raw:
+            key = (record.id, record.section)
+            report.loaded_raw_data[key] = data_export.merge_raw(report.loaded_raw_data.get(key), record)
         report.merged_from = list(dict.fromkeys([*report.merged_from, run.id, *(run.merged_from or [])]))
 
     def _load_metadata(self, metadata: dict[str, Any], path: Path) -> None:
