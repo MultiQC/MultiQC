@@ -161,17 +161,9 @@ def get_report_metadata(df: pl.DataFrame) -> dict[str, Any] | None:
         if "software_versions" in metadata_df.columns and not metadata_df.get_column("software_versions").is_empty():
             result["software_versions"] = json.loads(metadata_df.get_column("software_versions")[0])
 
-        if "general_stats_modules" in metadata_df.columns and metadata_df.get_column("general_stats_modules")[0]:
-            result["general_stats_modules"] = json.loads(metadata_df.get_column("general_stats_modules")[0])
-
-        if "data_sources_modules" in metadata_df.columns and metadata_df.get_column("data_sources_modules")[0]:
-            result["data_sources_modules"] = json.loads(metadata_df.get_column("data_sources_modules")[0])
-
-        if (
-            "software_versions_metadata" in metadata_df.columns
-            and metadata_df.get_column("software_versions_metadata")[0]
-        ):
-            result["software_versions_metadata"] = json.loads(metadata_df.get_column("software_versions_metadata")[0])
+        for key in ("general_stats_modules", "data_sources_modules", "software_versions_metadata"):
+            if key in metadata_df.columns and metadata_df.get_column(key)[0]:
+                result[key] = json.loads(metadata_df.get_column(key)[0])
 
         return result
     except Exception as e:

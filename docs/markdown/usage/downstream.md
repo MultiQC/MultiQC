@@ -313,6 +313,7 @@ multiqc run1/multiqc_data/multiqc.jsonl.gz run2/multiqc_data/multiqc.jsonl.gz /p
 - When MultiQC loads only one file, the new file keeps `run.external` of that file. [External values](#linking-to-a-pipeline-run) given to the new run replace the loaded ones, key by key. A merge of several files has only the values given to the new run.
 - The configuration of the old run is not loaded. The configuration of the new run applies.
 - When runs have the same sample in the same plot or table, the values of the newest run are kept, by `run.created_at`. Data from new log files always wins.
+  In a table, the newest run's values replace the old ones cell by cell. When a sample has more than one row in a table section, the newest run's rows of that sample replace all of its old rows.
 - `raw` data is carried into the new file. When two runs have the same raw section of a module, their samples are merged by the same rule. Raw sections of the `rows` and `other` shapes are replaced by the newest run's, not merged.
 
 ## Moving from `multiqc_data.json`

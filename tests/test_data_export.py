@@ -572,6 +572,13 @@ def test_jsonl_run_external(tmp_path):
         == [{"id": merged["id"], "external": merged["run"]["external"]}] + merged["run"]["merged_from"]
     )
 
+    # Also a merge when the files are loaded by separate calls
+    multiqc.reset()
+    multiqc.parse_logs(plain, strict=True)
+    multiqc.parse_logs(first, strict=True)
+    multiqc.write_report(output_dir=tmp_path / "g", force=True)
+    assert "external" not in read_jsonl(tmp_path / "g" / "multiqc_data" / "multiqc.jsonl.gz")[0]["run"]
+
 
 def test_jsonl_refuses_incomplete_files(tmp_path):
     _run(_custom_content(tmp_path / "in", ["s1"]), out=tmp_path / "run")

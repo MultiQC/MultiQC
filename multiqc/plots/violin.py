@@ -378,26 +378,36 @@ class ViolinPlotInputData(NormalizedPlotInputData[TableConfig]):
     def merge(cls, old_data: "ViolinPlotInputData", new_data: "ViolinPlotInputData") -> "ViolinPlotInputData":
         """
         Merge normalized data from old run and new run cell by cell: a value in the new data replaces the
-        one for the same section, row and column in the old data.
+        one for the same section, row and column in the old data. A sample with more than one row on either
+        side can't be matched cell by cell, so the new run's rows of that sample replace the old ones.
         """
         if new_data.is_empty():
             return old_data
-        cells: dict[SectionKey, dict[SampleGroup, dict[SampleName, dict[ColumnKeyT, Any]]]] = {}
+        rows_by_sample: dict[SectionKey, dict[SampleGroup, dict[SampleName, list[InputRow]]]] = {}
         headers: dict[SectionKey, dict[ColumnKey, ColumnDict]] = {}
         for side in (old_data, new_data):
             for key, section in side.dt.section_by_id.items():
                 headers.setdefault(key, {}).update(
                     {k: cast(ColumnDict, c.model_dump()) for k, c in section.column_by_key.items()}
                 )
-                groups = cells.setdefault(key, {})
+                groups = rows_by_sample.setdefault(key, {})
                 for group, rows in section.rows_by_sgroup.items():
+                    side_rows: dict[SampleName, list[InputRow]] = {}
                     for row in rows:
-                        groups.setdefault(group, {}).setdefault(row.sample, {}).update(
-                            {k: c for k, c in row.data.items() if c.raw is not None and c.fmt != ""}
-                        )
+                        cells: dict[ColumnKeyT, Any] = {
+                            k: c for k, c in row.data.items() if c.raw is not None and c.fmt != ""
+                        }
+                        side_rows.setdefault(row.sample, []).append(InputRow(sample=row.sample, data=cells))
+                    samples = groups.setdefault(group, {})
+                    for sample, new_rows in side_rows.items():
+                        old_rows = samples.get(sample, [])
+                        if len(old_rows) == 1 and len(new_rows) == 1:
+                            old_rows[0].data.update(new_rows[0].data)
+                        else:
+                            samples[sample] = new_rows
         data: dict[SectionKey, SectionT] = {
-            key: {group: [InputRow(sample=s, data=d) for s, d in rows.items()] for group, rows in groups.items()}
-            for key, groups in cells.items()
+            key: {group: [r for rows in samples.values() for r in rows] for group, samples in groups.items()}
+            for key, groups in rows_by_sample.items()
             if groups
         }
         pconfig = new_data.pconfig

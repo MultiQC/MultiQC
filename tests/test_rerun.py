@@ -571,6 +571,33 @@ def test_box_merge_replaces_whole_samples():
     assert merged.list_of_data_by_sample == [{"S1": [5.0, 6.0], "S2": [3.0], "S3": [7.0]}]
 
 
+def test_table_merge_keeps_duplicate_sample_rows():
+    """Rows of a sample that has more than one are kept, and the new run's rows replace them"""
+
+    def table(rows: list[tuple[str, dict]]) -> ViolinPlotInputData:
+        return ViolinPlotInputData.create_from_sections(
+            {SectionKey("s"): {SampleGroup("G"): [InputRow(sample=SampleName(s), data=d) for s, d in rows]}},
+            {SectionKey("s"): {ColumnKey("x"): {}, ColumnKey("y"): {}}},
+            TableConfig(id="dups", title="Dups"),
+        )
+
+    def rows(merged: ViolinPlotInputData) -> list[tuple[str, dict]]:
+        section = next(iter(merged.dt.section_by_id.values()))
+        return [(r.sample, {k: c.raw for k, c in r.data.items()}) for r in section.rows_by_sgroup[SampleGroup("G")]]
+
+    old = table([("S", {"x": 1.0}), ("S", {"x": 2.0}), ("U", {"x": 4.0})])
+    assert rows(ViolinPlotInputData.merge(old, table([("T", {"y": 3.0}), ("U", {"y": 5.0})]))) == [
+        ("S", {"x": 1.0}),
+        ("S", {"x": 2.0}),
+        ("U", {"x": 4.0, "y": 5.0}),
+        ("T", {"y": 3.0}),
+    ]
+    assert rows(ViolinPlotInputData.merge(old, table([("S", {"y": 3.0})]))) == [
+        ("S", {"y": 3.0}),
+        ("U", {"x": 4.0}),
+    ]
+
+
 @pytest.mark.parametrize("plot_type", [PlotType.BAR, PlotType.BOX])
 def test_loaded_runs_merge_oldest_first(plot_type, monkeypatch):
     """A sample takes its values from the newest run that has it, whatever order the files load in"""

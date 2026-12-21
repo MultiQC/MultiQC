@@ -368,6 +368,7 @@ class LoadMultiqcData(BaseMultiqcModule):
             stem = head if sep else path.name
             files_by_run.setdefault(path.parent / stem, []).append(path)
         if files_by_run:
+            loaded = 0
             for paths in files_by_run.values():
                 # One file per run: multiqc.jsonl.gz, then other formats, then multiqc.parquet if those fail
                 paths = sorted(paths, key=lambda p: (p.suffix == ".parquet", p.suffix != ".gz"))
@@ -382,12 +383,12 @@ class LoadMultiqcData(BaseMultiqcModule):
                         if config.strict:
                             raise
                     else:
+                        loaded += 1
                         for skipped in paths[i + 1 :]:
                             log.info(f"Skipping {skipped}: loaded {path.name} of the same run instead")
                     break
 
-            # Only a re-run of one file keeps the identity that its launcher gave it
-            if len(files_by_run) > 1:
+            if loaded > 1:
                 report.loaded_external = {}
 
             # After loading all files, process and deduplicate software versions
@@ -448,7 +449,9 @@ class LoadMultiqcData(BaseMultiqcModule):
         report.loaded_custom_records = list(
             {r.model_dump_json(): r for r in [*report.loaded_custom_records, *custom]}.values()
         )
-        report.loaded_external = run.external.model_dump(exclude_none=True) if run.external else {}
+        # Only a re-run of one file keeps the identity that its launcher gave it
+        first = not report.merged_from
+        report.loaded_external = run.external.model_dump(exclude_none=True) if run.external and first else {}
         sources = [
             *report.merged_from,
             data_export.SourceRun(id=run.id, external=run.external),

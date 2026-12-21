@@ -242,7 +242,8 @@ def update_config(*analysis_dir, cfg: ClConfig | None = None, log_to_file=False,
         config.ai_prompt_full = cfg.ai_prompt_full
     if cfg.no_ai is not None:
         config.no_ai = cfg.no_ai
-    if given := {k: v for k in ("run_id", "run_name", "pipeline") if (v := getattr(cfg, f"external_{k}")) is not None}:
+    external = {"run_id": cfg.external_run_id, "run_name": cfg.external_run_name, "pipeline": cfg.external_pipeline}
+    if given := {k: v for k, v in external.items() if v is not None}:
         config.run_external = {**(config.run_external or {}), **given}
 
     if config.development and "png" not in config.export_plot_formats:

@@ -200,7 +200,6 @@ class PlotRecord(BaseModel):
 
 
 class PlotDataRecord(BaseModel):
-    # Plot inputs can hold both NaN and missing values, so they must read back differently
     model_config = ConfigDict(ser_json_inf_nan="strings")
 
     type: Literal["plot_data"] = "plot_data"
@@ -566,8 +565,7 @@ def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotData
         for start in range(0, max(len(items), 1), chunk_size):
             end = start + chunk_size
             chunk = dict(items[start:end]) if by_sample else items[start:end]
-            # Dump only this chunk, through the model's own field serialisers. Not in JSON mode, which turns NaN
-            # in untyped fields into None. Defaults, such as of line series, come back when the models are rebuilt
+            # Not JSON mode: it turns NaN in untyped fields into None. Defaults come back when the models are rebuilt
             dumped = inputs.model_copy(update={field: chunk if heatmap else [chunk]}).model_dump(
                 exclude_none=True, exclude_defaults=True, include={field}
             )[field]
