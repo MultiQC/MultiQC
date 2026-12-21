@@ -49,7 +49,7 @@ Records come in this order:
 | 3     | `software_versions` | File                                                    | `versions`: group, then software name, then a list of versions                                                                                                                                                                                                           |
 | 4     | `data_sources`      | Module                                                  | `sources`: section, then sample, then the path of the file it was read from. `key` when the module filed them under a name other than its own                                                                                                                            |
 | 5     | `table`             | Table                                                   | `module`, `pconfig`, `show_table_by_default` and `sections`. Each section has `columns` (the column definitions) and `column_order`                                                                                                                                      |
-| 6     | `table_rows`        | Up to 1,000 rows of one table section                   | `section`, `rows` (row name, then a list of raw values in `column_order`), `groups` (the sample group of each row, when it is not the row name) and `display`                                                                                                            |
+| 6     | `table_rows`        | Up to 1,000 rows of one table section                   | `section` and `rows`, a list of rows in report order. Each row has a `sample`, its raw `values` in `column_order`, its `group` (when that is not the sample) and `display`                                                                                               |
 | 7     | `plot`              | Bar plot, line plot, box plot, heatmap and scatter plot | `plot_type`, `module`, `pconfig`, bar plot `cats` and heatmap `xcats`                                                                                                                                                                                                    |
 | 8     | `plot_data`         | Up to 1,000 samples of one plot dataset                 | `dataset` (the index of the dataset in the plot) and `data`. Bar plots also have `group_labels` and `offset_groups`, heatmaps `ycats`                                                                                                                                    |
 | 9     | `raw`               | Up to 1,000 samples or rows of one raw data section     | `section`, `shape`, `source_key` and `data`                                                                                                                                                                                                                              |
@@ -179,9 +179,9 @@ with gzip.open("multiqc_data/multiqc.jsonl.gz", "rt", encoding="utf-8") as f:
             column_order = {key: section["column_order"] for key, section in table["sections"].items()}
         elif line.startswith('{"type":"table_rows","id":"general_stats_table",'):
             record = json.loads(line)
-            for sample, row in record["rows"].items():
-                for column, value in zip(column_order[record["section"]], row):
-                    values[(sample, record["section"], column)] = value
+            for row in record["rows"]:
+                for column, value in zip(column_order[record["section"]], row["values"]):
+                    values[(row["sample"], record["section"], column)] = value
         elif line.startswith('{"type":"plot"'):
             break  # All tables come before the first plot
 

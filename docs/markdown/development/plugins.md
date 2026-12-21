@@ -197,9 +197,9 @@ def export_general_stats(records: Iterable[Record], data_dir: Path) -> Path:
             if isinstance(record, TableRecord) and record.id == "general_stats_table":
                 column_order = {key: section.column_order for key, section in record.sections.items()}
             elif isinstance(record, TableRowsRecord) and record.id == "general_stats_table":
-                for sample, row in record.rows.items():
-                    for column, value in zip(column_order[record.section], row):
-                        writer.writerow([record.section, sample, column, value])
+                for row in record.rows:
+                    for column, value in zip(column_order[record.section], row.values):
+                        writer.writerow([record.section, row.sample, column, value])
     return path
 ```
 

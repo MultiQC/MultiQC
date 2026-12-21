@@ -148,20 +148,24 @@ class Display(BaseModel):
     fmt: str
 
 
+class TableRow(BaseModel):
+    sample: str
+    values: list[ValueT | None] = Field(description="Raw values, in column_order. NaN is null")
+    group: str | None = Field(None, description="Sample group, if not the sample")
+    display: dict[str, Display] | None = Field(
+        None,
+        description=(
+            "Column, then the value and text the report shows, where the column definition can't reproduce them "
+            "from the raw value (a modify or format function was applied, or the raw value is NaN or infinite)"
+        ),
+    )
+
+
 class TableRowsRecord(BaseModel):
     type: Literal["table_rows"] = "table_rows"
     id: str = Field(description="Table anchor")
     section: str
-    rows: dict[str, list[ValueT | None]] = Field(description="Raw values, in column_order. NaN is null")
-    groups: dict[str, str] | None = Field(None, description="Sample group of each row, if any differ from the row")
-    display: dict[str, dict[str, Display]] | None = Field(
-        None,
-        description=(
-            "Column, then row: the value and text the report shows, where the column definition "
-            "can't reproduce them from the raw value (a modify or format function was applied, or the "
-            "raw value is NaN or infinite)"
-        ),
-    )
+    rows: list[TableRow] = Field(description="In report order. A sample can have more than one row")
 
 
 class PlotRecord(BaseModel):
@@ -628,22 +632,23 @@ def _table_rows_records(
         section = dt.section_by_id[key]
         grouped_rows = [(group, row) for group, rows in section.rows_by_sgroup.items() for row in rows]
         for start in range(0, len(grouped_rows), chunk_size):
-            chunk = grouped_rows[start : start + chunk_size]
-            groups = {row.sample: group for group, row in chunk if group != row.sample}
-            display: dict[str, dict[str, Display]] = {}
-            for _, row in chunk:
-                for k in column_order:
-                    if k in row.data and (d := _display(row.data[k], section.column_by_key[k])) is not None:
-                        display.setdefault(k, {})[row.sample] = d
             yield TableRowsRecord(
                 id=anchor,
                 section=key,
-                rows={
-                    row.sample: [_value(row.data[k].raw) if k in row.data else None for k in column_order]
-                    for _, row in chunk
-                },
-                groups=groups or None,
-                display=display or None,
+                rows=[
+                    TableRow(
+                        sample=row.sample,
+                        values=[_value(row.data[k].raw) if k in row.data else None for k in column_order],
+                        group=group if group != row.sample else None,
+                        display={
+                            k: d
+                            for k in column_order
+                            if k in row.data and (d := _display(row.data[k], section.column_by_key[k])) is not None
+                        }
+                        or None,
+                    )
+                    for group, row in grouped_rows[start : start + chunk_size]
+                ],
             )
 
 

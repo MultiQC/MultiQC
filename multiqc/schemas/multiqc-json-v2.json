@@ -677,6 +677,70 @@
       "title": "TableRecord",
       "type": "object"
     },
+    "TableRow": {
+      "properties": {
+        "sample": {
+          "title": "Sample",
+          "type": "string"
+        },
+        "values": {
+          "description": "Raw values, in column_order. NaN is null",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sample group, if not the sample",
+          "title": "Group"
+        },
+        "display": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/Display"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Column, then the value and text the report shows, where the column definition can't reproduce them from the raw value (a modify or format function was applied, or the raw value is NaN or infinite)",
+          "title": "Display"
+        }
+      },
+      "required": ["sample", "values"],
+      "title": "TableRow",
+      "type": "object"
+    },
     "TableRowsRecord": {
       "properties": {
         "type": {
@@ -695,66 +759,12 @@
           "type": "string"
         },
         "rows": {
-          "additionalProperties": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "type": "array"
+          "description": "In report order. A sample can have more than one row",
+          "items": {
+            "$ref": "#/$defs/TableRow"
           },
-          "description": "Raw values, in column_order. NaN is null",
           "title": "Rows",
-          "type": "object"
-        },
-        "groups": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Sample group of each row, if any differ from the row",
-          "title": "Groups"
-        },
-        "display": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "additionalProperties": {
-                  "$ref": "#/$defs/Display"
-                },
-                "type": "object"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Column, then row: the value and text the report shows, where the column definition can't reproduce them from the raw value (a modify or format function was applied, or the raw value is NaN or infinite)",
-          "title": "Display"
+          "type": "array"
         }
       },
       "required": ["id", "section", "rows"],

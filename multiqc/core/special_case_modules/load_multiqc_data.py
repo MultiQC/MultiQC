@@ -240,16 +240,15 @@ class _Table:
     def add_rows(self, record: data_export.TableRowsRecord) -> None:
         key = SectionKey(record.section)
         columns = {k: ColumnMeta.model_validate(dict(h)) for k, h in self.headers[key].items()}
-        groups = record.groups or {}
-        display = record.display or {}
-        for sample, values in record.rows.items():
-            row = InputRow(sample=SampleName(sample), data={})
-            for (k, column), raw in zip(columns.items(), values, strict=True):
-                if shown := display.get(k, {}).get(sample):
+        for r in record.rows:
+            row = InputRow(sample=SampleName(r.sample), data={})
+            display = r.display or {}
+            for (k, column), raw in zip(columns.items(), r.values, strict=True):
+                if shown := display.get(k):
                     row.data[k] = Cell(raw=_nan(raw), mod=_nan(shown.mod), fmt=shown.fmt)
                 elif raw is not None:
                     row.data[k] = _process_and_format_value(raw, column, parse_numeric=False)
-            self.data[key].setdefault(SampleGroup(groups.get(sample, sample)), []).append(row)
+            self.data[key].setdefault(SampleGroup(r.group or r.sample), []).append(row)
 
     def inputs(self, created_at: str) -> ViolinPlotInputData:
         """Built like the parquet loader does, so the config of this run applies to the columns"""

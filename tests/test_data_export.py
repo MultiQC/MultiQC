@@ -145,7 +145,7 @@ def test_jsonl_export(data_dir, tmp_path):
         "custom_content": "custom_content",
     }
     cc_rows = next(r for r in by_type["table_rows"] if r["section"] == "custom_content")
-    assert cc_rows["rows"] == {"sample_a": [1]}
+    assert cc_rows["rows"] == [{"sample": "sample_a", "values": [1]}]
     assert {r["id"]: (r["plot_type"], r["module"]) for r in by_type["plot"]} == {
         "fastp_filtered_reads_plot": ("bar plot", "fastp"),
         "fastp-seq-quality-plot": ("x/y line", "fastp"),
@@ -184,6 +184,7 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
                 SampleGroup("g1"): [
                     InputRow(sample=SampleName("g1"), data={"x": 1, "pct": 0.5, "s": "a"}),
                     InputRow(sample=SampleName("g1_r2"), data={"x": 2, "pct": float("nan")}),
+                    InputRow(sample=SampleName("g1_r2"), data={"x": 2, "pct": float("nan")}),
                 ],
                 SampleGroup("s3"): [InputRow(sample=SampleName("s3"), data={"x": 3.5})],
             }
@@ -211,23 +212,42 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
     }
 
     row_records = [r for r in chunked if r["type"] == "table_rows"]
-    assert len(row_records) == 3
-    assert [r["rows"] for r in row_records] == [
-        {"g1": [1, 0.5, "a"]},
-        {"g1_r2": [2, None, None]},
-        {"s3": [3.5, None, None]},
-    ]
-    assert [r.get("groups") for r in row_records] == [None, {"g1_r2": "g1"}, None]
-    assert row_records[0]["display"] == {
-        "pct": {"g1": {"mod": 50.0, "fmt": "50.0"}},
-        "s": {"g1": {"mod": "a", "fmt": "<b>a</b>"}},
+    assert len(row_records) == 4
+    rows = [row for r in row_records for row in r["rows"]]
+    nan_row = {
+        "sample": "g1_r2",
+        "values": [2, None, None],
+        "group": "g1",
+        "display": {"pct": {"mod": None, "fmt": "nan"}},
     }
-    # NaN is written as null, like a missing value
-    assert row_records[1]["display"] == {"pct": {"g1_r2": {"mod": None, "fmt": "nan"}}}
+    assert rows == [
+        {
+            "sample": "g1",
+            "values": [1, 0.5, "a"],
+            "display": {"pct": {"mod": 50.0, "fmt": "50.0"}, "s": {"mod": "a", "fmt": "<b>a</b>"}},
+        },
+        # A sample can have more than one row. NaN is written as null, like a missing value
+        nan_row,
+        nan_row,
+        {"sample": "s3", "values": [3.5, None, None]},
+    ]
 
     unchunked = [r for r in read_jsonl(write_jsonl(tmp_path)) if r["type"] == "table_rows"]
-    assert len(unchunked) == 1
-    assert unchunked[0]["rows"] == {k: v for r in row_records for k, v in r["rows"].items()}
+    assert [r["rows"] for r in unchunked] == [rows]
+    loaded = read_records(data_export.read_jsonl(write_jsonl(tmp_path, chunk_size=1)))[2][0]
+    assert isinstance(loaded, ViolinPlotInputData)
+
+    def cells(dt) -> str:
+        # repr, as NaN != NaN
+        return repr(
+            [
+                (group, row.sample, {k: (c.raw, c.mod, c.fmt) for k, c in row.data.items()})
+                for group, group_rows in dt.section_by_id[SectionKey("A")].rows_by_sgroup.items()
+                for row in group_rows
+            ]
+        )
+
+    assert cells(loaded.dt) == cells(inputs.dt)
 
     monkeypatch.setattr(config, "data_json_include", ["report"])
     assert {r["type"] for r in read_jsonl(write_jsonl(tmp_path))} == {"header", "software_versions", "end"}
