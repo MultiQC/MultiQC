@@ -336,6 +336,7 @@ A plugin can add records of its own with `CustomRecord`.
 The `type` must have the form `x-<plugin>-<name>`. The plugin name can have lowercase letters, digits and underscores, and the name can also have dashes. An `id` is required. Any other fields are allowed.
 
 - MultiQC doesn't use these records, but it keeps them when it loads a file and writes them again on a re-run or merge, without duplicates. The plugin doesn't have to be installed for this.
+- A loaded record is not written again if the record filters write a record with the same `type` and `id`. The new record replaces it.
 - Readers that don't know a record type should skip it.
 - MultiQC refuses a file with a record `type` that is neither a built-in type nor of the form `x-<plugin>-<name>`.
 

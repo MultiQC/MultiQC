@@ -634,7 +634,17 @@ def test_loaded_raw_data_merges_oldest_first(monkeypatch):
         record = RawRecord(id="mod", section="main", shape="sample_scalar", source_key="multiqc_mod", data=data)
         loader.raw_by_run.append((datetime(2026, 1, day, tzinfo=timezone.utc), [record]))
     loader._merge_raw()
-    assert report.loaded_raw_data[("mod", "main")].data == {"S1": {"v": 10}, "S2": {"v": 7}}
+    assert report.loaded_raw_data[("mod", "main")][1].data == {"S1": {"v": 10}, "S2": {"v": 7}}
+
+    # Also when an older run is loaded by a later parse_logs call
+    loader.raw_by_run = [
+        (
+            datetime(2026, 1, 1, tzinfo=timezone.utc),
+            [record.model_copy(update={"data": {"S1": {"v": 1}, "S3": {"v": 1}}})],
+        )
+    ]
+    loader._merge_raw()
+    assert report.loaded_raw_data[("mod", "main")][1].data == {"S1": {"v": 10}, "S2": {"v": 7}, "S3": {"v": 1}}
 
 
 def test_grouped_samples_parquet_roundtrip(tmp_path):

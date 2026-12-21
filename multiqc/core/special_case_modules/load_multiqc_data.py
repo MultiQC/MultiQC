@@ -368,7 +368,6 @@ class LoadMultiqcData(BaseMultiqcModule):
             stem = head if sep else path.name
             files_by_run.setdefault(path.parent / stem, []).append(path)
         if files_by_run:
-            loaded = 0
             for paths in files_by_run.values():
                 # One file per run: multiqc.jsonl.gz, then other formats, then multiqc.parquet if those fail
                 paths = sorted(paths, key=lambda p: (p.suffix == ".parquet", p.suffix != ".gz"))
@@ -383,12 +382,13 @@ class LoadMultiqcData(BaseMultiqcModule):
                         if config.strict:
                             raise
                     else:
-                        loaded += 1
+                        report.loaded_runs += 1
                         for skipped in paths[i + 1 :]:
                             log.info(f"Skipping {skipped}: loaded {path.name} of the same run instead")
                     break
 
-            if loaded > 1:
+            # Only a re-run of one file, by this or an earlier call, keeps the identity that its launcher gave it
+            if report.loaded_runs > 1:
                 report.loaded_external = {}
 
             # After loading all files, process and deduplicate software versions
@@ -449,9 +449,7 @@ class LoadMultiqcData(BaseMultiqcModule):
         report.loaded_custom_records = list(
             {r.model_dump_json(): r for r in [*report.loaded_custom_records, *custom]}.values()
         )
-        # Only a re-run of one file keeps the identity that its launcher gave it
-        first = not report.merged_from
-        report.loaded_external = run.external.model_dump(exclude_none=True) if run.external and first else {}
+        report.loaded_external = run.external.model_dump(exclude_none=True) if run.external else {}
         sources = [
             *report.merged_from,
             data_export.SourceRun(id=run.id, external=run.external),
@@ -691,10 +689,13 @@ class LoadMultiqcData(BaseMultiqcModule):
 
     def _merge_raw(self) -> None:
         """Merge raw data oldest run first, like plot inputs"""
-        for _, raw in sorted(self.raw_by_run, key=lambda r: r[0]):
+        by_key = {key: [loaded] for key, loaded in report.loaded_raw_data.items()}
+        for date, raw in self.raw_by_run:
             for record in raw:
-                key = (record.id, record.section)
-                report.loaded_raw_data[key] = data_export.merge_raw(report.loaded_raw_data.get(key), record)
+                by_key.setdefault((record.id, record.section), []).append((date, record))
+        for key, records in by_key.items():
+            records.sort(key=lambda r: r[0])
+            report.loaded_raw_data[key] = (records[-1][0], reduce(data_export.merge_raw, (r for _, r in records)))
 
     def _process_collected_software_versions(self):
         """

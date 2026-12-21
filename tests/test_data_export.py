@@ -579,6 +579,13 @@ def test_jsonl_run_external(tmp_path):
     multiqc.write_report(output_dir=tmp_path / "g", force=True)
     assert "external" not in read_jsonl(tmp_path / "g" / "multiqc_data" / "multiqc.jsonl.gz")[0]["run"]
 
+    # A parquet run counts as a loaded run too
+    multiqc.reset()
+    multiqc.parse_logs(plain.parent / "multiqc.parquet", strict=True)
+    multiqc.parse_logs(first, strict=True)
+    multiqc.write_report(output_dir=tmp_path / "h", force=True)
+    assert "external" not in read_jsonl(tmp_path / "h" / "multiqc_data" / "multiqc.jsonl.gz")[0]["run"]
+
 
 def test_jsonl_refuses_incomplete_files(tmp_path):
     _run(_custom_content(tmp_path / "in", ["s1"]), out=tmp_path / "run")
@@ -681,6 +688,20 @@ def test_jsonl_plugins(tmp_path, monkeypatch):
     monkeypatch.setitem(plugin_hooks.hook_functions, "before_data_export", [])
     merged, inputs = _run(first, out=tmp_path / "b")
     assert [r for r in read_jsonl(merged) if r["type"].startswith("x-")] == notes
+
+    # With the plugin, a re-run writes each record once, the new one winning
+    def renote(record):
+        if isinstance(record, data_export.ModuleRecord):
+            return [record, data_export.CustomRecord(type="x-test-note", id=record.id, note="new")]
+        return record
+
+    monkeypatch.setitem(
+        plugin_hooks.hook_functions, "before_data_export", [lambda: report.data_export_filters.append(renote)]
+    )
+    rerun, _ = _run(first, out=tmp_path / "e")
+    renoted = [{"type": "x-test-note", "id": n["id"], "note": "new"} for n in notes]
+    assert [r for r in read_jsonl(rerun) if r["type"].startswith("x-")] == renoted
+    monkeypatch.setitem(plugin_hooks.hook_functions, "before_data_export", [])
     # Loading the same run twice doesn't repeat its records
     remerged, _ = _run(first, merged, out=tmp_path / "d")
     assert [r for r in read_jsonl(remerged) if r["type"].startswith("x-")] == notes

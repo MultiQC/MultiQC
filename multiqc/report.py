@@ -96,6 +96,7 @@ diff_memory_bytes_per_module: dict[str, int]
 report_uuid: str
 merged_from: list["SourceRun"]  # runs loaded from data exports
 loaded_external: dict[str, Any]  # run.external of the one run loaded from a data export, if only one
+loaded_runs: int  # runs loaded from data exports, parquet included
 
 # File search state - also reset between interactive runs
 analysis_files: list[str]  # input files to search
@@ -143,8 +144,8 @@ plot_compressed_json: str
 # to make sure write_data_file don't overwrite for repeated modules. dict for fast lookup and to preserve insertion order.
 # Values are (module anchor, section) of module raw data; None for tables saved with save_file
 saved_raw_data_keys: dict[str, tuple[str, str] | None]
-# raw data loaded from multiqc.jsonl files, by module anchor and section
-loaded_raw_data: dict[tuple[str, str], "RawRecord"]
+# raw data loaded from multiqc.jsonl files, by module anchor and section, with the date of its newest run
+loaded_raw_data: dict[tuple[str, str], tuple[datetime, "RawRecord"]]
 # plugin records (x-<plugin>-<name>) loaded from data exports, written again unchanged
 loaded_custom_records: list["CustomRecord"]
 # applied in order to every exported record; emptied after each export, so plugins add them in before_data_export
@@ -175,6 +176,7 @@ def reset():
     global report_uuid
     global merged_from
     global loaded_external
+    global loaded_runs
 
     global data_sources
     global html_ids_by_scope
@@ -231,6 +233,7 @@ def reset():
     report_uuid = str(uuid.uuid4())
     merged_from = []
     loaded_external = {}
+    loaded_runs = 0
 
     reset_file_search()
 

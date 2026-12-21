@@ -12,6 +12,7 @@ multiqc.data_loaders.v1, turn a file back into records.
 """
 
 import gzip
+import itertools
 import json
 import logging
 import math
@@ -292,10 +293,15 @@ def iter_records(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[Recor
     record counting them
     """
     n = 0
-    for record in _report_records(data_dir, chunk_size):
+    written: set[tuple[str, str]] = set()
+    # Lazy, so it sees the plugin records that the filters wrote before it
+    loaded = (r for r in report.loaded_custom_records if (r.type, r.id) not in written)
+    for record in itertools.chain(_report_records(data_dir, chunk_size), loaded):
         for out in _filter(record, report.data_export_filters):
             if isinstance(out, HeaderRecord) != (n == 0):
                 raise ValueError("data_export_filters must leave the header record first, and only there")
+            if isinstance(out, CustomRecord):
+                written.add((out.type, out.id))
             n += 1
             yield out
     yield EndRecord(id=report.report_uuid, records=n)
@@ -374,8 +380,6 @@ def _report_records(data_dir: Path, chunk_size: int) -> Iterator[Record]:
 
     if "raw" in includes:
         yield from _raw_records({mod.anchor for mod in visible}, data_dir, chunk_size)
-
-    yield from report.loaded_custom_records
 
 
 def read_jsonl(path: Path) -> Iterator[Record]:
@@ -607,7 +611,7 @@ def _raw_records(modules: set[Anchor], data_dir: Path, chunk_size: int) -> Itera
     for module, section in {**dict.fromkeys(report.loaded_raw_data), **dict.fromkeys(current)}:
         if module not in modules:
             continue
-        raw = report.loaded_raw_data.get((module, section))
+        _, raw = report.loaded_raw_data.get((module, section), (None, None))
         if key := current.get((module, section)):
             with (data_dir / f"{key}.json").open(encoding="utf-8") as f:
                 data = json.load(f)
