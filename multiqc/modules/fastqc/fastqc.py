@@ -146,15 +146,16 @@ class MultiqcModule(BaseMultiqcModule):
     #### Overrepresented sequences
 
     The overrepresented sequences table shows the most common sequences found,
-    measured by the number of samples they occur as overrepresented. By default, the
-    table shows top 20 sequences. This can be customised in the config:
+    measured by the number of samples they occur as overrepresented. Ties are broken
+    by the other metric and then alphabetically by the sequence itself.
+    By default, the table shows top 20 sequences. This can be customised in the config:
 
     ```yaml
     fastqc_config:
       top_overrepresented_sequences: 50
     ```
 
-    You can also choose to rank the top sequences by the total number of reads
+    You can also choose to rank the top sequences primarily by the total number of reads
     rather than by number of samples:
 
     ```yaml
@@ -344,7 +345,7 @@ class MultiqcModule(BaseMultiqcModule):
         section = None
         s_headers = None
         for line in file_contents.splitlines():
-            m = re.search(r"##(FastQC|Falco)\t([\d\.]+)", line)
+            m = re.search(r"##(FastQC|Falco)\s([\d\.]+)", line)
             if m:
                 self.add_software_version(m.group(2), s_name, software_name=m.group(1))
                 self._tools_found.add(m.group(1))
@@ -1026,7 +1027,7 @@ class MultiqcModule(BaseMultiqcModule):
             )
         else:
             pconfig = LinePlotConfig(
-                id="fastqc_sequence_length_distribution_plot",
+                id=f"{self.anchor}_sequence_length_distribution_plot",
                 title="FastQC: Sequence Length Distribution",
                 ylab="Read Count",
                 xlab="Sequence Length (bp)",
@@ -1237,9 +1238,12 @@ class MultiqcModule(BaseMultiqcModule):
         top_n = getattr(config, "fastqc_config", {}).get("top_overrepresented_sequences", 20)
         by = getattr(config, "fastqc_config", {}).get("top_overrepresented_sequences_by", "samples")
         if by == "samples":
-            top_seqs = overrep_by_sample.most_common(top_n)
+            sort_col, secondary_col = "samples", "total_count"
+            primary, secondary = overrep_by_sample, overrep_total_cnt
         else:
-            top_seqs = overrep_total_cnt.most_common(top_n)
+            sort_col, secondary_col = "total_count", "samples"
+            primary, secondary = overrep_total_cnt, overrep_by_sample
+        top_seqs = sorted(primary, key=lambda s: (-primary[s], -secondary[s], s))[:top_n]
         table_data: dict[str, dict[str, Any]] = {
             seq: {
                 "sequence": seq,
@@ -1247,29 +1251,33 @@ class MultiqcModule(BaseMultiqcModule):
                 "total_count": overrep_total_cnt[seq],
                 "samples": overrep_by_sample[seq],
             }
-            for seq, _ in top_seqs
+            for seq in top_seqs
         }
 
-        table_data = dict(
-            sorted(table_data.items(), key=lambda x: (x[1]["total_count"], x[1]["samples"]), reverse=True)
-        )
-
         ranked_by = (
-            "the number of samples they occur in" if by == "samples" else "the number of occurrences across all samples"
+            "the number of samples they occur in"
+            if sort_col == "samples"
+            else "the number of occurrences across all samples"
+        )
+        ranked_secondary = (
+            "the number of occurrences across all samples"
+            if sort_col == "samples"
+            else "the number of samples they occur in"
         )
         self.add_section(
             name="Top overrepresented sequences",
             anchor="fastqc_top_overrepresented_sequences",
             description=f"""
             Top overrepresented sequences across all samples. The table shows {top_n}
-            most overrepresented sequences across all samples, ranked by {ranked_by}.
+            most overrepresented sequences across all samples, ranked by {ranked_by},
+            with ties broken by {ranked_secondary} and then alphabetically by sequence itself.
             """,
             plot=table.plot(
                 table_data,
                 headers={
                     ColumnKey("samples"): {
                         "title": "Reports",
-                        "description": "Number of FastQC reports where this sequence is founds as overrepresented",
+                        "description": "Number of FastQC reports where this sequence is found as overrepresented",
                         "scale": "Greens",
                         "min": 0,
                         "format": "{:,d}",
@@ -1298,7 +1306,11 @@ class MultiqcModule(BaseMultiqcModule):
                     "col1_header": "Overrepresented sequence",
                     "sort_rows": False,
                     "rows_are_samples": False,
-                    "defaultsort": [{"column": "total_count"}, {"column": "samples"}],
+                    "defaultsort": [
+                        {"column": sort_col, "direction": "desc"},
+                        {"column": secondary_col, "direction": "desc"},
+                        {"column": "Overrepresented sequence", "direction": "asc"},
+                    ],
                 },
             ),
         )

@@ -1,15 +1,16 @@
-import tempfile
 from unittest.mock import patch
 
 import pytest
+from bs4 import BeautifulSoup
 
 from multiqc import config, report
 from multiqc.core.exceptions import RunError
+from multiqc.core.update_config import ClConfig, update_config
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
 from multiqc.plots.plot import BaseDataset, Plot
-from multiqc.plots.table_object import ColumnDict, render_html
-from multiqc.types import Anchor
+from multiqc.plots.table_object import ColumnDict, InputRow, render_html
+from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
 from multiqc.validation import ModuleConfigValidationError
 
 
@@ -128,6 +129,83 @@ def test_table():
     )
 
 
+@pytest.mark.parametrize(
+    "cfg",
+    [ClConfig(template="simple"), ClConfig(make_pdf=True), ClConfig(cl_config=["make_pdf: true"])],
+    ids=["simple", "pdf", "pdf-config"],
+)
+def test_static_table_column_visibility(cfg):
+    update_config(cfg=cfg)
+    config.table_columns_visible = {"First": False, "Second": {"score": True}}
+    plot = table.plot_with_sections(
+        data={
+            SectionKey("first"): {
+                "group": [InputRow(SampleName("total"), {"score": 91})],
+                "hidden_only": {"score": 93},
+            },
+            SectionKey("second"): {
+                "group": [
+                    InputRow(SampleName("total"), {"score": 5, "count": 2, "extra": 92}),
+                    InputRow(SampleName("part"), {"score": 3}),
+                ]
+            },
+        },
+        headers={
+            SectionKey("first"): {ColumnKey("score"): {"namespace": "First", "title": "Old score"}},
+            SectionKey("second"): {
+                ColumnKey("score"): {"namespace": "Second", "title": "Score", "hidden": True},
+                ColumnKey("extra"): {"hidden": True},
+                ColumnKey("count"): {"title": "Count"},
+            },
+        },
+        pconfig=table.TableConfig(
+            id="stats", title="Stats", save_file=True, raw_data_fn="stats", defaultsort=[{"column": "Count"}]
+        ),
+    )
+    assert isinstance(plot, Plot)
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+
+    soup = BeautifulSoup(html, "html.parser")
+    assert [th.text for th in soup.select("thead th")] == ["Sample Name", "Score", "Count"]
+    assert [s.text for s in soup.select(".th-sample-name")] == ["total", "part"]
+    assert [[td.text for td in tr.select("td")] for tr in soup.select("tbody tr")] == [["5", "2"], ["3", ""]]
+    assert soup.select_one('table[data-sortlist=""]')
+    assert "column-hidden" not in html
+    assert not modal
+    write.assert_any_call(
+        {
+            "total": {"first-score": 91, "second-score": 5, "extra": 92, "count": 2},
+            "part": {"second-score": 3},
+            "hidden_only": {"first-score": 93},
+        },
+        "stats",
+    )
+
+
+@pytest.mark.parametrize("simple", [True, False])
+def test_table_all_columns_hidden(simple):
+    config.simple_output = simple
+    config.plots_force_flat = True
+    config.table_columns_visible = {"stats": False}
+    data = {"sample": {"x": 7, "y": 8}}
+    plot = table.plot(data, pconfig=table.TableConfig(id="stats", title="Stats", save_file=True, raw_data_fn="stats"))
+    assert isinstance(plot, Plot)
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+    write.assert_any_call(data, "stats")
+    if simple:
+        assert not html
+        assert not modal
+    else:
+        # Flat plots can still be embedded in interactive reports.
+        soup = BeautifulSoup(html, "html.parser")
+        assert [td.text for td in soup.select("td.column-hidden")] == ["7", "8"]
+        controls = BeautifulSoup(modal, "html.parser").select("input.mqc_table_col_visible")
+        assert len(controls) == 2
+        assert not any(control.has_attr("checked") for control in controls)
+
+
 def test_table_escapes_sample_names_and_values():
     """Sample names and cell values come from tool output, so must not inject HTML."""
     payload = "<img src=x onerror=alert(1)>"
@@ -145,6 +223,36 @@ def test_table_escapes_sample_names_and_values():
     )
     assert payload not in html
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+def test_table_cond_formatting_precedence():
+    """Conditional formatting precedence is defaults < module (column header) < user config."""
+
+    def render():
+        plot = table.plot(
+            data={"sample": {"status": "OK"}},
+            headers={
+                "status": {
+                    "title": "Status",
+                    "cond_formatting_rules": {"module_ok": [{"s_eq": "OK"}]},
+                    "cond_formatting_colours": [{"module_ok": "#123456"}],
+                }
+            },
+            pconfig=table.TableConfig(id="cond_formatting", title="Table"),
+        )
+        assert isinstance(plot, Plot)
+        html, _ = render_html(plot.datasets[0].dt, Anchor("violin"), Anchor("test"), Anchor("test"))
+        return html
+
+    # The default `pass` rule also matches "ok"
+    html = render()
+    assert "#123456" in html
+    assert "#5cb85c" not in html
+
+    config.update({"table_cond_formatting_rules": {"all_columns": {"pass": [{"s_eq": "ok"}]}}})
+    html = render()
+    assert "#5cb85c" in html
+    assert "#123456" not in html
 
 
 def test_violin():
@@ -166,6 +274,58 @@ def test_heatmap():
             pconfig=heatmap.HeatmapConfig(id="heatmap", title="Heatmap"),
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("missing_color", "expected"),
+    [(None, None), ("#999999", "#999999"), ("#99999980", "rgba(153, 153, 153, 0.502)")],
+)
+def test_heatmap_missing_color(missing_color, expected):
+    """
+    Cells without a value are drawn in the missing color on a layer under the data.
+    """
+    data: list[list[int | None]] = [[1, None], [3, 4]]
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=data,
+            xcats=["Cat1", "Cat2"],
+            ycats=["Sample1", "Sample2"],
+            pconfig=heatmap.HeatmapConfig(id="heatmap", title="Heatmap", missing_color=missing_color),
+        )
+    )
+    assert report.plot_data[plot.anchor]["datasets"][0]["missing_color"] == expected
+    traces = plot.get_figure(0).data
+    if expected is None:
+        assert len(traces) == 1
+    else:
+        missing, values = traces
+        assert [list(row) for row in missing.z] == [[None, 0], [None, None]]
+        assert {color for _, color in missing.colorscale} == {expected}
+        assert [list(row) for row in values.z] == data
+
+
+@pytest.mark.parametrize(
+    ("samples_axis", "subtitle", "order_label"),
+    [(True, "3 samples", "Sorted by sample"), (False, None, "Unclustered")],
+)
+def test_heatmap_labels_follow_whether_an_axis_holds_samples(samples_axis, subtitle, order_label):
+    """
+    Rows are only counted as samples, and the unclustered order only called sorted by sample, when
+    an axis holds samples.
+    """
+    plot = _verify_rendered(
+        heatmap.plot(
+            data=[[1, 2, 3], [3, 1, 2], [2, 3, 1]],
+            xcats=["A", "B", "C"],
+            ycats=["X", "Y", "Z"],
+            pconfig=heatmap.HeatmapConfig(
+                id="heatmap", title="Heatmap", xcats_samples=samples_axis, ycats_samples=samples_axis
+            ),
+        )
+    )
+    assert plot.datasets[0].dconfig.get("subtitle") == subtitle
+    buttons = "".join(plot.buttons(flat=False, module_anchor=Anchor("test"), section_anchor=Anchor("test")))
+    assert order_label in buttons
 
 
 def test_heatmap_clustering_produces_reordered_data():

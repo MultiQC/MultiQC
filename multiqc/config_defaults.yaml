@@ -23,6 +23,8 @@ custom_logo_url: null
 custom_logo_title: null
 custom_logo_width: null
 custom_favicon: null # Path to custom favicon (SVG recommended for all sizes)
+og_image: "https://multiqc.info/og/report.png?v={version}"
+allow_search_indexing: false
 custom_css_files: []
 simple_output: false
 template: "default"
@@ -398,6 +400,7 @@ fn_clean_exts:
   - "_hifi_trimmer"
   - ".hifi_trimmer"
   - "_trimmer"
+  - { type: "truncate", pattern: ".ccnv", module: "ccnv" }
 
 # Search patterns for grouping paired samples in general stats (e.g. fastq R1/R2)
 # Affects all modules that support it (e.g. fastqc, cutadapt)
@@ -486,6 +489,7 @@ module_order:
   - peddy
   - percolator
   - haplocheck
+  - haplogrep3
   - somalier
   - methylqa
   - mosdepth
@@ -501,6 +505,7 @@ module_order:
   - rsem
   - rseqc
   - busco
+  - orthofinder
   - checkm
   - bustools
   - goleft_indexcov
@@ -526,6 +531,7 @@ module_order:
   - bcftools
   - featurecounts
   - fgbio
+  - fastdup
   - fgumi
   - dragen
   - dragen_fastqc
@@ -540,6 +546,8 @@ module_order:
   - vep
   - bakta
   - prokka
+  - mlst
+  - dnaapler
   - checkm2
   - qc3C
   - nanoq

@@ -878,14 +878,21 @@ def render_html(
                 id=dt.id,
             )
 
-        # Collect conditional formatting config
-        cond_formatting_rules: dict[str, dict[str, list[dict[str, str | int | float]]]] = {}
-        if header.cond_formatting_rules:
-            cond_formatting_rules[col_anchor] = header.cond_formatting_rules
-        cond_formatting_rules.update(config.table_cond_formatting_rules)
-
-        cond_formatting_colours = header.cond_formatting_colours
-        cond_formatting_colours.extend(config.table_cond_formatting_colours)
+        # Precedence, lowest first: defaults, module (column header), user config. config.table_cond_formatting_*
+        # holds user values merged over the defaults, so user values are applied again last to beat the module.
+        user_cond_formatting_rules = config.nondefault_config.get("table_cond_formatting_rules", {})
+        cond_formatting_tiers: list[dict[str, dict[str, list[dict[str, str | int | float]]]]] = [
+            config.table_cond_formatting_rules,
+            {str(col_anchor): header.cond_formatting_rules},
+            user_cond_formatting_rules,
+        ]
+        cond_formatting_colours: dict[str, str] = {}
+        for cfc in [
+            *config.table_cond_formatting_colours,
+            *header.cond_formatting_colours,
+            *config.nondefault_config.get("table_cond_formatting_colours", []),
+        ]:
+            cond_formatting_colours.update(cfc)
 
         # Add the data table cells
         section = list(dt.section_by_id.values())[idx]
@@ -939,51 +946,49 @@ def render_html(
                     suffix = suffix.replace("&nbsp;", " ").strip()
                     valstr += "<span class='mqc_small_space'></span>" + suffix
 
-                # Conditional formatting
-                # Build empty dict for color formatting matches:
-                cmatches = {}
-                for cfc in cond_formatting_colours:
-                    for cfc_key in cfc:
-                        cmatches[cfc_key] = False
-                # Find general rules followed by column-specific rules
-                for cfk in ["all_columns", str(col_anchor), str(dt.id)]:
-                    if cfk in cond_formatting_rules:
-                        # Loop through match types
-                        for ftype in cmatches:
-                            # Loop through array of comparison types
-                            for cmp in cond_formatting_rules[cfk].get(ftype, []):
-                                try:
-                                    # Each comparison should be a dict with single key: val
-                                    if "s_eq" in cmp and str(cmp["s_eq"]).lower() == str(val).lower():
-                                        cmatches[ftype] = True
-                                    if "s_contains" in cmp and str(cmp["s_contains"]).lower() in str(val).lower():
-                                        cmatches[ftype] = True
-                                    if "s_ne" in cmp and str(cmp["s_ne"]).lower() != str(val).lower():
-                                        cmatches[ftype] = True
-                                    if "eq" in cmp and float(val) == float(cmp["eq"]):
-                                        cmatches[ftype] = True
-                                    if "ne" in cmp and float(val) != float(cmp["ne"]):
-                                        cmatches[ftype] = True
-                                    if "gt" in cmp and float(val) > float(cmp["gt"]):
-                                        cmatches[ftype] = True
-                                    if "lt" in cmp and float(val) < float(cmp["lt"]):
-                                        cmatches[ftype] = True
-                                    if "ge" in cmp and float(val) >= float(cmp["ge"]):
-                                        cmatches[ftype] = True
-                                    if "le" in cmp and float(val) <= float(cmp["le"]):
-                                        cmatches[ftype] = True
-                                except Exception as e:
-                                    logger.warning(
-                                        f"Not able to apply table conditional formatting to '{val}' ({cmp}): {e}"
-                                    )
-                # Apply HTML in order of config keys
+                # A later tier's match replaces the badge colour; within a tier, the last matching colour wins
                 badge_col = None
-                for cfc in cond_formatting_colours:
-                    for cfc_key in cfc:  # should always be one, but you never know
+                for tier_rules in cond_formatting_tiers:
+                    cmatches = {cfc_key: False for cfc_key in cond_formatting_colours}
+                    # Find general rules followed by column-specific rules
+                    for cfk in ["all_columns", str(col_anchor), str(dt.id)]:
+                        if cfk in tier_rules:
+                            # Loop through match types
+                            for ftype in cmatches:
+                                # Loop through array of comparison types
+                                for cmp in tier_rules[cfk].get(ftype, []):
+                                    try:
+                                        # Each comparison should be a dict with single key: val
+                                        if "s_eq" in cmp and str(cmp["s_eq"]).lower() == str(val).lower():
+                                            cmatches[ftype] = True
+                                        if "s_contains" in cmp and str(cmp["s_contains"]).lower() in str(val).lower():
+                                            cmatches[ftype] = True
+                                        if "s_ne" in cmp and str(cmp["s_ne"]).lower() != str(val).lower():
+                                            cmatches[ftype] = True
+                                        if "eq" in cmp and float(val) == float(cmp["eq"]):
+                                            cmatches[ftype] = True
+                                        if "ne" in cmp and float(val) != float(cmp["ne"]):
+                                            cmatches[ftype] = True
+                                        if "gt" in cmp and float(val) > float(cmp["gt"]):
+                                            cmatches[ftype] = True
+                                        if "lt" in cmp and float(val) < float(cmp["lt"]):
+                                            cmatches[ftype] = True
+                                        if "ge" in cmp and float(val) >= float(cmp["ge"]):
+                                            cmatches[ftype] = True
+                                        if "le" in cmp and float(val) <= float(cmp["le"]):
+                                            cmatches[ftype] = True
+                                    except Exception as e:
+                                        logger.warning(
+                                            f"Not able to apply table conditional formatting to '{val}' ({cmp}): {e}"
+                                        )
+                    for cfc_key, cfc_colour in cond_formatting_colours.items():
                         if cmatches[cfc_key]:
-                            badge_col = cfc[cfc_key]
+                            badge_col = cfc_colour
                 if badge_col is not None:
-                    valstr = f'<span class="badge" style="background-color:{badge_col}">{valstr}</span>'
+                    text_col = ";color:inherit" if mqc_colour.is_translucent(badge_col) else ""
+                    valstr = (
+                        f'<span class="badge cond-badge" style="background-color:{badge_col}{text_col}">{valstr}</span>'
+                    )
 
                 # Determine background color based on scale. Only relevant for hashable values. If value is for some
                 # reason a dict or a list, it's not hashable and the logic determining the color will not work.
@@ -1046,11 +1051,31 @@ def render_html(
             col_to_modal_headers.pop(col_anchor, None)
             logger.debug(f"Removing header {col_key} from table, as no data")
 
+    # Save the raw values to a file if requested
+    if dt.pconfig.save_file:
+        fname = dt.pconfig.raw_data_fn or f"multiqc_{dt.anchor}"
+        flatten_raw_vals: dict[str, dict[str, ValueT]] = {}
+        for g_name, g_data in group_to_sample_to_anchor_to_val.items():
+            for s_name, s_data in g_data.items():
+                flatten_raw_vals[str(s_name)] = {str(k): v for k, v in s_data.items()}
+        report.write_data_file(flatten_raw_vals, fname)
+        if config.data_dump_file_write_raw:
+            report.write_data_file(flatten_raw_vals, fname, data_format="json")
+            report.saved_raw_data_keys[fname] = None
+
+    # Pandoc ignores CSS. Filter the columns used for both headers and cells
+    # only after collecting all values for the data files.
+    static_output = config.simple_output or config.make_pdf
+    if static_output:
+        col_to_th = {anchor: th for anchor, th in col_to_th.items() if not col_to_hidden[anchor]}
+        if not col_to_th:
+            return "", ""
+
     # Put everything together
     html = ""
 
     # Buttons above the table
-    if not config.simple_output and add_control_panel:
+    if not static_output and add_control_panel:
         # Copy Table Button
         buttons: list[str] = []
 
@@ -1200,13 +1225,14 @@ def render_html(
         """
 
     # Build the table itself
+    sortlist = "" if static_output else _get_sortlist_js(dt)
     collapse_class = (
         "mqc-table-collapse" if len(group_to_sample_to_anchor_to_td) > 10 and config.collapse_tables else ""
     )
     html += f"""
         <div id="{dt.anchor}_container" class="mqc_table_container">
             <div class="table-responsive mqc-table-responsive {collapse_class}" data-collapsed="{str(collapse_class != "").lower()}">
-                <table id="{dt.anchor}" class="table table-sm mqc_table mqc_per_sample_table" data-title="{table_title}" data-sortlist="{_get_sortlist_js(dt)}">
+                <table id="{dt.anchor}" class="table table-sm mqc_table mqc_per_sample_table" data-title="{table_title}" data-sortlist="{sortlist}">
         """
 
     # Build the header row
@@ -1232,6 +1258,8 @@ def render_html(
                 all_samples_empty = False
                 break
         if all_samples_empty:
+            if static_output:
+                continue
             group_classes.append("row-empty")
         esc_g_name = escape(g_name)
         for number_in_group, s_name in enumerate(group_to_sample_to_anchor_to_td[g_name]):
@@ -1266,21 +1294,9 @@ def render_html(
         )
     html += "</div>"
 
-    # Save the raw values to a file if requested
-    if dt.pconfig.save_file:
-        fname = dt.pconfig.raw_data_fn or f"multiqc_{dt.anchor}"
-        flatten_raw_vals: dict[str, dict[str, ValueT]] = {}
-        for g_name, g_data in group_to_sample_to_anchor_to_val.items():
-            for s_name, s_data in g_data.items():
-                flatten_raw_vals[str(s_name)] = {str(k): v for k, v in s_data.items()}
-        report.write_data_file(flatten_raw_vals, fname)
-        if config.data_dump_file_write_raw:
-            report.write_data_file(flatten_raw_vals, fname, data_format="json")
-            report.saved_raw_data_keys[fname] = None
-
     # Build the bootstrap modal to customise columns and order
     modal = ""
-    if not config.simple_output and add_control_panel and not _is_configure_columns_disabled(len(col_to_th)):
+    if not static_output and add_control_panel and not _is_configure_columns_disabled(len(col_to_th)):
         modal = _configuration_modal(
             table_anchor=dt.anchor,
             title=table_title,

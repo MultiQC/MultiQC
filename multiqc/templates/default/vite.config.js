@@ -1,12 +1,12 @@
 import { resolve } from "path";
 
 export default {
-  root: resolve(__dirname, "src"),
+  root: resolve(import.meta.dirname, "src"),
   build: {
     outDir: "../compiled",
     rollupOptions: {
       input: {
-        main: resolve(__dirname, "src/js/main.js"),
+        main: resolve(import.meta.dirname, "src/js/main.js"),
       },
       output: {
         entryFileNames: "js/multiqc.min.js",

@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 
 import multiqc
-from multiqc import report
+from multiqc import config, report, validation
 from multiqc.base_module import BaseMultiqcModule
 from multiqc.core.update_config import ClConfig
 from multiqc.plots.seqcontent import SeqContentNormalizedInputData, convert_legacy_sections
@@ -13,6 +13,14 @@ from multiqc.types import Anchor
 
 PLOT_ANCHOR = Anchor("fastqc_per_base_sequence_content_plot")
 FASTQC_CONTAINER = "fastqc_per_base_sequence_content_plot_div"
+
+
+@pytest.fixture(autouse=True)
+def reset():
+    yield
+    report.reset()
+    config.reset()
+    validation.reset()
 
 
 def run_report(inputs: list[Path], output: Path, strict: bool = True) -> Path:
