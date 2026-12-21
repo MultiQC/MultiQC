@@ -65,6 +65,7 @@ data_dump_file_write_raw: true # Write the `saved_raw_data` section in multiqc_d
 megaqc_url: null
 megaqc_access_token: null
 megaqc_timeout: 30
+megaqc_upload: true
 export_plots: false
 export_plots_timeout: 60
 make_report: true

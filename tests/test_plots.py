@@ -236,6 +236,22 @@ def test_table_escapes_sample_names_and_values():
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
 
 
+def test_table_color_scale_skips_non_finite_values():
+    plot = table.plot(
+        data={
+            "s1": {"x": 1.5, "y": -2.0},
+            "s2": {"x": float("inf"), "y": float("-inf")},
+            "s3": {"x": float("nan"), "y": 3},
+        },
+        pconfig=table.TableConfig(id="table_inf", title="Table"),
+    )
+    assert isinstance(plot, Plot)
+    (section,) = plot.datasets[0].dt.section_by_id.values()
+    columns = section.column_by_key
+    assert (columns[ColumnKey("x")].dmin, columns[ColumnKey("x")].dmax) == (0, 1.5)
+    assert (columns[ColumnKey("y")].dmin, columns[ColumnKey("y")].dmax) == (-2.0, 3)
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [(np.int64(3), 3), (np.int32(3), 3), (np.uint64(3), 3), (np.float32(0.5), 0.5), (np.bool_(True), 1.0)],

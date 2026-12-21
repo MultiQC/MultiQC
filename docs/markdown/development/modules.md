@@ -800,6 +800,8 @@ are as shown:
 self.add_data_source(f=None, s_name=None, source=None, module=None, section=None)
 ```
 
+In `multiqc_sources.txt`, sources are listed under the module name, or under `module` if you set it. `module` names all sources of the module run: if you pass different values, the last one is used.
+
 ### Saving version information
 
 Software version information may be present in the log files of some tools. The
