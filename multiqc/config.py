@@ -303,7 +303,7 @@ def load_defaults():
     report_section_order = {}
     output_fn = None
     filename = None
-    megaqc_upload = False
+    megaqc_upload = True
 
     # Available modules.
     global avail_modules

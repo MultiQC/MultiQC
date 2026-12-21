@@ -1134,14 +1134,14 @@ def multiqc_dump_json(data_dir: Path):
             config_analysis_dir_abs.append(str(os.path.abspath(config_analysis_dir)))
     exported_data["config_analysis_dir_abs"] = config_analysis_dir_abs
 
-    # Write to file
+    # MegaQC reads the upload from this file, so write it even without data_dump_file
+    upload = config.megaqc_url and config.megaqc_upload
     out_path = data_dir / "multiqc_data.json"
-    if config.data_dump_file:
-        with out_path.open("w") as f:
-            dump_json(exported_data, f, indent=4, ensure_ascii=False)
+    with out_path.open("w") as f:
+        dump_json(exported_data, f, indent=4, ensure_ascii=False)
 
     # Add raw data - but instead of all in one, write key by key to avoid loading all in memory
-    if config.data_dump_file_write_raw or config.megaqc_url:
+    if config.data_dump_file_write_raw or upload:
         try:
             # Instead of storing in exported_data, write directly to file
             with open(out_path, "rb+") as fh:
@@ -1188,8 +1188,10 @@ def multiqc_dump_json(data_dir: Path):
         except Exception as e:
             logger.warning(f"Couldn't write raw data to JSON file: {e}")
 
-        if config.megaqc_url:
-            megaqc.multiqc_api_post(out_path)
+    if upload:
+        megaqc.multiqc_api_post(out_path)
+    if not config.data_dump_file:
+        out_path.unlink()
 
 
 def get_all_sections() -> list[Section]:
