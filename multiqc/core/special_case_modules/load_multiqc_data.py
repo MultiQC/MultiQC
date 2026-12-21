@@ -341,6 +341,7 @@ class LoadMultiqcData(BaseMultiqcModule):
 
         self.collected_software_versions: dict[tuple[str, str], list[str]] = {}
         self.plot_inputs: dict[Anchor, list[NormalizedPlotInputData]] = {}
+        self.raw_by_run: list[tuple[datetime, list[data_export.RawRecord]]] = []
 
         files_by_run: dict[Path, list[Path]] = {}
         for f in self.find_log_files("multiqc_data", filecontents=False):
@@ -372,6 +373,7 @@ class LoadMultiqcData(BaseMultiqcModule):
             self._process_collected_software_versions()
 
             self._merge_plot_inputs()
+            self._merge_raw()
             # After all files are loaded and merged, create plot objects once
             self._create_plot_objects()
 
@@ -420,9 +422,7 @@ class LoadMultiqcData(BaseMultiqcModule):
         self._load_metadata(metadata, path)
         for plot_input in plot_inputs:
             self._add_plot_input(plot_input.anchor, plot_input)
-        for record in raw:
-            key = (record.id, record.section)
-            report.loaded_raw_data[key] = data_export.merge_raw(report.loaded_raw_data.get(key), record)
+        self.raw_by_run.append((_as_utc(datetime.fromisoformat(run.created_at.replace("Z", "+00:00"))), raw))
         # The same run can come in more than once, e.g. a file and another file merged from it
         report.loaded_custom_records = list(
             {r.model_dump_json(): r for r in [*report.loaded_custom_records, *custom]}.values()
@@ -654,6 +654,13 @@ class LoadMultiqcData(BaseMultiqcModule):
         for anchor, plot_inputs in self.plot_inputs.items():
             plot_inputs.sort(key=lambda p: _as_utc(p.creation_date))
             report.plot_input_data[anchor] = reduce(lambda old, new: old.__class__.merge(old, new), plot_inputs)
+
+    def _merge_raw(self) -> None:
+        """Merge raw data oldest run first, like plot inputs"""
+        for _, raw in sorted(self.raw_by_run, key=lambda r: r[0]):
+            for record in raw:
+                key = (record.id, record.section)
+                report.loaded_raw_data[key] = data_export.merge_raw(report.loaded_raw_data.get(key), record)
 
     def _process_collected_software_versions(self):
         """

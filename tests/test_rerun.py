@@ -11,6 +11,7 @@ import pytest
 import multiqc
 from multiqc import config, report
 from multiqc.core import tmp_dir
+from multiqc.core.data_export import RawRecord
 from multiqc.core.plot_data_store import flush_to_parquet, save_report_metadata
 from multiqc.core.special_case_modules.load_multiqc_data import LoadMultiqcData, create_plot_input_data_only
 from multiqc.core.update_config import ClConfig
@@ -588,6 +589,18 @@ def test_loaded_runs_merge_oldest_first(plot_type, monkeypatch):
     else:
         assert isinstance(merged, BoxPlotInputData)
         assert merged.list_of_data_by_sample == [{"S1": [10.0], "S2": [7.0]}]
+
+
+def test_loaded_raw_data_merges_oldest_first(monkeypatch):
+    monkeypatch.setattr(report, "loaded_raw_data", {})
+    loader = LoadMultiqcData.__new__(LoadMultiqcData)
+    loader.raw_by_run = []
+    for day, values in [(10, {"S1": 10}), (5, {"S1": 5, "S2": 5}), (7, {"S2": 7})]:
+        data = {s: {"v": v} for s, v in values.items()}
+        record = RawRecord(id="mod", section="main", shape="sample_scalar", source_key="multiqc_mod", data=data)
+        loader.raw_by_run.append((datetime(2026, 1, day, tzinfo=timezone.utc), [record]))
+    loader._merge_raw()
+    assert report.loaded_raw_data[("mod", "main")].data == {"S1": {"v": 10}, "S2": {"v": 7}}
 
 
 def test_grouped_samples_parquet_roundtrip(tmp_path):

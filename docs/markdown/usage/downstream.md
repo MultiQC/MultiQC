@@ -267,7 +267,8 @@ multiqc run1/multiqc_data/multiqc.jsonl.gz run2/multiqc_data/multiqc.jsonl.gz /p
 - It refuses a file that was written without the `report`, `tables` or `plots` blocks, or that is incomplete.
 - `run.merged_from` in the new file lists the IDs of the runs that were merged into it, including the runs that those were merged from.
 - The configuration of the old run is not loaded. The configuration of the new run applies.
-- `raw` data is carried into the new file. When two runs have the same raw section of a module, their samples are merged. For a sample that is in both, the data that MultiQC loaded last is kept, and data from new log files comes last. Raw sections of the `rows` and `other` shapes are replaced, not merged.
+- When runs have the same sample in the same plot or table, the values of the newest run are kept, by `run.created_at`. Data from new log files always wins.
+- `raw` data is carried into the new file. When two runs have the same raw section of a module, their samples are merged by the same rule. Raw sections of the `rows` and `other` shapes are replaced by the newest run's, not merged.
 
 ## Moving from `multiqc_data.json`
 
