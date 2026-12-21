@@ -41,10 +41,7 @@ def test_commandline(single_module_dir, tmp_path):
 
 @pytest.mark.parametrize("data_format,data_dump_file", [("json", True), ("tsv", False)])
 def test_raw_data_json_leaves_data_files_alone(single_module_dir, tmp_path, data_format, data_dump_file):
-    """
-    The raw data JSON copies for multiqc_data.json must not delete the module data files when they share
-    a name, or be left behind in multiqc_data when multiqc_data.json is not written
-    """
+    """Raw data JSON copies for multiqc_data.json must not delete module data files or leak into multiqc_data"""
     multiqc.run(
         single_module_dir,
         cfg=ClConfig(
