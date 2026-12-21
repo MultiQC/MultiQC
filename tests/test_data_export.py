@@ -235,7 +235,7 @@ def test_jsonl_plots(tmp_path, monkeypatch):
             },
         ),
         linegraph.plot(
-            {"s1": {1: 2.0, 2: float("nan")}, "s2": {1: 3}},
+            {"s1": {1: 2.0, 2: float("nan")}, "s2": {1: 3.0}},
             {"id": "line", "title": "Line", "extra_series": {"name": "ref", "pairs": [[1, 5]]}},
         ),
         box.plot({"s1": [1, 2, float("nan")], "s2": [3]}, {"id": "box", "title": "Box"}),

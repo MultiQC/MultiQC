@@ -328,7 +328,7 @@ def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotData
     field = _PLOT_DATA_FIELDS[inputs.plot_type]
     heatmap = isinstance(inputs, HeatmapNormalizedInputData)
     data: list[Any] = getattr(inputs, field)
-    datasets = [data] if heatmap else data
+    datasets: list[Any] = [data] if heatmap else data
     group_labels = getattr(inputs, "group_labels", None) or []
     offset_groups = getattr(inputs, "offset_groups", None) or []
     for i, dataset in enumerate(datasets):
