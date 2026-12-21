@@ -503,6 +503,13 @@ def prep_ordered_search_files_list(
     spatterns: list[dict[ModuleId, list[SearchPattern]]] = [{}, {}, {}, {}, {}, {}, {}]
     searchfiles: list[Path] = []
 
+    def _is_multiqc_data_file(path: Path) -> bool:
+        if not path.is_file():
+            return False
+        sps = [sp for bucket in spatterns for sp in bucket.get(ModuleId("multiqc_data"), [])]
+        with SearchFile(path) as f:
+            return any(search_file(sp, f, ModuleId("multiqc_data")) for sp in sps)
+
     def _maybe_add_path_to_searchfiles(item: Path, is_search_path: bool = False):
         """
         Branching logic to handle analysis paths (directories and files)
@@ -519,11 +526,11 @@ def prep_ordered_search_files_list(
             d_matches = any(d for d in config.fn_ignore_dirs if item.match(d.rstrip(os.sep)))
             p_matches = any(p for p in config.fn_ignore_paths if item.match(p.rstrip(os.sep)))
             if d_matches or p_matches:
-                # An ignored data dir passed by the user is a request to reload that run. Take only its
-                # parquet: the other files there (e.g. multiqc.log) match some module search patterns.
-                parquet = item / "multiqc.parquet"
-                if is_search_path and parquet.is_file():
-                    searchfiles.append(parquet)
+                # An ignored data dir passed by the user is a request to reload that run. Take only its data
+                # files: the others there (e.g. multiqc.log) match some module search patterns.
+                data_files = [f for f in item.iterdir() if _is_multiqc_data_file(f)] if is_search_path else []
+                if data_files:
+                    searchfiles.extend(data_files)
                 else:
                     file_search_stats["skipped_directory_fn_ignore_dirs"].add(item)
                 return
