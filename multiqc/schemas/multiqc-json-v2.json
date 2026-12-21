@@ -333,7 +333,7 @@
               "type": "array"
             }
           ],
-          "description": "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. Line plot: list of series. Box plot: sample, then values or statistics. Scatter plot: point name, then a point or a list of points. Heatmap: rows of values. NaN is null",
+          "description": "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. Line plot: list of series. Box plot: sample, then values or statistics. Scatter plot: point name, then a point or a list of points. Heatmap: rows of values. Numbers that are NaN or infinite are the strings \"NaN\", \"Infinity\" and \"-Infinity\"; missing values are null",
           "title": "Data"
         },
         "group_labels": {

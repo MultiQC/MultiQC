@@ -179,6 +179,9 @@ class PlotRecord(BaseModel):
 
 
 class PlotDataRecord(BaseModel):
+    # Plot inputs can hold both NaN and missing values, so they must read back differently
+    model_config = ConfigDict(ser_json_inf_nan="strings")
+
     type: Literal["plot_data"] = "plot_data"
     id: str = Field(description="Plot anchor")
     dataset: int = Field(description="Index of the dataset. Always 0 for heatmaps")
@@ -186,7 +189,8 @@ class PlotDataRecord(BaseModel):
         description=(
             "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. "
             "Line plot: list of series. Box plot: sample, then values or statistics. Scatter plot: point name, "
-            "then a point or a list of points. Heatmap: rows of values. NaN is null"
+            "then a point or a list of points. Heatmap: rows of values. Numbers that are NaN or infinite are the "
+            'strings "NaN", "Infinity" and "-Infinity"; missing values are null'
         )
     )
     group_labels: list[str] | None = Field(None, description="Bar plot: group label of each sample in data, in order")
@@ -535,9 +539,10 @@ def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotData
         for start in range(0, max(len(items), 1), chunk_size):
             end = start + chunk_size
             chunk = dict(items[start:end]) if by_sample else items[start:end]
-            # Dump only this chunk, through the model's own field serialisers
+            # Dump only this chunk, through the model's own field serialisers. Not in JSON mode, which turns NaN
+            # in untyped fields into None
             dumped = inputs.model_copy(update={field: chunk if heatmap else [chunk]}).model_dump(
-                mode="json", exclude_none=True, include={field}
+                exclude_none=True, include={field}
             )[field]
             yield PlotDataRecord(
                 id=inputs.anchor,

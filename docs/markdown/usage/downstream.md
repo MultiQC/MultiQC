@@ -65,10 +65,14 @@ Some details:
   All four are written by default. `data_dump_file_write_raw: false` also leaves out `raw`.
 - Modules that are hidden in the report are left out of every record, apart from `software_versions`.
 - When custom content files make both general statistics columns and other sections, the general statistics columns belong to a `custom_content` module that is not in the report. The file then has a `module` record for `custom_content` without sections, so that the general statistics sections can refer to it.
-- Missing values, `NaN` and infinite values are written as `null`.
+- Missing values are written as `null`.
+  In `plot_data` records, numbers that are `NaN` or infinite are written as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`, so they read back differently from missing values.
+  Only values are written this way: a sample name, a category or a categorical x value can also be the text `"NaN"`.
+  In `table_rows` and `raw` records, `NaN` and infinite values are written as `null`, like missing values.
 - The general statistics table has the `id` `general_stats_table` and no `module`. Each of its sections names its module instead.
 - Each column in a `table` record has a `dtype` (`int`, `float`, `str`, `bool` or `mixed`) and `modified`. `modified` is true when the report shows values that are different from the raw values, for example reads in millions.
-- `display` holds the value and the text that the report shows for a cell, but only where the column definition can't give them from the raw value. This happens when a column used a Python function to change or format its values, and for `NaN` and infinite values.
+- A sample can have more than one row in a table section, for example when a module shows several results for one sample.
+- The `display` of a row holds, by column, the value and the text that the report shows for a cell, but only where the column definition can't give them from the raw value. This happens when a column used a Python function to change or format its values, and for `NaN` and infinite values.
 - Violin plots are tables, so they are in the `table` records and not in `plot` records.
 - `plot_type` is one of `bar plot`, `x/y line`, `box plot`, `heatmap` and `scatter plot`. The title of a plot or table is in `pconfig.title`.
 - `plot_data.data` has the shape of the plot input in MultiQC:

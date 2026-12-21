@@ -268,12 +268,17 @@ def test_jsonl_plots(tmp_path, monkeypatch):
             },
         ),
         linegraph.plot(
-            {"s1": {1: 2.0, 2: float("nan")}, "s2": {1: 3.0}},
+            {"s1": {1: 2.0, 2: float("nan"), 3: float("-inf")}, "s2": {1: 3.0}},
             {"id": "line", "title": "Line", "extra_series": {"name": "ref", "pairs": [[1, 5]]}},
         ),
-        box.plot({"s1": [1, 2, float("nan")], "s2": [3]}, {"id": "box", "title": "Box"}),
+        # Text that reads "NaN" stays text
+        linegraph.plot({"s1": {"NaN": 1.0, "b": 2.0}}, {"id": "cat_line", "title": "Cats", "categories": True}),
+        box.plot({"s1": [1, 2, float("nan")], "s2": [float("inf")]}, {"id": "box", "title": "Box"}),
         heatmap.plot([[1, float("nan")], [None, 2]], ["x1", "x2"], ["s1", "s2"], {"id": "heat", "title": "Heat"}),
-        scatter.plot({"s1": {"x": 1, "y": float("nan")}, "s2": [{"x": 2, "y": 3}]}, {"id": "scatter", "title": "S"}),
+        scatter.plot(
+            {"s1": {"x": 1, "y": float("nan"), "name": "NaN"}, "s2": [{"x": 2, "y": 3}]},
+            {"id": "scatter", "title": "S"},
+        ),
     ]:
         mod.add_section(plot=plot)
     report.modules = [mod]
@@ -283,6 +288,7 @@ def test_jsonl_plots(tmp_path, monkeypatch):
     assert {k: (r["plot_type"], r["module"], r["pconfig"]["title"]) for k, r in plots.items()} == {
         "bar": ("bar plot", "mod", "Bar"),
         "line": ("x/y line", "mod", "Line"),
+        "cat_line": ("x/y line", "mod", "Cats"),
         "box": ("box plot", "mod", "Box"),
         "heat": ("heatmap", "mod", "Heat"),
         "scatter": ("scatter plot", "mod", "S"),
@@ -292,11 +298,11 @@ def test_jsonl_plots(tmp_path, monkeypatch):
     assert plots["line"]["pconfig"]["extra_series"]["name"] == "ref"
 
     data = [r for r in chunked if r["type"] == "plot_data"]
-    assert [{k: v for k, v in r.items() if k != "type"} for r in data if r["id"] != "line"] == [
+    assert [{k: v for k, v in r.items() if k != "type"} for r in data if "line" not in r["id"]] == [
         {
             "id": "bar",
             "dataset": 0,
-            "data": {"s1": {"a": 1, "b": None}},
+            "data": {"s1": {"a": 1, "b": "NaN"}},
             "group_labels": ["g"],
             "offset_groups": {"s1": "s1"},
         },
@@ -308,21 +314,32 @@ def test_jsonl_plots(tmp_path, monkeypatch):
             "offset_groups": {"s2": "x"},
         },
         {"id": "bar", "dataset": 1, "data": {"s1": {"c": 1}}, "group_labels": ["g"], "offset_groups": {"s1": "s1"}},
-        {"id": "box", "dataset": 0, "data": {"s1": [1, 2, None]}},
-        {"id": "box", "dataset": 0, "data": {"s2": [3]}},
-        {"id": "heat", "dataset": 0, "data": [[1, None]], "ycats": ["s1"]},
+        # Non-finite numbers are strings, missing values null
+        {"id": "box", "dataset": 0, "data": {"s1": [1, 2, "NaN"]}},
+        {"id": "box", "dataset": 0, "data": {"s2": ["Infinity"]}},
+        {"id": "heat", "dataset": 0, "data": [[1, "NaN"]], "ycats": ["s1"]},
         {"id": "heat", "dataset": 0, "data": [[None, 2]], "ycats": ["s2"]},
-        {"id": "scatter", "dataset": 0, "data": {"s1": [{"x": 1, "y": None, "name": "s1"}]}},
+        {"id": "scatter", "dataset": 0, "data": {"s1": [{"x": 1, "y": "NaN", "name": "NaN"}]}},
         {"id": "scatter", "dataset": 0, "data": {"s2": [{"x": 2, "y": 3, "name": "s2"}]}},
     ]
-    lines = [r["data"] for r in data if r["id"] == "line"]
+    lines = [r["data"] for r in data if "line" in r["id"]]
     assert [[(s["name"], s["pairs"]) for s in chunk] for chunk in lines] == [
-        [("s1", [[1, 2.0], [2, None]])],
+        [("s1", [[1, 2.0], [2, "NaN"], [3, "-Infinity"]])],
         [("s2", [[1, 3]])],
+        [("s1", [["NaN", 1], ["b", 2]])],
     ]
 
+    loaded = {p.anchor: p for p in read_records(data_export.read_jsonl(write_jsonl(tmp_path, chunk_size=1)))[2]}
+    # repr, as NaN != NaN
+    assert {a: repr(p.model_dump(exclude={"creation_date"})) for a, p in loaded.items()} == {
+        a: repr(p.model_dump(exclude={"creation_date"})) for a, p in report.current_plot_inputs.items()
+    }
+    heat = loaded[Anchor("heat")]
+    assert isinstance(heat, heatmap.HeatmapNormalizedInputData)
+    assert repr(heat.rows) == "[[1, nan], [None, 2]]"
+
     unchunked = [r for r in read_jsonl(write_jsonl(tmp_path)) if r["type"] == "plot_data"]
-    assert len(unchunked) == 6
+    assert len(unchunked) == 7
     joined: dict[tuple, dict | list] = {}
     for r in data:
         key = (r["id"], r["dataset"])

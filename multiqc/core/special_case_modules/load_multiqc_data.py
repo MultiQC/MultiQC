@@ -271,7 +271,7 @@ class _Table:
 
 def _add_plot_data(dump: dict[str, Any], record: data_export.PlotDataRecord) -> None:
     plot_type = PlotType(dump["plot_type"])
-    data = _null_to_nan(plot_type, record.data)
+    data = _non_finite(plot_type, record.data)
     if plot_type == PlotType.HEATMAP:
         dump["rows"].extend(data)
         dump.setdefault("ycats", []).extend(record.ycats or [])
@@ -297,33 +297,37 @@ def _join(data: dict[str, Any] | list[Any], chunk: dict[str, Any] | list[Any]) -
         data.extend(chunk)
 
 
-def _null_to_nan(plot_type: PlotType, chunk: Any) -> Any:
+def _non_finite(plot_type: PlotType, chunk: Any) -> Any:
     """
-    NaN is written as null. Restore it where the plot inputs hold numbers. Heatmaps keep null:
-    there it marks a missing cell
+    NaN and infinities are written as strings. Restore them where the plot inputs hold numbers only: names and
+    categorical x values can be the text "NaN"
     """
-    if plot_type in (PlotType.BAR, PlotType.BOX):
-        return _nans(chunk)
+    if plot_type in (PlotType.BAR, PlotType.BOX, PlotType.HEATMAP):
+        return _floats(chunk)
     if plot_type == PlotType.LINE:
-        return [{**series, "pairs": _nans(series["pairs"])} for series in chunk]
+        return [{**series, "pairs": [[x, _float(y)] for x, y in series["pairs"]]} for series in chunk]
     if plot_type == PlotType.SCATTER:
         return {
-            s: [_xy_nan(p) for p in points] if isinstance(points, list) else _xy_nan(points)
+            s: [_xy_float(p) for p in points] if isinstance(points, list) else _xy_float(points)
             for s, points in chunk.items()
         }
     return chunk
 
 
-def _nans(x: Any) -> Any:
+def _floats(x: Any) -> Any:
     if isinstance(x, dict):
-        return {k: _nans(v) for k, v in x.items()}
+        return {k: _floats(v) for k, v in x.items()}
     if isinstance(x, list):
-        return [_nans(v) for v in x]
-    return _nan(x)
+        return [_floats(v) for v in x]
+    return _float(x)
 
 
-def _xy_nan(point: dict[str, Any]) -> dict[str, Any]:
-    return {k: _nan(v) if k in ("x", "y") else v for k, v in point.items()}
+def _xy_float(point: dict[str, Any]) -> dict[str, Any]:
+    return {k: _float(v) if k in ("x", "y") else v for k, v in point.items()}
+
+
+def _float(v: Any) -> Any:
+    return float(v) if v in ("NaN", "Infinity", "-Infinity") else v
 
 
 def _nan(v: Any) -> Any:
