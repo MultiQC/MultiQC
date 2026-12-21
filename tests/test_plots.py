@@ -1,3 +1,4 @@
+import math
 import multiprocessing
 import platform
 from unittest.mock import patch
@@ -717,6 +718,34 @@ def test_bar_plot_all_zero_cats():
         {"id": "test_bar_plot_all_zero_cats", "title": "Test: Bar Graph"},
     )
     assert plot is None
+
+
+def test_bar_plot_nan_and_inf_values():
+    """
+    Explicit NaN and infinity values should pass through instead of crashing
+    on the whole-number float check. NaN stays NaN, a sample with only NaN
+    values is dropped, and normal values are unchanged. Regression test
+    for #3852.
+    """
+    inputs = bargraph.BarPlotInputData.create(
+        {
+            "Sample1": {"Cat1": float("nan"), "Cat2": 2.0, "Cat3": 2.5},
+            "Sample2": {"Cat1": float("inf"), "Cat2": float("-inf"), "Cat3": 1},
+            "Sample3": {"Cat1": float("nan"), "Cat2": float("nan"), "Cat3": float("nan")},
+        },
+        pconfig={"id": "test_bar_plot_nan_and_inf_values", "title": "Test: Bar Graph"},
+    )
+    dataset = inputs.data[0]
+    assert SampleName("Sample3") not in dataset
+    sample1 = dataset[SampleName("Sample1")]
+    sample2 = dataset[SampleName("Sample2")]
+    assert math.isnan(sample1[bargraph.CatName("Cat1")])
+    assert sample1[bargraph.CatName("Cat2")] == 2
+    assert isinstance(sample1[bargraph.CatName("Cat2")], int)
+    assert sample1[bargraph.CatName("Cat3")] == 2.5
+    assert sample2[bargraph.CatName("Cat1")] == float("inf")
+    assert sample2[bargraph.CatName("Cat2")] == float("-inf")
+    assert sample2[bargraph.CatName("Cat3")] == 1
 
 
 def test_bar_plot_cats_dicts():
