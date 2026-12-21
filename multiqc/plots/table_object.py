@@ -414,12 +414,12 @@ class DataTable(BaseModel):
             header_by_key: dict[ColumnKey, ColumnDict] | dict[str, ColumnDict] = (
                 headers.get(SectionKey(section_key)) or {}
             )
-            if not header_by_key:
-                pconfig.only_defined_headers = False
-
             column_by_key: dict[ColumnKey, ColumnMeta] = {}
             col_dict_by_key_copy: dict[ColumnKey, ColumnDict] = _get_or_create_headers(
-                rows_by_sname__with_nulls, header_by_key, pconfig
+                rows_by_sname__with_nulls,
+                header_by_key,
+                pconfig.only_defined_headers and bool(header_by_key),
+                pconfig.id,
             )
             for col_key, col_dict in col_dict_by_key_copy.items():
                 column_by_key[col_key] = ColumnMeta.create(
@@ -513,14 +513,15 @@ class DataTable(BaseModel):
 def _get_or_create_headers(
     rows_by_sample: dict[SampleGroup, list[InputRow]],
     header_by_key: Mapping[str, ColumnDict] | Mapping[ColumnKey, ColumnDict],
-    pconfig: TableConfig,
+    only_defined_headers: bool,
+    table_id: str,
 ) -> dict[ColumnKey, ColumnDict]:
     """
     Process and populate headers, if missing or incomplete.
     """
     # Make a copy to keep the input immutable.
     header_by_key_copy = {ColumnKey(k): h for k, h in header_by_key.items()}
-    if not pconfig.only_defined_headers:
+    if not only_defined_headers:
         # Get additional header keys from the data
         col_ids: list[ColumnKey] = list(header_by_key_copy.keys())
         # Get the keys from the data
@@ -550,7 +551,7 @@ def _get_or_create_headers(
     # Remove empty columns
     for empty_col_id in empties:
         logger.debug(
-            f"Table key '{empty_col_id}' not found in data for '{pconfig.id}'. Skipping. Check for possible typos "
+            f"Table key '{empty_col_id}' not found in data for '{table_id}'. Skipping. Check for possible typos "
             f"between data keys and header keys"
         )
         del header_by_key_copy[empty_col_id]

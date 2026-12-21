@@ -6,8 +6,10 @@ import pytest
 from bs4 import BeautifulSoup
 
 from multiqc import config, report
+from multiqc.base_module import BaseMultiqcModule
 from multiqc.core.exceptions import RunError
 from multiqc.core.update_config import ClConfig, update_config
+from multiqc.core.write_results import _render_general_stats_table
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
 from multiqc.plots.linegraph import LinePlotConfig, Series
 from multiqc.plots.plot import (
@@ -212,6 +214,15 @@ def test_table_all_columns_hidden(simple):
         controls = BeautifulSoup(modal, "html.parser").select("input.mqc_table_col_visible")
         assert len(controls) == 2
         assert not any(control.has_attr("checked") for control in controls)
+
+
+def test_general_stats_empty_section_keeps_later_sections_to_their_headers():
+    BaseMultiqcModule(name="A", anchor=Anchor("a")).general_stats_addcols({"s1": {}})
+    BaseMultiqcModule(name="B", anchor=Anchor("b")).general_stats_addcols({"s1": {"x": 1, "extra": 2}}, {"x": {}})
+    _render_general_stats_table("plots")
+    plot = report.plot_by_id[Anchor("general_stats_table")]
+    assert isinstance(plot, Plot)
+    assert [k for _, k, _ in plot.datasets[0].dt.get_headers_in_order()] == ["x"]
 
 
 def test_table_escapes_sample_names_and_values():

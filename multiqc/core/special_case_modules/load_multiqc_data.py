@@ -271,8 +271,6 @@ class _Table:
             pconfig.model_copy(),
             self.headers,  # type: ignore[arg-type]
         )
-        # DataTable.create turns it off for a section without columns
-        dt.pconfig.only_defined_headers = pconfig.only_defined_headers
         return ViolinPlotInputData(
             anchor=Anchor(self.record.id),
             plot_type=PlotType.VIOLIN,
