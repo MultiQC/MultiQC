@@ -77,7 +77,7 @@ Some details:
 - `plot_type` is one of `bar plot`, `x/y line`, `box plot`, `heatmap` and `scatter plot`. The title of a plot or table is in `pconfig.title`.
 - `plot_data.data` has the shape of the plot input in MultiQC:
   - Bar plot: sample, then category, then value. The categories of each dataset are in `cats` of the `plot` record.
-  - Line plot: a list of series. Each series has a `name` and `pairs` of x and y values.
+  - Line plot: a list of series. Each series has a `name` and `pairs` of x and y values. Other fields of a series, such as `width` and `showlegend`, are left out when they have their default value.
   - Box plot: sample, then a list of values or the box statistics.
   - Scatter plot: point name, then one point or a list of points.
   - Heatmap: a list of rows of values. `ycats` names the rows in the record and `xcats` in the `plot` record names the columns. Heatmaps have one dataset, so `dataset` is always 0.

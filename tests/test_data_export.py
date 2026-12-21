@@ -329,6 +329,8 @@ def test_jsonl_plots(tmp_path, monkeypatch):
         [("s2", [[1, 3]])],
         [("s1", [["NaN", 1], ["b", 2]])],
     ]
+    # Fields with default values are left out
+    assert {k for chunk in lines for s in chunk for k in s} == {"name", "pairs"}
 
     loaded = {p.anchor: p for p in read_records(data_export.read_jsonl(write_jsonl(tmp_path, chunk_size=1)))[2]}
     # repr, as NaN != NaN

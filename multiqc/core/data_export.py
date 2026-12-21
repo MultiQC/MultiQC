@@ -206,7 +206,7 @@ class PlotDataRecord(BaseModel):
     data: dict[str, Any] | list[Any] = Field(
         description=(
             "Samples of this chunk, as the plot input holds them. Bar plot: sample, then category, then value. "
-            "Line plot: list of series. Box plot: sample, then values or statistics. Scatter plot: point name, "
+            "Line plot: list of series, without the fields that have their default value. Box plot: sample, then values or statistics. Scatter plot: point name, "
             "then a point or a list of points. Heatmap: rows of values. Numbers that are NaN or infinite are the "
             'strings "NaN", "Infinity" and "-Infinity"; missing values are null'
         )
@@ -561,9 +561,9 @@ def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotData
             end = start + chunk_size
             chunk = dict(items[start:end]) if by_sample else items[start:end]
             # Dump only this chunk, through the model's own field serialisers. Not in JSON mode, which turns NaN
-            # in untyped fields into None
+            # in untyped fields into None. Defaults, such as of line series, come back when the models are rebuilt
             dumped = inputs.model_copy(update={field: chunk if heatmap else [chunk]}).model_dump(
-                exclude_none=True, include={field}
+                exclude_none=True, exclude_defaults=True, include={field}
             )[field]
             yield PlotDataRecord(
                 id=inputs.anchor,
