@@ -9,6 +9,7 @@ import logging
 import math
 from collections import OrderedDict, defaultdict
 from collections.abc import Mapping, Sequence
+from itertools import zip_longest
 from typing import Any, Literal, NewType, TypedDict, Union, cast
 
 import numpy as np
@@ -25,6 +26,7 @@ from multiqc.plots.plot import (
     PConfig,
     Plot,
     PlotType,
+    merge_datasets,
     plot_anchor,
     split_long_string,
 )
@@ -487,16 +489,37 @@ class BarPlotInputData(NormalizedPlotInputData[BarPlotConfig]):
         )
 
     @classmethod
-    def merge(
-        cls,
-        old_data: "BarPlotInputData",
-        new_data: "BarPlotInputData",
-    ) -> "BarPlotInputData":
+    def merge(cls, old_data: "BarPlotInputData", new_data: "BarPlotInputData") -> "BarPlotInputData":
         """
-        Merge data from a previous run with the current run.
+        Merge data from a previous run with the current run: a sample in the new data replaces the old one.
+        """
+        if new_data.is_empty():
+            return old_data
+        n = max(len(old_data.data), len(new_data.data))
+        data = merge_datasets(old_data.data, new_data.data, old_data.dataset_keys(n), new_data.dataset_keys(n))
+        cats: list[dict[CatName, CatConf]] = []
+        no_cats: dict[CatName, CatConf] = {}
+        for ds, old_cats, new_cats in zip_longest(data, old_data.cats, new_data.cats, fillvalue=no_cats):
+            used = {cat for val_by_cat in ds.values() for cat in val_by_cat}
+            cats.append({cat: conf for cat, conf in {**old_cats, **new_cats}.items() if cat in used})
+        pconfig = new_data.merged_pconfig(old_data, n)
+        group_labels = offset_groups = None
+        if pconfig.sample_groups:
+            data, group_labels, offset_groups = _reorder_by_groups(data, pconfig.sample_groups)
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.BAR,
+            pconfig=pconfig,
+            data=data,
+            cats=cats,
+            group_labels=group_labels,
+            offset_groups=offset_groups,
+            creation_date=new_data.creation_date,
+        )
 
-        This allows for comparing bar plot data across multiple runs.
-        """
+    @classmethod
+    def _merge_df(cls, old_data: "BarPlotInputData", new_data: "BarPlotInputData") -> "BarPlotInputData":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         # Create dataframe for new data
         new_df = new_data.to_df()
         if new_df.is_empty():

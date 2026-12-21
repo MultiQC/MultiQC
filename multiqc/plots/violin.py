@@ -34,7 +34,7 @@ from multiqc.plots.table_object import (
     ValueT,
     render_html,
 )
-from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
+from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
 from multiqc.utils import mqc_colour
 from multiqc.utils.material_icons import get_material_icon
 
@@ -377,9 +377,42 @@ class ViolinPlotInputData(NormalizedPlotInputData[TableConfig]):
     @classmethod
     def merge(cls, old_data: "ViolinPlotInputData", new_data: "ViolinPlotInputData") -> "ViolinPlotInputData":
         """
-        Merge normalized data from old run and new run, using the wide format representation
-        with metrics as columns.
+        Merge normalized data from old run and new run cell by cell: a value in the new data replaces the
+        one for the same section, row and column in the old data.
         """
+        if new_data.is_empty():
+            return old_data
+        cells: dict[SectionKey, dict[SampleGroup, dict[SampleName, dict[ColumnKeyT, Any]]]] = {}
+        headers: dict[SectionKey, dict[ColumnKey, ColumnDict]] = {}
+        for side in (old_data, new_data):
+            for key, section in side.dt.section_by_id.items():
+                headers.setdefault(key, {}).update(
+                    {k: cast(ColumnDict, c.model_dump()) for k, c in section.column_by_key.items()}
+                )
+                groups = cells.setdefault(key, {})
+                for group, rows in section.rows_by_sgroup.items():
+                    for row in rows:
+                        groups.setdefault(group, {}).setdefault(row.sample, {}).update(
+                            {k: c for k, c in row.data.items() if c.raw is not None and c.fmt != ""}
+                        )
+        data: dict[SectionKey, SectionT] = {
+            key: {group: [InputRow(sample=s, data=d) for s, d in rows.items()] for group, rows in groups.items()}
+            for key, groups in cells.items()
+            if groups
+        }
+        pconfig = new_data.pconfig
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.VIOLIN,
+            pconfig=pconfig,
+            dt=DataTable.create(data, pconfig.id, Anchor(f"{new_data.anchor}_table"), pconfig.model_copy(), headers),
+            show_table_by_default=new_data.show_table_by_default,
+            creation_date=new_data.creation_date,
+        )
+
+    @classmethod
+    def _merge_df(cls, old_data: "ViolinPlotInputData", new_data: "ViolinPlotInputData") -> "ViolinPlotInputData":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         # Create dataframe for new data
         if new_data.is_empty():
             return old_data

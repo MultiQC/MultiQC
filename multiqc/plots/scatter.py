@@ -17,7 +17,15 @@ from plotly import graph_objects as go  # type: ignore
 
 from multiqc import report
 from multiqc.core.plot_data_store import parse_value
-from multiqc.plots.plot import BaseDataset, NormalizedPlotInputData, PConfig, Plot, PlotType, plot_anchor
+from multiqc.plots.plot import (
+    BaseDataset,
+    NormalizedPlotInputData,
+    PConfig,
+    Plot,
+    PlotType,
+    merge_datasets,
+    plot_anchor,
+)
 from multiqc.types import Anchor, SampleName
 from multiqc.utils import mqc_colour
 
@@ -123,8 +131,26 @@ class ScatterNormalizedInputData(NormalizedPlotInputData):
         cls, old_data: "ScatterNormalizedInputData", new_data: "ScatterNormalizedInputData"
     ) -> "ScatterNormalizedInputData":
         """
-        Merge normalized data from old run and new run, matching by data labels when available
+        Merge normalized data from old run and new run: a sample in the new data replaces the old one.
         """
+        if new_data.is_empty():
+            return old_data
+        n = max(len(old_data.datasets), len(new_data.datasets))
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.SCATTER,
+            datasets=merge_datasets(
+                old_data.datasets, new_data.datasets, old_data.dataset_keys(n), new_data.dataset_keys(n)
+            ),
+            pconfig=new_data.merged_pconfig(old_data, n),
+            creation_date=new_data.creation_date,
+        )
+
+    @classmethod
+    def _merge_df(
+        cls, old_data: "ScatterNormalizedInputData", new_data: "ScatterNormalizedInputData"
+    ) -> "ScatterNormalizedInputData":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         new_df = new_data.to_df()
         if new_df.is_empty():
             return old_data

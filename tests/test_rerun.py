@@ -1,5 +1,8 @@
+import copy
 import json
+import math
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import polars as pl
@@ -9,12 +12,14 @@ import multiqc
 from multiqc import config, report
 from multiqc.core import tmp_dir
 from multiqc.core.plot_data_store import flush_to_parquet, save_report_metadata
-from multiqc.core.special_case_modules.load_multiqc_data import create_plot_input_data_only
+from multiqc.core.special_case_modules.load_multiqc_data import LoadMultiqcData, create_plot_input_data_only
 from multiqc.core.update_config import ClConfig
 from multiqc.plots import table_object
-from multiqc.plots.bargraph import BarPlotConfig, BarPlotInputData, CatConf
+from multiqc.plots.bargraph import BarPlotConfig, BarPlotInputData, CatConf, CatName
+from multiqc.plots.box import BoxPlotInputData
 from multiqc.plots.linegraph import LinePlotConfig, LinePlotNormalizedInputData, Series
-from multiqc.plots.plot import PlotType, plot_anchor
+from multiqc.plots.plot import NormalizedPlotInputData, PlotType, plot_anchor
+from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.table_object import InputRow, TableConfig
 from multiqc.plots.violin import ViolinPlotInputData
 from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
@@ -113,7 +118,8 @@ def test_rerun_and_combine(data_dir, tmp_path):
         assert report_combined_data[key] == report_normal_data[key], f"Value for {key} differs between reports"
 
 
-def test_merge_linegraph():
+@pytest.mark.parametrize("merge", ["merge", "_merge_df"])
+def test_merge_linegraph(merge):
     """Test merging two linegraph inputs.
     Create two different datasets with some overlapping samples.
     Merge them and verify that the overlapping sample from the first dataset is replaced
@@ -153,7 +159,7 @@ def test_merge_linegraph():
     )
 
     # Merge the two inputs
-    merged_data = LinePlotNormalizedInputData.merge(input_data1, input_data2)
+    merged_data = getattr(LinePlotNormalizedInputData, merge)(input_data1, input_data2)
 
     # Convert to dataframe for verification - this helps validate the core merging logic
     merged_df = merged_data.to_df()
@@ -186,7 +192,8 @@ def test_merge_linegraph():
     assert sample3_y_vals == ["3", "4", "5"]
 
 
-def test_merge_bargraph():
+@pytest.mark.parametrize("merge", ["merge", "_merge_df"])
+def test_merge_bargraph(merge):
     """Test merging two bar graph inputs.
     Create two different datasets with some overlapping samples and categories.
     Merge them and verify that the overlapping sample/category data from the first dataset
@@ -239,7 +246,7 @@ def test_merge_bargraph():
     )
 
     # Merge the two inputs
-    merged_data = BarPlotInputData.merge(input_data1, input_data2)
+    merged_data = getattr(BarPlotInputData, merge)(input_data1, input_data2)
 
     # Convert to dataframe for verification
     merged_df = merged_data.to_df()
@@ -372,7 +379,8 @@ def test_grouped_samples_survive_df_roundtrip():
     assert len(section_r.rows_by_sgroup[SampleGroup("SampleB")]) == 1
 
 
-def test_grouped_samples_survive_merge():
+@pytest.mark.parametrize("merge", ["merge", "_merge_df"])
+def test_grouped_samples_survive_merge(merge):
     """
     Verify that merging two ViolinPlotInputData objects with grouped samples
     preserves the group hierarchy and resolved values.
@@ -414,7 +422,7 @@ def test_grouped_samples_survive_merge():
         creation_date=datetime.now() + timedelta(seconds=1),
     )
 
-    merged = ViolinPlotInputData.merge(data1, data2)
+    merged = getattr(ViolinPlotInputData, merge)(data1, data2)
 
     section = next(iter(merged.dt.section_by_id.values()))
 
@@ -429,6 +437,157 @@ def test_grouped_samples_survive_merge():
     assert len(group_c) == 3
     agg_c = next(r for r in group_c if str(r.sample) == "SampleC")
     assert agg_c.data[ColumnKey("reads")].raw == 30000
+
+
+def _merge_inputs(plot_type: PlotType) -> tuple[Any, Any]:
+    """Old and new inputs of one plot, with a sample in both runs and one only in each"""
+    old_date, new_date = datetime.now() - timedelta(days=1), datetime.now()
+    if plot_type == PlotType.LINE:
+        line_pconfig = LinePlotConfig(id="merge_line", title="Line", data_labels=["Reads", "Bases"])
+
+        def line(data: list[dict[str, list]], date: datetime) -> LinePlotNormalizedInputData:
+            return LinePlotNormalizedInputData(
+                anchor=Anchor("merge_line"),
+                plot_type=plot_type,
+                data=[[Series(name=s, pairs=pairs) for s, pairs in ds.items()] for ds in data],
+                pconfig=line_pconfig,
+                sample_names=[SampleName(s) for ds in data for s in ds],
+                creation_date=date,
+            )
+
+        return (
+            line([{"S1": [(0, 1), (1, 2)], "S2": [(0, 2.5)]}, {"S1": [(0, float("nan"))]}], old_date),
+            line([{"S1": [(0, 5), (1, 6)], "S3": [(0, 3)]}, {"S3": [(0, 7)]}], new_date),
+        )
+    if plot_type == PlotType.BAR:
+        cats = {CatName("c1"): CatConf(name="C1"), CatName("c2"): CatConf(name="C2", color="#ff0000")}
+        bar_pconfig = BarPlotConfig(id="merge_bar", title="Bar")
+
+        def bar(data: dict, date: datetime) -> BarPlotInputData:
+            return BarPlotInputData(
+                anchor=Anchor("merge_bar"),
+                plot_type=plot_type,
+                data=[data],
+                cats=[cats],
+                pconfig=bar_pconfig,
+                creation_date=date,
+            )
+
+        return (
+            bar({"S1": {"c1": 10, "c2": 1.5}, "S2": {"c1": 20, "c2": float("nan")}}, old_date),
+            bar({"S1": {"c1": 30, "c2": 35}, "S3": {"c1": 40, "c2": 45}}, new_date),
+        )
+    if plot_type == PlotType.BOX:
+        old_box = BoxPlotInputData.create({"S1": [1.0, 2.0], "S2": [3.0]}, {"id": "merge_box", "title": "Box"})
+        new_box = BoxPlotInputData.create({"S1": [5.0, 6.0], "S3": [7.0]}, {"id": "merge_box", "title": "Box"})
+        old_box.creation_date, new_box.creation_date = old_date, new_date
+        return old_box, new_box
+    if plot_type == PlotType.SCATTER:
+        old_scatter = ScatterNormalizedInputData.create(
+            {"S1": [{"x": 1, "y": 2.5}], "S2": [{"x": 3, "y": 4}]}, {"id": "merge_scatter", "title": "Scatter"}
+        )
+        new_scatter = ScatterNormalizedInputData.create(
+            {"S1": [{"x": 5, "y": 6}, {"x": 7, "y": 8}], "S3": [{"x": 9, "y": 10}]},
+            {"id": "merge_scatter", "title": "Scatter"},
+        )
+        old_scatter.creation_date, new_scatter.creation_date = old_date, new_date
+        return old_scatter, new_scatter
+    assert plot_type == PlotType.VIOLIN
+    old_violin, new_violin = _make_grouped_violin_data(), _make_grouped_violin_data()
+    section = new_violin.dt.section_by_id[next(iter(new_violin.dt.section_by_id))]
+    del section.rows_by_sgroup[SampleGroup("SampleB")]
+    section.rows_by_sgroup[SampleGroup("SampleA")][0].data[ColumnKey("reads")] = table_object.Cell(
+        raw=1, mod=1, fmt="1"
+    )
+    old_violin.creation_date, new_violin.creation_date = old_date, new_date
+    return old_violin, new_violin
+
+
+def _comparable(inputs: NormalizedPlotInputData) -> Any:
+    """Model dump without the creation date, NaN made comparable, and the point index the DataFrame merge adds"""
+
+    def norm(o: Any) -> Any:
+        if isinstance(o, float) and math.isnan(o):
+            return "NaN"
+        if isinstance(o, dict):
+            return {k: norm(v) for k, v in o.items() if k != "idx"}
+        if isinstance(o, (list, tuple)):
+            return [norm(v) for v in o]
+        return o
+
+    return norm(inputs.model_dump(exclude={"creation_date"}))
+
+
+@pytest.mark.parametrize("swap", [False, True])
+@pytest.mark.parametrize("plot_type", [PlotType.LINE, PlotType.BAR, PlotType.BOX, PlotType.SCATTER, PlotType.VIOLIN])
+def test_merge_matches_dataframe_merge(plot_type, swap):
+    """The model merge gives what the DataFrame merge gives, for either order of runs"""
+    old, new = _merge_inputs(plot_type)
+    if swap:
+        if plot_type in (PlotType.BOX, PlotType.VIOLIN):
+            pytest.skip("the DataFrame merge of these picks the newer run by date, not by argument")
+        old, new = new, old
+    cls = type(new)
+    by_df = cls._merge_df(copy.deepcopy(old), copy.deepcopy(new))
+    by_model = cls.merge(copy.deepcopy(old), copy.deepcopy(new))
+    assert _comparable(by_model) == _comparable(by_df)
+
+
+def test_merge_keeps_values_types_and_order():
+    """Unlike the DataFrame merge: None and int values survive, and old samples come first in a fixed order"""
+    old, new = _merge_inputs(PlotType.BAR)
+    merged = BarPlotInputData.merge(old, new)
+    assert list(merged.data[0]) == ["S2", "S1", "S3"]
+    s1 = merged.data[0][SampleName("S1")]
+    assert s1 == {"c1": 30, "c2": 35} and isinstance(s1[CatName("c1")], int)
+    assert list(merged.cats[0]) == ["c1", "c2"]
+
+    old, new = _merge_inputs(PlotType.LINE)
+    old.data[0][1] = Series(name="S2", pairs=[(0, None)])
+    merged_line = LinePlotNormalizedInputData.merge(old, new)
+    assert [[s.name for s in ds] for ds in merged_line.data] == [["S1", "S2", "S3"], ["S1", "S3"]]
+    assert merged_line.data[0][1].pairs == [(0, None)]
+    assert merged_line.sample_names == ["S1", "S2", "S3"]
+
+    old_scatter, new_scatter = _merge_inputs(PlotType.SCATTER)
+    old_scatter.datasets[0]["S2"] = {"x": 3, "y": None, "size": 5}
+    merged_scatter = ScatterNormalizedInputData.merge(old_scatter, new_scatter)
+    assert merged_scatter.datasets[0]["S2"] == {"x": 3, "y": None, "size": 5}
+
+
+def test_box_merge_replaces_whole_samples():
+    """The new run's values replace all of a sample's values"""
+    old, new = _merge_inputs(PlotType.BOX)
+    old.list_of_data_by_sample = [{"S1": [1.0, 2.0, 3.0], "S2": [3.0]}]
+    merged = BoxPlotInputData.merge(old, new)
+    assert merged.list_of_data_by_sample == [{"S1": [5.0, 6.0], "S2": [3.0], "S3": [7.0]}]
+
+
+@pytest.mark.parametrize("plot_type", [PlotType.BAR, PlotType.BOX])
+def test_loaded_runs_merge_oldest_first(plot_type, monkeypatch):
+    """A sample takes its values from the newest run that has it, whatever order the files load in"""
+    monkeypatch.setattr(report, "plot_input_data", {})
+    base = datetime(2026, 1, 1)
+
+    def run(values: dict[str, float]) -> NormalizedPlotInputData:
+        if plot_type == PlotType.BAR:
+            return BarPlotInputData.create({s: {"c": v} for s, v in values.items()}, None, {"id": "runs", "title": "T"})
+        return BoxPlotInputData.create({s: [v] for s, v in values.items()}, {"id": "runs", "title": "T"})
+
+    loader = LoadMultiqcData.__new__(LoadMultiqcData)
+    loader.plot_inputs = {}
+    for day, values in [(10, {"S1": 10.0}), (5, {"S1": 5.0, "S2": 5.0}), (7, {"S2": 7.0})]:
+        inputs = run(values)
+        inputs.creation_date = base + timedelta(days=day)
+        loader._add_plot_input(Anchor("runs"), inputs)
+    loader._merge_plot_inputs()
+    merged = report.plot_input_data[Anchor("runs")]
+    if plot_type == PlotType.BAR:
+        assert isinstance(merged, BarPlotInputData)
+        assert {s: d[CatName("c")] for s, d in merged.data[0].items()} == {"S1": 10.0, "S2": 7.0}
+    else:
+        assert isinstance(merged, BoxPlotInputData)
+        assert merged.list_of_data_by_sample == [{"S1": [10.0], "S2": [7.0]}]
 
 
 def test_grouped_samples_parquet_roundtrip(tmp_path):

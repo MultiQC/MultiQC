@@ -25,6 +25,7 @@ from multiqc.plots.plot import (
     Plot,
     PlotType,
     convert_dash_style,
+    merge_datasets,
     plot_anchor,
 )
 from multiqc.types import Anchor, SampleName
@@ -558,9 +559,34 @@ class LinePlotNormalizedInputData(NormalizedPlotInputData[LinePlotConfig], Gener
         new_data: "LinePlotNormalizedInputData[KeyT, ValT]",
     ) -> "LinePlotNormalizedInputData[KeyT, ValT]":
         """
-        Merge normalized data from old run and new run, leveraging our tabular representation
-        for more efficient and reliable merging.
+        Merge normalized data from old run and new run: a sample in the new data replaces the old one.
         """
+        if new_data.is_empty():
+            return old_data
+        n = max(len(old_data.data), len(new_data.data))
+        merged = merge_datasets(
+            [{s.name: s for s in ds} for ds in old_data.data],
+            [{s.name: s for s in ds} for ds in new_data.data],
+            old_data.dataset_keys(n),
+            new_data.dataset_keys(n),
+        )
+        data = [natsorted(ds.values(), key=lambda s: s.name) for ds in merged]
+        return cls(
+            anchor=new_data.anchor,
+            plot_type=PlotType.LINE,
+            data=data,
+            pconfig=new_data.merged_pconfig(old_data, n),
+            sample_names=list(dict.fromkeys(SampleName(s.name) for ds in data for s in ds)),
+            creation_date=new_data.creation_date,
+        )
+
+    @classmethod
+    def _merge_df(
+        cls,
+        old_data: "LinePlotNormalizedInputData[KeyT, ValT]",
+        new_data: "LinePlotNormalizedInputData[KeyT, ValT]",
+    ) -> "LinePlotNormalizedInputData[KeyT, ValT]":
+        """The DataFrame merge that merge() replaces, kept to test against until parquet goes"""
         logger.debug(f"LinePlot merge called for anchor {new_data.anchor}")
         new_df = new_data.to_df()
         if new_df.is_empty():

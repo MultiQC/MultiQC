@@ -12,7 +12,7 @@ import logging
 import math
 from collections.abc import Iterator
 from datetime import datetime, timezone
-from functools import cached_property
+from functools import cached_property, reduce
 from pathlib import Path
 from typing import Any, cast
 
@@ -42,6 +42,11 @@ from multiqc.plots.violin import ViolinPlotInputData
 from multiqc.types import Anchor, ColumnKey, ModuleId, PlotType, SampleGroup, SampleName, SectionKey
 
 log = logging.getLogger(__name__)
+
+
+def _as_utc(date: datetime) -> datetime:
+    """Parquet stores naive UTC dates"""
+    return date if date.tzinfo else date.replace(tzinfo=timezone.utc)
 
 
 def create_plot_input_data_only(plot_input_data_dict: dict) -> NormalizedPlotInputData:
@@ -335,6 +340,7 @@ class LoadMultiqcData(BaseMultiqcModule):
         )
 
         self.collected_software_versions: dict[tuple[str, str], list[str]] = {}
+        self.plot_inputs: dict[Anchor, list[NormalizedPlotInputData]] = {}
 
         files_by_run: dict[Path, list[Path]] = {}
         for f in self.find_log_files("multiqc_data", filecontents=False):
@@ -365,6 +371,7 @@ class LoadMultiqcData(BaseMultiqcModule):
             # After loading all files, process and deduplicate software versions
             self._process_collected_software_versions()
 
+            self._merge_plot_inputs()
             # After all files are loaded and merged, create plot objects once
             self._create_plot_objects()
 
@@ -629,23 +636,24 @@ class LoadMultiqcData(BaseMultiqcModule):
                     creation_date_str = str(metadata["creation_date"])
                     # Use standard Python datetime parsing
                     creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
-                # The parquet metadata row stores naive UTC
-                report.creation_date = (
-                    creation_date if creation_date.tzinfo else creation_date.replace(tzinfo=timezone.utc)
-                )
+                report.creation_date = _as_utc(creation_date)
             except ValueError as e:
                 log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
 
     def _add_plot_input(self, anchor: Anchor, plot_input: NormalizedPlotInputData) -> None:
         """
-        Add plot inputs, merging with those of the same anchor from earlier files. Plot objects are
-        created once all files are loaded.
+        Add plot inputs, to merge with those of the same anchor from other files once all files are loaded
         """
         log.debug(f"Loading plot input data for {anchor}, type: {plot_input.__class__.__name__}")
-        if existing := report.plot_input_data.get(anchor):
-            log.debug(f"Merging plot input data for {anchor} with data from an earlier file")
-            plot_input = existing.__class__.merge(existing, plot_input)
-        report.plot_input_data[anchor] = plot_input
+        if anchor not in self.plot_inputs:
+            self.plot_inputs[anchor] = [report.plot_input_data[anchor]] if anchor in report.plot_input_data else []
+        self.plot_inputs[anchor].append(plot_input)
+
+    def _merge_plot_inputs(self) -> None:
+        """Merge each anchor's plot inputs oldest first, so the newest run's samples win"""
+        for anchor, plot_inputs in self.plot_inputs.items():
+            plot_inputs.sort(key=lambda p: _as_utc(p.creation_date))
+            report.plot_input_data[anchor] = reduce(lambda old, new: old.__class__.merge(old, new), plot_inputs)
 
     def _process_collected_software_versions(self):
         """
