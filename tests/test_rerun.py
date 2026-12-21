@@ -593,7 +593,9 @@ def test_rerun_keeps_current_creation_date(data_dir, tmp_path):
     from multiqc import report
 
     run_a_dir = tmp_path / "run_a"
-    multiqc.run(data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True))
+    multiqc.run(
+        data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True, make_report=False)
+    )
 
     multiqc.reset()
     started = report.creation_date
