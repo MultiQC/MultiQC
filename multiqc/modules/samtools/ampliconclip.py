@@ -19,63 +19,63 @@ ampliconclip_headers = {
     },
     "ampliconclip_total_clipped": {
         "title": "Total Clipped",
-        "description": "Total Clipped ({config.read_count_desc})",
+        "description": f"Total Clipped ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "TOTAL CLIPPED",
     },
     "ampliconclip_forward_clipped": {
         "title": "Forward Clipped",
-        "description": "Forward Clipped ({config.read_count_desc})",
+        "description": f"Forward Clipped ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "FORWARD CLIPPED",
     },
     "ampliconclip_reverse_clipped": {
         "title": "Reverse Clipped",
-        "description": "Reverse Clipped ({config.read_count_desc})",
+        "description": f"Reverse Clipped ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "REVERSE CLIPPED",
     },
     "ampliconclip_both_clipped": {
         "title": "Both Clipped",
-        "description": "Both Clipped ({config.read_count_desc})",
+        "description": f"Both Clipped ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "BOTH CLIPPED",
     },
     "ampliconclip_not_clipped": {
         "title": "Not Clipped",
-        "description": "Not Clipped ({config.read_count_desc})",
+        "description": f"Not Clipped ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "NOT CLIPPED",
     },
     "ampliconclip_excluded_reads": {
         "title": "Excluded Reads",
-        "description": "Excluded Reads({config.read_count_desc})",
+        "description": f"Excluded Reads ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "EXCLUDED",
     },
     "ampliconclip_filtered_reads": {
         "title": "Filtered Reads",
-        "description": "Filtered Reads ({config.read_count_desc})",
+        "description": f"Filtered Reads ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "FILTERED",
     },
     "ampliconclip_failed_reads": {
         "title": "Failed Reads",
-        "description": "Failed Reads ({config.read_count_desc})",
+        "description": f"Failed Reads ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "FAILED",
     },
     "ampliconclip_written_reads": {
         "title": "Written Reads",
-        "description": "Written Reads ({config.read_count_desc})",
+        "description": f"Written Reads ({config.read_count_desc})",
         "shared_key": "read_count",
         "hidden": True,
         "source_col": "WRITTEN",
@@ -110,7 +110,7 @@ def parse_samtools_ampliconclip(module: BaseMultiqcModule):
     # Get general stats headers using the utility function, will read config.general_stats_columns
     general_stats_headers = module.get_general_stats_headers(
         all_headers={
-            data_dict["source_col"]: {
+            data_key: {
                 "title": data_dict["title"],
                 "description": data_dict["description"],
                 "shared_key": data_dict["shared_key"],
