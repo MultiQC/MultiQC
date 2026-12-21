@@ -33,6 +33,16 @@ def data_tmp_dir() -> Path:
     return path
 
 
+def raw_data_tmp_dir() -> Path:
+    """
+    Temporary directory for the raw data JSON files streamed into multiqc_data.json.
+    Kept out of data_tmp_dir() so they never reach the output directory.
+    """
+    path = get_tmp_dir() / "multiqc_raw_data"
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def plots_tmp_dir(create=True) -> Path:
     """
     Temporary directory to collect plot exports from running modules before copying to the final

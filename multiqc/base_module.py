@@ -1382,7 +1382,7 @@ class BaseMultiqcModule:
 
         # Also write data to JSON to later load into multiqc_data.json
         if config.data_dump_file_write_raw:
-            report.write_data_file(data, fn, sort_cols, "json")
+            report.write_data_file(data, fn, sort_cols, "json", out_dir=report.raw_data_tmp_dir())
 
         # Also save the data to the module instance to enable `get_module_data()` in interactive sessions
         if config.preserve_module_raw_data:
