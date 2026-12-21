@@ -10,7 +10,9 @@ __lazy_modules__ = ["polars"]
 import json
 import logging
 import math
+from collections.abc import Iterator
 from datetime import datetime, timezone
+from functools import cached_property
 from pathlib import Path
 from typing import Any, cast
 
@@ -124,14 +126,20 @@ def load_plot_input(plot_input_data_dict: dict) -> tuple[NormalizedPlotInputData
     return plot_input, plot
 
 
-def read_jsonl_v2(
-    path: Path,
-) -> tuple[data_export.Run, dict[str, Any], list[NormalizedPlotInputData], list[data_export.RawRecord]]:
+def read_records(
+    records: Iterator[data_export.Record],
+) -> tuple[
+    data_export.Run,
+    dict[str, Any],
+    list[NormalizedPlotInputData],
+    list[data_export.RawRecord],
+    list[data_export.CustomRecord],
+]:
     """
-    Read a multiqc.jsonl(.gz) file into the run info, report metadata in the shape that
-    plot_data_store.get_report_metadata() gives for parquet, plot inputs, and raw sections with their chunks joined
+    Read the records of a run, as a data loader gives them, into the run info, report metadata in the shape that
+    plot_data_store.get_report_metadata() gives for parquet, plot inputs, raw sections with their chunks joined,
+    and plugin records
     """
-    records = data_export.read_jsonl(path)
     header = next(records, None)
     if not isinstance(header, data_export.HeaderRecord):
         raise ValueError("the file doesn't start with a header record")  # noqa: TRY004
@@ -152,6 +160,7 @@ def read_jsonl_v2(
     tables: dict[str, _Table] = {}
     plots: dict[str, dict[str, Any]] = {}
     raw: dict[tuple[str, str], data_export.RawRecord] = {}
+    custom: list[data_export.CustomRecord] = []
     for record in records:
         if isinstance(record, data_export.ModuleRecord):
             module_names[record.id] = record.name
@@ -191,6 +200,8 @@ def read_jsonl_v2(
                 raw[(record.id, record.section)] = record
             else:
                 _join(prev.data, record.data)
+        elif isinstance(record, data_export.CustomRecord):
+            custom.append(record)
 
     plot_inputs: list[NormalizedPlotInputData] = [table.inputs(created_at) for table in tables.values()]
     # Popped so that each dump is freed once its inputs are built
@@ -200,7 +211,7 @@ def read_jsonl_v2(
         if plot_type == PlotType.LINE:
             dump["sample_names"] = list(dict.fromkeys(s["name"] for ds in dump["data"] for s in ds))
         plot_inputs.append(_INPUT_CLASSES[plot_type](**dump))
-    return header.run, metadata, plot_inputs, list(raw.values())
+    return header.run, metadata, plot_inputs, list(raw.values()), custom
 
 
 class _Table:
@@ -328,15 +339,17 @@ class LoadMultiqcData(BaseMultiqcModule):
         files_by_run: dict[Path, list[Path]] = {}
         for f in self.find_log_files("multiqc_data", filecontents=False):
             path = Path(f["root"]) / f["fn"]
-            stem = path.name.removesuffix(".gz").removesuffix(".jsonl").removesuffix(".parquet")
+            # Search patterns for data exports end in multiqc.<format>
+            head, sep, _ = path.name.rpartition("multiqc.")
+            stem = head if sep else path.name
             files_by_run.setdefault(path.parent / stem, []).append(path)
         if files_by_run:
             for paths in files_by_run.values():
-                # One file per run: multiqc.jsonl.gz, then multiqc.jsonl, then multiqc.parquet if those fail
+                # One file per run: multiqc.jsonl.gz, then other formats, then multiqc.parquet if those fail
                 paths = sorted(paths, key=lambda p: (p.suffix == ".parquet", p.suffix != ".gz"))
                 for i, path in enumerate(paths):
                     try:
-                        (self.load_parquet_file if path.suffix == ".parquet" else self.load_jsonl_v2)(path)
+                        (self.load_parquet_file if path.suffix == ".parquet" else self.load_records)(path)
                     except Exception as e:
                         if i + 1 < len(paths):
                             log.warning(f"Not loading {path}: {e}. Trying {paths[i + 1].name} instead")
@@ -384,18 +397,29 @@ class LoadMultiqcData(BaseMultiqcModule):
                     if config.strict:
                         raise
 
-    def load_jsonl_v2(self, path: Path) -> None:
+    @cached_property
+    def data_loaders(self) -> list[Any]:
+        return data_export.data_loaders()
+
+    def load_records(self, path: Path) -> None:
         """
-        Load a multiqc.jsonl(.gz) file written by data_export.write_jsonl()
+        Load a data export with the first data loader that can read it
         """
+        loader = next((loader for loader in self.data_loaders if loader.can_load(path)), None)
+        if loader is None:
+            raise ValueError("no data loader can read it")
         log.debug(f"Loading report data from {path}")
-        run, metadata, plot_inputs, raw = read_jsonl_v2(path)
+        run, metadata, plot_inputs, raw, custom = read_records(loader.load(path))
         self._load_metadata(metadata, path)
         for plot_input in plot_inputs:
             self._add_plot_input(plot_input.anchor, plot_input)
         for record in raw:
             key = (record.id, record.section)
             report.loaded_raw_data[key] = data_export.merge_raw(report.loaded_raw_data.get(key), record)
+        # The same run can come in more than once, e.g. a file and another file merged from it
+        report.loaded_custom_records = list(
+            {r.model_dump_json(): r for r in [*report.loaded_custom_records, *custom]}.values()
+        )
         report.merged_from = list(dict.fromkeys([*report.merged_from, run.id, *(run.merged_from or [])]))
 
     def _load_metadata(self, metadata: dict[str, Any], path: Path) -> None:

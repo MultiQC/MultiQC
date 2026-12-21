@@ -467,9 +467,9 @@ def _write_data_files(data_dir: Path) -> None:
         report.multiqc_dump_json(data_dir)
     if v2:
         try:
-            data_export.write_jsonl(data_dir)
+            data_export.export(data_dir)
         except Exception as e:
-            logger.error(f"Could not write the JSON Lines data file: {e}")
+            logger.error(f"Could not export the data: {e}")
             if config.strict:
                 raise
     # Both writers read the raw data from these

@@ -46,6 +46,25 @@
       "title": "Column",
       "type": "object"
     },
+    "CustomRecord": {
+      "additionalProperties": true,
+      "description": "A plugin's own record. MultiQC doesn't use it, but carries it through a merge unchanged",
+      "properties": {
+        "type": {
+          "description": "x-<plugin>-<name>",
+          "pattern": "^x-[a-z0-9_]+-[a-z0-9_-]+$",
+          "title": "Type",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": ["type", "id"],
+      "title": "CustomRecord",
+      "type": "object"
+    },
     "DataSourcesRecord": {
       "properties": {
         "type": {
@@ -777,51 +796,58 @@
       "type": "object"
     }
   },
-  "discriminator": {
-    "mapping": {
-      "data_sources": "#/$defs/DataSourcesRecord",
-      "end": "#/$defs/EndRecord",
-      "header": "#/$defs/HeaderRecord",
-      "module": "#/$defs/ModuleRecord",
-      "plot": "#/$defs/PlotRecord",
-      "plot_data": "#/$defs/PlotDataRecord",
-      "raw": "#/$defs/RawRecord",
-      "software_versions": "#/$defs/SoftwareVersionsRecord",
-      "table": "#/$defs/TableRecord",
-      "table_rows": "#/$defs/TableRowsRecord"
-    },
-    "propertyName": "type"
-  },
-  "oneOf": [
+  "anyOf": [
     {
-      "$ref": "#/$defs/HeaderRecord"
+      "discriminator": {
+        "mapping": {
+          "data_sources": "#/$defs/DataSourcesRecord",
+          "end": "#/$defs/EndRecord",
+          "header": "#/$defs/HeaderRecord",
+          "module": "#/$defs/ModuleRecord",
+          "plot": "#/$defs/PlotRecord",
+          "plot_data": "#/$defs/PlotDataRecord",
+          "raw": "#/$defs/RawRecord",
+          "software_versions": "#/$defs/SoftwareVersionsRecord",
+          "table": "#/$defs/TableRecord",
+          "table_rows": "#/$defs/TableRowsRecord"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HeaderRecord"
+        },
+        {
+          "$ref": "#/$defs/ModuleRecord"
+        },
+        {
+          "$ref": "#/$defs/SoftwareVersionsRecord"
+        },
+        {
+          "$ref": "#/$defs/DataSourcesRecord"
+        },
+        {
+          "$ref": "#/$defs/TableRecord"
+        },
+        {
+          "$ref": "#/$defs/TableRowsRecord"
+        },
+        {
+          "$ref": "#/$defs/PlotRecord"
+        },
+        {
+          "$ref": "#/$defs/PlotDataRecord"
+        },
+        {
+          "$ref": "#/$defs/RawRecord"
+        },
+        {
+          "$ref": "#/$defs/EndRecord"
+        }
+      ]
     },
     {
-      "$ref": "#/$defs/ModuleRecord"
-    },
-    {
-      "$ref": "#/$defs/SoftwareVersionsRecord"
-    },
-    {
-      "$ref": "#/$defs/DataSourcesRecord"
-    },
-    {
-      "$ref": "#/$defs/TableRecord"
-    },
-    {
-      "$ref": "#/$defs/TableRowsRecord"
-    },
-    {
-      "$ref": "#/$defs/PlotRecord"
-    },
-    {
-      "$ref": "#/$defs/PlotDataRecord"
-    },
-    {
-      "$ref": "#/$defs/RawRecord"
-    },
-    {
-      "$ref": "#/$defs/EndRecord"
+      "$ref": "#/$defs/CustomRecord"
     }
   ]
 }

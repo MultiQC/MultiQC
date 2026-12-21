@@ -45,6 +45,10 @@ to MultiQC:
   - Allows plugins to add new custom command line options
 - `multiqc.hooks.v1`
   - Code hooks for plugins to add new functionality
+- `multiqc.data_exporters.v1`
+  - Functions `export(records, data_dir) -> Path | None` that write the JSON v2 record stream somewhere. Picked by name with the `data_export_formats` config option. The built-in `jsonl` writes `multiqc.jsonl.gz`
+- `multiqc.data_loaders.v1`
+  - Objects with `can_load(path) -> bool` and `load(path) -> Iterator[Record]`, so that MultiQC can re-run from a format that an exporter wrote. They are offered the files found by the `multiqc_data` search pattern, which a plugin can extend
 
 Any python program can create entry points with the same name, once installed
 MultiQC will find these and run them accordingly.
@@ -124,7 +128,13 @@ processed by MultiQC modules into a database automatically.
 
 Here, the entry point names are the hook titles, described as commented out
 lines in the core MultiQC `pyproject.toml`: `execution_start`, `config_loaded`,
-`before_modules`, `after_modules` and `execution_finish`.
+`before_modules`, `after_modules`, `before_data_export`, `after_data_export` and `execution_finish`.
+
+`before_data_export` runs before the JSON v2 record stream is made. A plugin can append functions to
+`report.data_export_filters` there: each takes a record and returns it changed, `None` to drop it, or several
+records. The header record must stay first, and the end record is added after the filters. The list is emptied
+after each export. Plugin records have a `type` of the form `x-<plugin>-<name>`. `after_data_export` runs when all exporters
+have finished, with the files they wrote in `report.data_export_paths`.
 
 These should point to a function in your code which will be executed when
 that hook fires. Your custom code can import the core MultiQC modules to

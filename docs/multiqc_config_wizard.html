@@ -2942,7 +2942,7 @@
               multiline: false,
               type: "array",
               description:
-                "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema.",
+                "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is the JSON v2 record stream, sent to the exporters in data_export_formats (by default only multiqc.jsonl.gz, JSON Lines with a published schema).",
               default: [1, 2],
               enum: null,
               items_enum: [1, 2],
@@ -2968,6 +2968,17 @@
               enum: null,
               items_enum: null,
               examples: [],
+            },
+            data_export_formats: {
+              deprecated: false,
+              multiline: false,
+              type: "array",
+              description:
+                "Exporters that write the JSON v2 record stream, by their name in the multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins can add others. Used only when data_json_versions includes 2.",
+              default: ["jsonl"],
+              enum: null,
+              items_enum: null,
+              examples: [["jsonl", "sqlite"]],
             },
           },
           "Plot export": {
@@ -8311,7 +8322,7 @@
             ],
             default: null,
             description:
-              "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema.",
+              "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is the JSON v2 record stream, sent to the exporters in data_export_formats (by default only multiqc.jsonl.gz, JSON Lines with a published schema).",
             examples: [[2]],
             group: "Data dump",
             section: "Output Options",
@@ -8351,6 +8362,26 @@
             group: "Data dump",
             section: "Output Options",
             title: "Data Json Compress",
+          },
+          data_export_formats: {
+            anyOf: [
+              {
+                items: {
+                  type: "string",
+                },
+                type: "array",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description:
+              "Exporters that write the JSON v2 record stream, by their name in the multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins can add others. Used only when data_json_versions includes 2.",
+            examples: [["jsonl", "sqlite"]],
+            group: "Data dump",
+            section: "Output Options",
+            title: "Data Export Formats",
           },
           export_plots: {
             anyOf: [

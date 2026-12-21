@@ -3,15 +3,21 @@ Version 2 of the JSON data export, multiqc.jsonl.gz: JSON Lines with one typed r
 per line. The JSON Schema in multiqc/schemas/multiqc-json-v2.json describes one line.
 
 Record order: header, module, software_versions, data_sources, table, table_rows, plot,
-plot_data, raw, end. Every line starts with {"type":"<type>","id":"<id>"}, so a reader can skip
-records without parsing them.
+plot_data, raw, plugin records (x-<plugin>-<name>), end. Every line starts with {"type":"<type>","id":"<id>"},
+so a reader can skip records without parsing them.
+
+iter_records() makes the record stream once; export() sends it to every exporter in
+config.data_export_formats (entry points in multiqc.data_exporters.v1). Loaders, in
+multiqc.data_loaders.v1, turn a file back into records.
 """
 
 import gzip
 import json
+import logging
 import math
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import timezone
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -20,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule
+from multiqc.core import plugin_hooks
 from multiqc.plots.bargraph import BarPlotInputData
 from multiqc.plots.box import BoxPlotInputData
 from multiqc.plots.heatmap import HeatmapNormalizedInputData
@@ -28,6 +35,8 @@ from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.table_object import Cell, ColumnMeta, DataTable, ValueT, _process_and_format_value
 from multiqc.plots.violin import ViolinPlotInputData
 from multiqc.types import Anchor, ColumnKey, PlotType, SectionKey
+
+log = logging.getLogger(__name__)
 
 SCHEMA_VERSION: Literal[2] = 2
 CHUNK_SIZE = 1000  # samples (or raw rows) per data record, so that no line grows with the number of samples
@@ -207,20 +216,37 @@ class EndRecord(BaseModel):
     records: int = Field(description="Number of lines before this one")
 
 
+class CustomRecord(BaseModel):
+    """
+    A plugin's own record. MultiQC doesn't use it, but carries it through a merge unchanged
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str = Field(pattern=r"^x-[a-z0-9_]+-[a-z0-9_-]+$", description="x-<plugin>-<name>")
+    id: str
+
+
 Record = Annotated[
-    HeaderRecord
-    | ModuleRecord
-    | SoftwareVersionsRecord
-    | DataSourcesRecord
-    | TableRecord
-    | TableRowsRecord
-    | PlotRecord
-    | PlotDataRecord
-    | RawRecord
-    | EndRecord,
-    Field(discriminator="type"),
+    Annotated[
+        HeaderRecord
+        | ModuleRecord
+        | SoftwareVersionsRecord
+        | DataSourcesRecord
+        | TableRecord
+        | TableRowsRecord
+        | PlotRecord
+        | PlotDataRecord
+        | RawRecord
+        | EndRecord,
+        Field(discriminator="type"),
+    ]
+    | CustomRecord,
+    Field(union_mode="left_to_right"),
 ]
 record_adapter: TypeAdapter[Record] = TypeAdapter(Record)
+Exporter = Callable[[Iterable[Record], Path], Path | None]
+RecordFilter = Callable[[Record], Record | Iterable[Record] | None]
 
 
 def json_schema() -> dict[str, Any]:
@@ -232,6 +258,32 @@ def json_schema() -> dict[str, Any]:
 
 
 def iter_records(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
+    """
+    The stream that exporters get: the report's records through report.data_export_filters, then the end
+    record counting them
+    """
+    n = 0
+    for record in _report_records(data_dir, chunk_size):
+        for out in _filter(record, report.data_export_filters):
+            if isinstance(out, HeaderRecord) != (n == 0):
+                raise ValueError("data_export_filters must leave the header record first, and only there")
+            n += 1
+            yield out
+    yield EndRecord(id=report.report_uuid, records=n)
+
+
+def _filter(record: Record, filters: list[RecordFilter]) -> Iterator[Record]:
+    if not filters:
+        yield record
+        return
+    result = filters[0](record)
+    if isinstance(result, BaseModel):
+        result = [result]
+    for out in result or ():
+        yield from _filter(out, filters[1:])
+
+
+def _report_records(data_dir: Path, chunk_size: int) -> Iterator[Record]:
     """
     Raw data of this run is read from the JSON files that write_data_file() left in data_dir
     """
@@ -292,10 +344,12 @@ def iter_records(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Iterator[Recor
     if "raw" in includes:
         yield from _raw_records({mod.anchor for mod in visible}, data_dir, chunk_size)
 
+    yield from report.loaded_custom_records
+
 
 def read_jsonl(path: Path) -> Iterator[Record]:
     """
-    Records of a file written by write_jsonl, one at a time, without the end record.
+    Records of a file written by export_jsonl, one at a time, without the end record.
     Raises ValueError after the last record if the file is incomplete.
     """
     n = 0
@@ -316,17 +370,87 @@ def read_jsonl(path: Path) -> Iterator[Record]:
         raise ValueError(f"the end record counts {end.records} records, but the file has {n}")
 
 
-def write_jsonl(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Path:
+class JsonlLoader:
+    @staticmethod
+    def can_load(path: Path) -> bool:
+        return path.name.endswith((".jsonl", ".jsonl.gz"))
+
+    load = staticmethod(read_jsonl)
+
+
+def export_jsonl(records: Iterable[Record], data_dir: Path) -> Path:
     path = data_dir / ("multiqc.jsonl.gz" if config.data_json_compress else "multiqc.jsonl")
     with (
         gzip.open(path, "wt", encoding="utf-8", compresslevel=6)
         if config.data_json_compress
         else path.open("w", encoding="utf-8")
     ) as f:
-        for n, record in enumerate(iter_records(data_dir, chunk_size), 1):
-            f.write(record.model_dump_json(exclude_none=True) + "\n")
-        f.write(EndRecord(id=report.report_uuid, records=n).model_dump_json() + "\n")
+        for record in records:
+            # A plugin's own nulls are kept, so that its records survive a merge unchanged
+            f.write(record.model_dump_json(exclude_none=not isinstance(record, CustomRecord)) + "\n")
     return path
+
+
+# Used when the entry points aren't installed, e.g. when running from a source checkout
+_BUILTIN_EXPORTERS: dict[str, Exporter] = {"jsonl": export_jsonl}
+_BUILTIN_LOADERS: dict[str, Any] = {"jsonl": JsonlLoader}
+
+
+def data_loaders() -> list[Any]:
+    """
+    Objects with can_load(path) -> bool and load(path) -> Iterator[Record]
+    """
+    found: dict[str, Any] = {}
+    for ep in entry_points(group="multiqc.data_loaders.v1"):
+        try:
+            found[ep.name] = ep.load()
+        except Exception as e:
+            log.warning(f"Could not load data loader '{ep.name}': {e}")
+    return list((_BUILTIN_LOADERS | found).values())
+
+
+def export(data_dir: Path) -> None:
+    """
+    Make the record stream once and send it to every exporter in config.data_export_formats
+    """
+    report.data_export_paths = []
+    failed: Exception | None = None
+    try:
+        plugin_hooks.mqc_trigger("before_data_export")
+        found = {ep.name: ep for ep in entry_points(group="multiqc.data_exporters.v1")}
+        exporters: dict[str, Exporter] = {}
+        for name in config.data_export_formats:
+            if name in found:
+                try:
+                    exporters[name] = found[name].load()
+                except Exception as e:
+                    log.error(f"Could not load data exporter '{name}': {e}")
+                    failed = failed or e
+            elif name in _BUILTIN_EXPORTERS:
+                exporters[name] = _BUILTIN_EXPORTERS[name]
+            else:
+                msg = f"Unknown data export format '{name}'. Available: {', '.join(_BUILTIN_EXPORTERS | found)}"
+                if config.strict:
+                    raise ValueError(msg)
+                log.warning(msg)
+
+        records: Iterable[Record] = iter_records(data_dir)
+        if len(exporters) > 1:
+            # ponytail: holds the whole stream in memory when there are several exporters. If that gets too big,
+            # feed each exporter from its own bounded queue in a thread instead
+            records = list(records)
+        for name, fn in exporters.items():
+            try:
+                if path := fn(records, data_dir):
+                    report.data_export_paths.append(path)
+            except Exception as e:
+                log.error(f"Data exporter '{name}' failed: {e}")
+                failed = failed or e
+    finally:
+        report.data_export_filters = []
+    plugin_hooks.mqc_trigger("after_data_export")
+    if failed and config.strict:
+        raise failed
 
 
 def _run() -> Run:

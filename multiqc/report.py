@@ -58,7 +58,7 @@ from multiqc.utils.util_functions import (
 )
 
 if TYPE_CHECKING:
-    from multiqc.core.data_export import RawRecord
+    from multiqc.core.data_export import CustomRecord, RawRecord, RecordFilter
 
 load_dotenv()
 
@@ -144,6 +144,11 @@ plot_compressed_json: str
 saved_raw_data_keys: dict[str, tuple[str, str] | None]
 # raw data loaded from multiqc.jsonl files, by module anchor and section
 loaded_raw_data: dict[tuple[str, str], "RawRecord"]
+# plugin records (x-<plugin>-<name>) loaded from data exports, written again unchanged
+loaded_custom_records: list["CustomRecord"]
+# applied in order to every exported record; emptied after each export, so plugins add them in before_data_export
+data_export_filters: list["RecordFilter"]
+data_export_paths: list[Path]  # files written by the data exporters
 saved_raw_data: dict[str, Any] = {}  # only populated if preserve_module_raw_data is enabled
 
 
@@ -184,6 +189,9 @@ def reset():
     global plot_compressed_json
     global saved_raw_data_keys
     global loaded_raw_data
+    global loaded_custom_records
+    global data_export_filters
+    global data_export_paths
     global saved_raw_data
 
     global ai_global_summary
@@ -252,6 +260,9 @@ def reset():
     plot_compressed_json = ""
     saved_raw_data_keys = {}
     loaded_raw_data = {}
+    loaded_custom_records = []
+    data_export_filters = []
+    data_export_paths = []
     saved_raw_data = {}
 
     plot_data_store.reset()

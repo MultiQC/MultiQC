@@ -2,6 +2,7 @@ import gzip
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import jsonschema
@@ -10,8 +11,8 @@ import pytest
 import multiqc
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule
-from multiqc.core import data_export
-from multiqc.core.special_case_modules.load_multiqc_data import read_jsonl_v2
+from multiqc.core import data_export, plugin_hooks
+from multiqc.core.special_case_modules.load_multiqc_data import read_records
 from multiqc.core.update_config import ClConfig
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter
 from multiqc.plots.table_object import InputRow
@@ -43,8 +44,14 @@ def read_jsonl(path: Path) -> list[dict]:
         validator.validate(record)
         data_export.record_adapter.validate_python(record)
         assert line.startswith(f'{{"type":"{record["type"]}","id":"{record["id"]}"')
-    assert [r["type"] for r in records] == sorted((r["type"] for r in records), key=RECORD_ORDER.index)
+    # Plugin records can be anywhere after the header
+    types = [r["type"] for r in records if not r["type"].startswith("x-")]
+    assert types == sorted(types, key=RECORD_ORDER.index)
     return records
+
+
+def write_jsonl(data_dir: Path, chunk_size: int = data_export.CHUNK_SIZE) -> Path:
+    return data_export.export_jsonl(data_export.iter_records(data_dir, chunk_size), data_dir)
 
 
 def test_report_state_maps_plots_and_general_stats_to_modules(data_dir, tmp_path):
@@ -193,7 +200,7 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
     report.current_plot_inputs = {inputs.anchor: inputs}
     report.plot_by_id = {inputs.anchor: "<table>"}
 
-    chunked = read_jsonl(data_export.write_jsonl(tmp_path, chunk_size=1))
+    chunked = read_jsonl(write_jsonl(tmp_path, chunk_size=1))
     table = next(r for r in chunked if r["type"] == "table")
     section = table["sections"]["A"]
     assert section["column_order"] == ["x", "pct", "s"]
@@ -218,12 +225,12 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
     # NaN is written as null, like a missing value
     assert row_records[1]["display"] == {"pct": {"g1_r2": {"mod": None, "fmt": "nan"}}}
 
-    unchunked = [r for r in read_jsonl(data_export.write_jsonl(tmp_path)) if r["type"] == "table_rows"]
+    unchunked = [r for r in read_jsonl(write_jsonl(tmp_path)) if r["type"] == "table_rows"]
     assert len(unchunked) == 1
     assert unchunked[0]["rows"] == {k: v for r in row_records for k, v in r["rows"].items()}
 
     monkeypatch.setattr(config, "data_json_include", ["report"])
-    assert {r["type"] for r in read_jsonl(data_export.write_jsonl(tmp_path))} == {"header", "software_versions", "end"}
+    assert {r["type"] for r in read_jsonl(write_jsonl(tmp_path))} == {"header", "software_versions", "end"}
 
 
 def test_jsonl_plots(tmp_path, monkeypatch):
@@ -251,7 +258,7 @@ def test_jsonl_plots(tmp_path, monkeypatch):
         mod.add_section(plot=plot)
     report.modules = [mod]
 
-    chunked = read_jsonl(data_export.write_jsonl(tmp_path, chunk_size=1))
+    chunked = read_jsonl(write_jsonl(tmp_path, chunk_size=1))
     plots = {r["id"]: r for r in chunked if r["type"] == "plot"}
     assert {k: (r["plot_type"], r["module"], r["pconfig"]["title"]) for k, r in plots.items()} == {
         "bar": ("bar plot", "mod", "Bar"),
@@ -294,7 +301,7 @@ def test_jsonl_plots(tmp_path, monkeypatch):
         [("s2", [[1, 3]])],
     ]
 
-    unchunked = [r for r in read_jsonl(data_export.write_jsonl(tmp_path)) if r["type"] == "plot_data"]
+    unchunked = [r for r in read_jsonl(write_jsonl(tmp_path)) if r["type"] == "plot_data"]
     assert len(unchunked) == 6
     joined: dict[tuple, dict | list] = {}
     for r in data:
@@ -306,7 +313,7 @@ def test_jsonl_plots(tmp_path, monkeypatch):
     assert joined == {(r["id"], r["dataset"]): r["data"] for r in unchunked}
 
     monkeypatch.setattr(config, "data_json_include", ["report", "tables"])
-    assert not {"plot", "plot_data"} & {r["type"] for r in read_jsonl(data_export.write_jsonl(tmp_path))}
+    assert not {"plot", "plot_data"} & {r["type"] for r in read_jsonl(write_jsonl(tmp_path))}
 
 
 def test_jsonl_raw(tmp_path, monkeypatch):
@@ -324,7 +331,7 @@ def test_jsonl_raw(tmp_path, monkeypatch):
     hidden.write_data_file({"s1": {"a": 1}}, "multiqc_hidden")
     shutil.copytree(report.data_tmp_dir(), tmp_path, dirs_exist_ok=True)
 
-    raw = [r for r in read_jsonl(data_export.write_jsonl(tmp_path, chunk_size=2)) if r["type"] == "raw"]
+    raw = [r for r in read_jsonl(write_jsonl(tmp_path, chunk_size=2)) if r["type"] == "raw"]
     assert [(r["id"], r["section"], r["shape"], r["source_key"], r["data"]) for r in raw] == [
         ("mymod", "main", "sample_scalar", "multiqc_mymod", {"s1": {"a": 1, "b": None}, "s2": {"a": None}}),
         ("mymod", "main", "sample_scalar", "multiqc_mymod", {"s3": {"a": 2}}),
@@ -336,12 +343,12 @@ def test_jsonl_raw(tmp_path, monkeypatch):
     ]
 
     monkeypatch.setattr(config, "data_json_include", ["report", "tables", "plots"])
-    records = read_jsonl(data_export.write_jsonl(tmp_path))
+    records = read_jsonl(write_jsonl(tmp_path))
     assert records[0]["includes"] == ["report", "tables", "plots"]
     assert "raw" not in {r["type"] for r in records}
     monkeypatch.setattr(config, "data_json_include", ["report", "tables", "plots", "raw"])
     monkeypatch.setattr(config, "data_dump_file_write_raw", False)
-    assert "raw" not in {r["type"] for r in read_jsonl(data_export.write_jsonl(tmp_path))}
+    assert "raw" not in {r["type"] for r in read_jsonl(write_jsonl(tmp_path))}
 
 
 def test_jsonl_raw_matches_v1(data_dir, tmp_path):
@@ -374,7 +381,7 @@ def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
         ("fastqc", None, {"all_sections": {"s2": "/raw/s2.zip"}}),
         ("fastqc", "fastqc_extra", {"all_sections": {"s3": "/raw/s3.txt"}}),
     ]
-    metadata = read_jsonl_v2(data_export.write_jsonl(tmp_path))[1]
+    metadata = read_records(data_export.read_jsonl(write_jsonl(tmp_path)))[1]
     assert metadata["data_sources"] == {k: {s: dict(v) for s, v in d.items()} for k, d in report.data_sources.items()}
     assert metadata["data_sources_modules"] == report.data_sources_modules
 
@@ -411,9 +418,9 @@ def _custom_content(path: Path, samples: list[str]) -> Path:
     return path
 
 
-def _run(*paths: Path, out: Path) -> tuple[Path, dict[str, Any]]:
+def _run(*paths: Path, out: Path, config_files: list[Path] | None = None) -> tuple[Path, dict[str, Any]]:
     """Run MultiQC; return the v2 file and the inputs of every plot"""
-    result = multiqc.run(*paths, cfg=ClConfig(output_dir=out, strict=True))
+    result = multiqc.run(*paths, cfg=ClConfig(output_dir=out, strict=True, config_files=config_files or []))
     assert result.sys_exit_code == 0
     # Custom content sets pconfig.save_data_file after the plot inputs are saved to parquet
     exclude: dict[str, Any] = {"creation_date": True, "pconfig": True, "dt": {"pconfig"}}
@@ -446,7 +453,7 @@ def test_jsonl_rerun(data_dir, tmp_path):
     assert read_jsonl(second)[0]["run"]["merged_from"] == [run_id]
 
     # Chunked files read back the same
-    chunked = data_export.write_jsonl(tmp_path, chunk_size=1)
+    chunked = write_jsonl(tmp_path, chunk_size=1)
     assert _run(chunked, out=tmp_path / "c")[1] == inputs
 
 
@@ -488,7 +495,7 @@ def test_jsonl_refuses_incomplete_files(tmp_path):
         path = tmp_path / f"{name}.multiqc.jsonl"
         path.write_text("\n".join(new_lines) + "\n")
         with pytest.raises(ValueError, match=error):
-            read_jsonl_v2(path)
+            read_records(data_export.read_jsonl(path))
 
     check("truncated", lines[:-1], "no end record")
     check("missing", lines[:3] + lines[4:], "end record counts")
@@ -507,3 +514,102 @@ def test_jsonl_loads_one_file_per_run(tmp_path):
     # A v2 file that can't be used falls back to the parquet of the same run
     first.write_bytes(gzip.compress(b"not json"))
     assert _run(*files, out=tmp_path / "c")[1] == inputs
+
+
+def _dump(record: data_export.Record) -> dict:
+    return json.loads(record.model_dump_json(exclude_none=not isinstance(record, data_export.CustomRecord)))
+
+
+def test_jsonl_plugins(tmp_path, monkeypatch):
+    """A plugin's exporter, loader, hooks, record filter and own record type"""
+    calls: list[str] = []
+    exported: list[data_export.Record] = []
+
+    def export_custom(records, data_dir: Path) -> Path:
+        exported.extend(records)
+        path = data_dir / "multiqc.custom"
+        path.write_text(json.dumps([_dump(r) for r in exported]))
+        return path
+
+    class CustomLoader:
+        @staticmethod
+        def can_load(path: Path) -> bool:
+            return path.name.endswith("multiqc.custom")
+
+        @staticmethod
+        def load(path: Path):
+            return (data_export.record_adapter.validate_python(r) for r in json.loads(path.read_text()))
+
+    def note_modules(record):
+        if isinstance(record, data_export.SoftwareVersionsRecord):
+            return None
+        if isinstance(record, data_export.ModuleRecord):
+            return [
+                record.model_copy(update={"name": record.name.upper()}),
+                data_export.CustomRecord(type="x-test-note", id=record.id, note="hi", empty=None),
+            ]
+        return record
+
+    def before_data_export():
+        calls.append("before")
+        report.data_export_filters.append(note_modules)
+
+    def after_data_export():
+        calls.append(f"after {[p.name for p in report.data_export_paths]}")
+
+    plugins = {
+        "multiqc.data_exporters.v1": [SimpleNamespace(name="custom", load=lambda: export_custom)],
+        "multiqc.data_loaders.v1": [SimpleNamespace(name="custom", load=lambda: CustomLoader)],
+    }
+    monkeypatch.setattr(data_export, "entry_points", lambda group: plugins.get(group, []))
+    monkeypatch.setitem(plugin_hooks.hook_functions, "before_data_export", [before_data_export])
+    monkeypatch.setitem(plugin_hooks.hook_functions, "after_data_export", [after_data_export])
+    (tmp_path / "custom.yaml").write_text(
+        "data_export_formats: [jsonl, custom]\nsp: {multiqc_data: [{fn: '*multiqc.custom'}]}\n"
+    )
+    first, _ = _run(
+        _custom_content(tmp_path / "in", ["s1", "s2"]), out=tmp_path / "a", config_files=[tmp_path / "custom.yaml"]
+    )
+
+    assert calls == ["before", "after ['multiqc.jsonl.gz', 'multiqc.custom']"]
+    assert report.data_export_filters == []
+    records = read_jsonl(first)
+    assert [_dump(r) for r in exported] == records
+    assert records[-1]["records"] == len(records) - 1
+    modules = [r for r in records if r["type"] == "module"]
+    assert all(r["name"].isupper() for r in modules)
+    assert "software_versions" not in {r["type"] for r in records}
+    notes = [r for r in records if r["type"] == "x-test-note"]
+    assert notes == [{"type": "x-test-note", "id": r["id"], "note": "hi", "empty": None} for r in modules]
+
+    # Without the plugin, a merge keeps its records; the plugin's loader reads its own file the same as jsonl
+    calls.clear()
+    monkeypatch.setitem(plugin_hooks.hook_functions, "before_data_export", [])
+    merged, inputs = _run(first, out=tmp_path / "b")
+    assert [r for r in read_jsonl(merged) if r["type"].startswith("x-")] == notes
+    # Loading the same run twice doesn't repeat its records
+    remerged, _ = _run(first, merged, out=tmp_path / "d")
+    assert [r for r in read_jsonl(remerged) if r["type"].startswith("x-")] == notes
+    assert (
+        _run(first.parent / "multiqc.custom", out=tmp_path / "c", config_files=[tmp_path / "custom.yaml"])[1] == inputs
+    )
+
+    # An exporter that fails part way doesn't hold up the others
+    def broken(records, data_dir: Path) -> None:
+        next(iter(records))
+        raise RuntimeError("broken")
+
+    plugins["multiqc.data_exporters.v1"].append(SimpleNamespace(name="broken", load=lambda: broken))
+    monkeypatch.setattr(config, "data_export_formats", ["broken", "jsonl"])
+    monkeypatch.setattr(config, "strict", False)
+    data_export.export(tmp_path)
+    assert report.data_export_paths == [tmp_path / "multiqc.jsonl.gz"]
+
+    monkeypatch.setattr(config, "data_export_formats", ["nope"])
+    warnings: list[str] = []
+    monkeypatch.setattr(data_export.log, "warning", warnings.append)
+    data_export.export(tmp_path)
+    assert warnings == ["Unknown data export format 'nope'. Available: jsonl, custom, broken"]
+    monkeypatch.setattr(config, "strict", True)
+    with pytest.raises(ValueError, match="Unknown data export format 'nope'"):
+        data_export.export(tmp_path)

@@ -452,7 +452,8 @@ class MultiQCConfig(BaseModel):
             data_json_versions: list[Literal[1, 2]] | None = cfg(
                 (
                     "Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. "
-                    "2 is multiqc.jsonl.gz, JSON Lines with a published schema."
+                    "2 is the JSON v2 record stream, sent to the exporters in data_export_formats "
+                    "(by default only multiqc.jsonl.gz, JSON Lines with a published schema)."
                 ),
                 examples=[[2]],
             )
@@ -467,6 +468,14 @@ class MultiQCConfig(BaseModel):
             )
             data_json_compress: bool | None = cfg(
                 "Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.",
+            )
+            data_export_formats: list[str] | None = cfg(
+                (
+                    "Exporters that write the JSON v2 record stream, by their name in the "
+                    "multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins "
+                    "can add others. Used only when data_json_versions includes 2."
+                ),
+                examples=[["jsonl", "sqlite"]],
             )
         with group("Plot export"):
             export_plots: bool | None = cfg(

@@ -653,7 +653,7 @@ Include raw values (before any normalisation or filtering) in the dumped JSON.
 
 **Type**: <code>List[Literal[1, 2]]</code> (default: `[1,2]`)
 
-Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is multiqc.jsonl.gz, JSON Lines with a published schema.
+Which JSON data files to write when data_dump_file is on. 1 is multiqc_data.json. 2 is the JSON v2 record stream, sent to the exporters in data_export_formats (by default only multiqc.jsonl.gz, JSON Lines with a published schema).
 
 **Example**:
 
@@ -673,6 +673,20 @@ Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content,
 **Type**: <code>bool</code> (default: `true`)
 
 Gzip the JSON Lines data file: multiqc.jsonl.gz if true, multiqc.jsonl if false.
+
+#### `data_export_formats`
+
+**Type**: <code>List[str]</code> (default: `["jsonl"]`)
+
+Exporters that write the JSON v2 record stream, by their name in the multiqc.data_exporters.v1 entry point group. 'jsonl' writes multiqc.jsonl.gz; plugins can add others. Used only when data_json_versions includes 2.
+
+**Example**:
+
+```yaml
+data_export_formats:
+  - jsonl
+  - sqlite
+```
 
 ### Plot export
 
