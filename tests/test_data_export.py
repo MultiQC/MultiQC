@@ -14,6 +14,7 @@ from multiqc.base_module import BaseMultiqcModule
 from multiqc.core import data_export, plugin_hooks
 from multiqc.core.special_case_modules.load_multiqc_data import read_records
 from multiqc.core.update_config import ClConfig
+from multiqc.multiqc import run_cli
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter
 from multiqc.plots.table_object import InputRow
 from multiqc.plots.violin import ViolinPlotInputData
@@ -455,9 +456,9 @@ def _custom_content(path: Path, samples: list[str]) -> Path:
     return path
 
 
-def _run(*paths: Path, out: Path, config_files: list[Path] | None = None) -> tuple[Path, dict[str, Any]]:
+def _run(*paths: Path, out: Path, **cfg: Any) -> tuple[Path, dict[str, Any]]:
     """Run MultiQC; return the v2 file and the inputs of every plot"""
-    result = multiqc.run(*paths, cfg=ClConfig(output_dir=out, strict=True, config_files=config_files or []))
+    result = multiqc.run(*paths, cfg=ClConfig(output_dir=out, strict=True, **cfg))
     assert result.sys_exit_code == 0
     # Custom content sets pconfig.save_data_file after the plot inputs are saved to parquet
     exclude: dict[str, Any] = {"creation_date": True, "pconfig": True, "dt": {"pconfig"}}
@@ -487,7 +488,7 @@ def test_jsonl_rerun(data_dir, tmp_path):
     assert rerun_inputs == inputs
     assert _blocks(second) == _blocks(first)
     assert {(r["id"], r["section"]) for r in _blocks(first)["raw"]} >= {("fastp", "main"), ("my_bargraph", "main")}
-    assert read_jsonl(second)[0]["run"]["merged_from"] == [run_id]
+    assert read_jsonl(second)[0]["run"]["merged_from"] == [{"id": run_id}]
 
     # Chunked files read back the same
     chunked = write_jsonl(tmp_path, chunk_size=1)
@@ -506,14 +507,18 @@ def test_jsonl_merge(tmp_path):
     }
     assert set(inputs["my_bargraph-section-plot"]["data"][0]) == {"s1", "s2", "s3"}
     header = read_jsonl(merged)[0]
-    assert header["run"]["merged_from"] == ids
+    assert header["run"]["merged_from"] == [{"id": i} for i in ids]
     # Raw data of both runs, by sample
     bars = [r["data"] for r in read_jsonl(merged) if r["type"] == "raw" and r["id"] == "my_bargraph"]
     assert bars == [{"s1": {"x": 1}, "s2": {"x": 1}, "s3": {"x": 2, "y": 3}}]
 
     run3, _ = _run(_custom_content(tmp_path / "in3", ["s4"]), out=tmp_path / "run3")
     again, _ = _run(merged, run3, out=tmp_path / "again")
-    assert read_jsonl(again)[0]["run"]["merged_from"] == [header["id"], *ids, read_jsonl(run3)[0]["id"]]
+    assert [r["id"] for r in read_jsonl(again)[0]["run"]["merged_from"]] == [
+        header["id"],
+        *ids,
+        read_jsonl(run3)[0]["id"],
+    ]
 
     # A previous run plus new logs
     new_data = _custom_content(tmp_path / "in4", ["s3", "s5"])
@@ -521,6 +526,39 @@ def test_jsonl_merge(tmp_path):
     assert new_inputs == _run(run1.parent / "multiqc.parquet", new_data, out=tmp_path / "new_pq")[1]
     bars = [r["data"] for r in read_jsonl(new) if r["type"] == "raw" and r["id"] == "my_bargraph"]
     assert bars == [{"s1": {"x": 1}, "s2": {"x": 2, "y": 3}, "s3": {"x": 1}, "s5": {"x": 2, "y": 3}}]
+
+
+def test_jsonl_run_external(tmp_path):
+    assert {"external_run_id", "external_run_name", "external_pipeline"} <= {p.name for p in run_cli.params}
+    (tmp_path / "ext.yaml").write_text("run_external: {run_id: 123, revision: '3.14', pipeline: null}\n")
+    first, _ = _run(
+        _custom_content(tmp_path / "in", ["s1"]),
+        out=tmp_path / "a",
+        config_files=[tmp_path / "ext.yaml"],
+        external_run_name="happy_turing",
+    )
+    external = {"run_id": "123", "run_name": "happy_turing", "revision": "3.14"}
+    header = read_jsonl(first)[0]
+    assert header["run"]["external"] == external
+
+    # A re-run of one file keeps it; values given to the new run win
+    assert read_jsonl(_run(first, out=tmp_path / "b")[0])[0]["run"]["external"] == external
+    renamed = read_jsonl(_run(first, out=tmp_path / "c", external_run_name="other")[0])[0]
+    assert renamed["run"]["external"] == {**external, "run_name": "other"}
+
+    # A merge has only the values given to it; merged_from has those of each source run
+    plain, _ = _run(_custom_content(tmp_path / "in2", ["s2"]), out=tmp_path / "d")
+    merged = read_jsonl(_run(first, plain, out=tmp_path / "e", external_pipeline="nf-core/rnaseq")[0])[0]
+    assert merged["run"]["external"] == {"pipeline": "nf-core/rnaseq"}
+    assert merged["run"]["merged_from"] == [
+        {"id": header["id"], "external": external},
+        {"id": read_jsonl(plain)[0]["id"]},
+    ]
+    again = read_jsonl(_run(tmp_path / "e" / "multiqc_data" / "multiqc.jsonl.gz", out=tmp_path / "f")[0])[0]
+    assert (
+        again["run"]["merged_from"]
+        == [{"id": merged["id"], "external": merged["run"]["external"]}] + merged["run"]["merged_from"]
+    )
 
 
 def test_jsonl_refuses_incomplete_files(tmp_path):

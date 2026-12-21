@@ -74,6 +74,9 @@ class ClConfig(BaseModel):
     ai_prompt_short: str | None = None
     ai_prompt_full: str | None = None
     no_ai: bool | None = None
+    external_run_id: str | None = None
+    external_run_name: str | None = None
+    external_pipeline: str | None = None
     unknown_options: dict | None = None
     check_config: bool | None = None
 
@@ -239,6 +242,9 @@ def update_config(*analysis_dir, cfg: ClConfig | None = None, log_to_file=False,
         config.ai_prompt_full = cfg.ai_prompt_full
     if cfg.no_ai is not None:
         config.no_ai = cfg.no_ai
+    for key in ("run_id", "run_name", "pipeline"):
+        if (value := getattr(cfg, f"external_{key}")) is not None:
+            config.run_external = {**(config.run_external or {}), key: value}
 
     if config.development and "png" not in config.export_plot_formats:
         config.export_plot_formats.append("png")

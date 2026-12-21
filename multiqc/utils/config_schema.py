@@ -481,6 +481,15 @@ class MultiQCConfig(BaseModel):
                 ),
                 examples=[["jsonl", "sqlite"]],
             )
+            run_external: dict[str, Any] | None = cfg(
+                (
+                    "Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in "
+                    "multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as "
+                    "given. The --external-run-id, --external-run-name and --external-pipeline flags set the "
+                    "known keys."
+                ),
+                examples=[{"run_id": "a1b2c3d4", "run_name": "happy_turing", "pipeline": "nf-core/rnaseq"}],
+            )
         with group("Plot export"):
             export_plots: bool | None = cfg(
                 "Save each plot as a static image (formats set by export_plot_formats).",

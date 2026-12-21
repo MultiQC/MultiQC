@@ -162,6 +162,50 @@
       "title": "EndRecord",
       "type": "object"
     },
+    "External": {
+      "additionalProperties": true,
+      "description": "Identifies the run of whatever launched MultiQC, such as a pipeline. Other keys are kept as given",
+      "properties": {
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        },
+        "run_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Name"
+        },
+        "pipeline": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pipeline"
+        }
+      },
+      "title": "External",
+      "type": "object"
+    },
     "HeaderRecord": {
       "properties": {
         "type": {
@@ -581,7 +625,7 @@
           "anyOf": [
             {
               "items": {
-                "type": "string"
+                "$ref": "#/$defs/SourceRun"
               },
               "type": "array"
             },
@@ -590,8 +634,19 @@
             }
           ],
           "default": null,
-          "description": "IDs of the runs loaded into this one, and of the runs those were merged from",
+          "description": "Runs loaded into this one, and the runs those were merged from",
           "title": "Merged From"
+        },
+        "external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/External"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": ["id", "created_at", "multiqc_version", "command"],
@@ -628,6 +683,28 @@
       },
       "required": ["id", "versions"],
       "title": "SoftwareVersionsRecord",
+      "type": "object"
+    },
+    "SourceRun": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "external": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/External"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": ["id"],
+      "title": "SourceRun",
       "type": "object"
     },
     "TableRecord": {

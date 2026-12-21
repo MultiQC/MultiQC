@@ -42,19 +42,19 @@ Fields without a value are left out of a record.
 
 Records come in this order:
 
-| Order | `type`              | One record per                                          | Holds                                                                                                                                                                                                                                                                    |
-| ----- | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | `header`            | File (always the first line)                            | `schema_version` (`2`), `includes` (which blocks the file has) and `run`: the run `id`, `created_at` (ISO 8601, UTC), `multiqc_version`, `title`, `subtitle`, `comment`, `header_info`, `command` and `merged_from` (the IDs of the runs that were merged into this one) |
-| 2     | `module`            | Module                                                  | `id` (the module anchor), `module_id`, `name`, `origin` (the Python package that provided the module), `custom_content` and `versions`. With the `report` block also `info`, `intro`, `comment` and `sections`                                                           |
-| 3     | `software_versions` | File                                                    | `versions`: group, then software name, then a list of versions                                                                                                                                                                                                           |
-| 4     | `data_sources`      | Module                                                  | `sources`: section, then sample, then the path of the file it was read from. `key` when the module filed them under a name other than its own                                                                                                                            |
-| 5     | `table`             | Table                                                   | `module`, `pconfig`, `show_table_by_default` and `sections`. Each section has `columns` (the column definitions) and `column_order`                                                                                                                                      |
-| 6     | `table_rows`        | Up to 1,000 rows of one table section                   | `section` and `rows`, a list of rows in report order. Each row has a `sample`, its raw `values` in `column_order`, its `group` (when that is not the sample) and `display`                                                                                               |
-| 7     | `plot`              | Bar plot, line plot, box plot, heatmap and scatter plot | `plot_type`, `module`, `pconfig`, bar plot `cats` and heatmap `xcats`                                                                                                                                                                                                    |
-| 8     | `plot_data`         | Up to 1,000 samples of one plot dataset                 | `dataset` (the index of the dataset in the plot) and `data`. Bar plots also have `group_labels` and `offset_groups`, heatmaps `ycats`                                                                                                                                    |
-| 9     | `raw`               | Up to 1,000 samples or rows of one raw data section     | `section`, `shape`, `source_key` and `data`                                                                                                                                                                                                                              |
-| 10    | `x-<plugin>-<name>` | Defined by the plugin                                   | Records that [plugins](../development/plugins.md#data-export) add. They can also come earlier in the file                                                                                                                                                                |
-| 11    | `end`               | File (always the last line)                             | `records`: the number of lines before this one                                                                                                                                                                                                                           |
+| Order | `type`              | One record per                                          | Holds                                                                                                                                                                                                                                                                                                                     |
+| ----- | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `header`            | File (always the first line)                            | `schema_version` (`2`), `includes` (which blocks the file has) and `run`: the run `id`, `created_at` (ISO 8601, UTC), `multiqc_version`, `title`, `subtitle`, `comment`, `header_info`, `command`, `merged_from` (the runs that were merged into this one) and `external` (the run of the pipeline that launched MultiQC) |
+| 2     | `module`            | Module                                                  | `id` (the module anchor), `module_id`, `name`, `origin` (the Python package that provided the module), `custom_content` and `versions`. With the `report` block also `info`, `intro`, `comment` and `sections`                                                                                                            |
+| 3     | `software_versions` | File                                                    | `versions`: group, then software name, then a list of versions                                                                                                                                                                                                                                                            |
+| 4     | `data_sources`      | Module                                                  | `sources`: section, then sample, then the path of the file it was read from. `key` when the module filed them under a name other than its own                                                                                                                                                                             |
+| 5     | `table`             | Table                                                   | `module`, `pconfig`, `show_table_by_default` and `sections`. Each section has `columns` (the column definitions) and `column_order`                                                                                                                                                                                       |
+| 6     | `table_rows`        | Up to 1,000 rows of one table section                   | `section` and `rows`, a list of rows in report order. Each row has a `sample`, its raw `values` in `column_order`, its `group` (when that is not the sample) and `display`                                                                                                                                                |
+| 7     | `plot`              | Bar plot, line plot, box plot, heatmap and scatter plot | `plot_type`, `module`, `pconfig`, bar plot `cats` and heatmap `xcats`                                                                                                                                                                                                                                                     |
+| 8     | `plot_data`         | Up to 1,000 samples of one plot dataset                 | `dataset` (the index of the dataset in the plot) and `data`. Bar plots also have `group_labels` and `offset_groups`, heatmaps `ycats`                                                                                                                                                                                     |
+| 9     | `raw`               | Up to 1,000 samples or rows of one raw data section     | `section`, `shape`, `source_key` and `data`                                                                                                                                                                                                                                                                               |
+| 10    | `x-<plugin>-<name>` | Defined by the plugin                                   | Records that [plugins](../development/plugins.md#data-export) add. They can also come earlier in the file                                                                                                                                                                                                                 |
+| 11    | `end`               | File (always the last line)                             | `records`: the number of lines before this one                                                                                                                                                                                                                                                                            |
 
 Some details:
 
@@ -86,6 +86,46 @@ Some details:
   - `sample_nested`: sample, then key, then a value, list or object.
   - `rows`: a list of objects or lists.
   - `other`: anything else.
+
+### Linking to a pipeline run
+
+`run.external` in the `header` record links a report to the run of the pipeline, or other tool, that launched MultiQC.
+MultiQC doesn't use it.
+Set it with the `--external-run-id`, `--external-run-name` and `--external-pipeline` flags, or with the `run_external` config option:
+
+```yaml
+run_external:
+  run_id: 4d3c2b1a-0f9e-8d7c-6b5a-493827161504
+  run_name: happy_turing
+  pipeline: nf-core/rnaseq
+  revision: "3.14.0" # other keys are written as given
+```
+
+They don't change `run.id`, which is always the ID that MultiQC gives to its own run.
+
+For example, in a Nextflow process:
+
+```groovy
+script:
+"""
+multiqc . \\
+    --external-run-id ${workflow.sessionId} \\
+    --external-run-name ${workflow.runName} \\
+    --external-pipeline ${workflow.manifest.name}
+"""
+```
+
+`run` in the header of `multiqc.jsonl.gz` then has:
+
+```json
+{
+  "external": {
+    "run_id": "4d3c2b1a-0f9e-8d7c-6b5a-493827161504",
+    "run_name": "happy_turing",
+    "pipeline": "nf-core/rnaseq"
+  }
+}
+```
 
 ### Chunks
 
@@ -269,7 +309,8 @@ multiqc run1/multiqc_data/multiqc.jsonl.gz run2/multiqc_data/multiqc.jsonl.gz /p
 - It loads one file for each run. Files in the same directory with the same name before `multiqc.` are the same run.
   MultiQC tries `.jsonl.gz` first, then `.jsonl`, then `.parquet`. If a file can't be loaded, it tries the next one.
 - It refuses a file that was written without the `report`, `tables` or `plots` blocks, or that is incomplete.
-- `run.merged_from` in the new file lists the IDs of the runs that were merged into it, including the runs that those were merged from.
+- `run.merged_from` in the new file lists the runs that were merged into it, including the runs that those were merged from. Each has its `id`, and its `external` if it has one.
+- When MultiQC loads only one file, the new file keeps `run.external` of that file. [External values](#linking-to-a-pipeline-run) given to the new run replace the loaded ones, key by key. A merge of several files has only the values given to the new run.
 - The configuration of the old run is not loaded. The configuration of the new run applies.
 - When runs have the same sample in the same plot or table, the values of the newest run are kept, by `run.created_at`. Data from new log files always wins.
 - `raw` data is carried into the new file. When two runs have the same raw section of a module, their samples are merged by the same rule. Raw sections of the `rows` and `other` shapes are replaced by the newest run's, not merged.

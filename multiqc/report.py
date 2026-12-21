@@ -58,7 +58,7 @@ from multiqc.utils.util_functions import (
 )
 
 if TYPE_CHECKING:
-    from multiqc.core.data_export import CustomRecord, RawRecord, RecordFilter
+    from multiqc.core.data_export import CustomRecord, RawRecord, RecordFilter, SourceRun
 
 load_dotenv()
 
@@ -94,7 +94,8 @@ runtimes: Runtimes
 peak_memory_bytes_per_module: dict[str, int]
 diff_memory_bytes_per_module: dict[str, int]
 report_uuid: str
-merged_from: list[str]  # IDs of runs loaded from data exports
+merged_from: list["SourceRun"]  # runs loaded from data exports
+loaded_external: dict[str, Any]  # run.external of the one run loaded from a data export, if only one
 
 # File search state - also reset between interactive runs
 analysis_files: list[str]  # input files to search
@@ -173,6 +174,7 @@ def reset():
     global diff_memory_bytes_per_module
     global report_uuid
     global merged_from
+    global loaded_external
 
     global data_sources
     global html_ids_by_scope
@@ -228,6 +230,7 @@ def reset():
     diff_memory_bytes_per_module = {}
     report_uuid = str(uuid.uuid4())
     merged_from = []
+    loaded_external = {}
 
     reset_file_search()
 

@@ -66,6 +66,7 @@ data_json_versions: [1, 2] # 1: multiqc_data.json, 2: multiqc.jsonl.gz
 data_json_include: [report, tables, plots, raw]
 data_json_compress: true
 data_export_formats: [jsonl] # entry points in multiqc.data_exporters.v1
+run_external: {} # run.external in multiqc.jsonl.gz
 megaqc_url: null
 megaqc_access_token: null
 megaqc_timeout: 30

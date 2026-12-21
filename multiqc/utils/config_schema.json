@@ -1615,6 +1615,29 @@
       "section": "Output Options",
       "title": "Data Export Formats"
     },
+    "run_external": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as given. The --external-run-id, --external-run-name and --external-pipeline flags set the known keys.",
+      "examples": [
+        {
+          "pipeline": "nf-core/rnaseq",
+          "run_id": "a1b2c3d4",
+          "run_name": "happy_turing"
+        }
+      ],
+      "group": "Data dump",
+      "section": "Output Options",
+      "title": "Run External"
+    },
     "export_plots": {
       "anyOf": [
         {

@@ -64,6 +64,23 @@ DType = Literal["int", "float", "str", "bool", "mixed"]
 _DTYPES: dict[type, DType] = {bool: "bool", int: "int", float: "float", str: "str"}
 
 
+class External(BaseModel):
+    """
+    Identifies the run of whatever launched MultiQC, such as a pipeline. Other keys are kept as given
+    """
+
+    model_config = ConfigDict(extra="allow", coerce_numbers_to_str=True)
+
+    run_id: str | None = None
+    run_name: str | None = None
+    pipeline: str | None = None
+
+
+class SourceRun(BaseModel):
+    id: str
+    external: External | None = None
+
+
 class Run(BaseModel):
     id: str
     created_at: str = Field(description="ISO 8601, UTC")
@@ -73,9 +90,10 @@ class Run(BaseModel):
     comment: str | None = None
     header_info: list[dict[str, str]] = []
     command: str
-    merged_from: list[str] | None = Field(
-        None, description="IDs of the runs loaded into this one, and of the runs those were merged from"
+    merged_from: list[SourceRun] | None = Field(
+        None, description="Runs loaded into this one, and the runs those were merged from"
     )
+    external: External | None = None
 
 
 class HeaderRecord(BaseModel):
@@ -462,6 +480,8 @@ def export(data_dir: Path) -> None:
 
 
 def _run() -> Run:
+    given = {k: v for k, v in (config.run_external or {}).items() if v is not None}
+    external = {**report.loaded_external, **given}
     return Run(
         id=report.report_uuid,
         created_at=report.creation_date.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -473,6 +493,7 @@ def _run() -> Run:
         header_info=[{str(k): str(v) for k, v in d.items()} for d in config.report_header_info or []],
         command=report.multiqc_command,
         merged_from=report.merged_from or None,
+        external=External(**external) if external else None,
     )
 
 

@@ -116,6 +116,9 @@ click.rich_click.OPTION_GROUPS = {
                 "--no-data-dir",
                 "--data-format",
                 "--zip-data-dir",
+                "--external-run-id",
+                "--external-run-name",
+                "--external-pipeline",
                 "--no-report",
                 "--clean-up",
                 "--pdf",
@@ -337,6 +340,21 @@ click.rich_click.OPTION_GROUPS = {
     is_flag=True,
     default=None,
     help="Compress the data directory.",
+)
+@click.option(
+    "--external-run-id",
+    type=str,
+    help="ID of the pipeline run that launched MultiQC, written to [yellow]multiqc.jsonl.gz[/] as run.external.run_id",
+)
+@click.option(
+    "--external-run-name",
+    type=str,
+    help="Name of the pipeline run that launched MultiQC, written as run.external.run_name",
+)
+@click.option(
+    "--external-pipeline",
+    type=str,
+    help="Pipeline that launched MultiQC, written as run.external.pipeline",
 )
 @click.option(
     "--no-report",

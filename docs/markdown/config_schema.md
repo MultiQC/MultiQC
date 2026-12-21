@@ -688,6 +688,21 @@ data_export_formats:
   - sqlite
 ```
 
+#### `run_external`
+
+**Type**: <code>Dict[str, Any]</code>
+
+Identifies the run of whatever launched MultiQC, such as a pipeline, as run.external in multiqc.jsonl.gz. Known keys are run_id, run_name and pipeline; other keys are written as given. The --external-run-id, --external-run-name and --external-pipeline flags set the known keys.
+
+**Example**:
+
+```yaml
+run_external:
+  pipeline: nf-core/rnaseq
+  run_id: a1b2c3d4
+  run_name: happy_turing
+```
+
 ### Plot export
 
 #### `export_plots`
