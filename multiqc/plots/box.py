@@ -340,7 +340,7 @@ class BoxPlotInputData(NormalizedPlotInputData):
         for ds_idx in range(int(max_dataset_idx) + 1):
             ds_group = df.filter(pl.col("dataset_idx") == ds_idx) if not df.is_empty() else pl.DataFrame()
 
-            data_label = ds_group.select("data_label").item(0) if not ds_group.is_empty() else None
+            data_label = ds_group.select("data_label").item(0, 0) if not ds_group.is_empty() else None
             data_labels.append(json.loads(data_label) if data_label else {})
 
             # Process each sample in this dataset

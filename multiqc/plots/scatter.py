@@ -196,7 +196,8 @@ class ScatterNormalizedInputData(NormalizedPlotInputData):
                     point["y"] = parse_value(row["y"], row["y_type"])
                     # Add any additional point attributes
                     for col in row:
-                        if col.startswith("point_"):
+                        # Columns are shared by all points, so null means the point doesn't have it
+                        if col.startswith("point_") and row[col] is not None:
                             key = col[6:]  # Remove "point_" prefix
                             point[key] = row[col]
                     points.append(point)
