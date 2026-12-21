@@ -503,7 +503,7 @@ def prep_ordered_search_files_list(
     spatterns: list[dict[ModuleId, list[SearchPattern]]] = [{}, {}, {}, {}, {}, {}, {}]
     searchfiles: list[Path] = []
 
-    def _maybe_add_path_to_searchfiles(item: Path):
+    def _maybe_add_path_to_searchfiles(item: Path, is_search_path: bool = False):
         """
         Branching logic to handle analysis paths (directories and files)
         Walks directory trees recursively calling pathlib's `path.iterdir()`.
@@ -519,7 +519,13 @@ def prep_ordered_search_files_list(
             d_matches = any(d for d in config.fn_ignore_dirs if item.match(d.rstrip(os.sep)))
             p_matches = any(p for p in config.fn_ignore_paths if item.match(p.rstrip(os.sep)))
             if d_matches or p_matches:
-                file_search_stats["skipped_directory_fn_ignore_dirs"].add(item)
+                # An ignored data dir passed by the user is a request to reload that run. Take only its
+                # parquet: the other files there (e.g. multiqc.log) match some module search patterns.
+                parquet = item / "multiqc.parquet"
+                if is_search_path and parquet.is_file():
+                    searchfiles.append(parquet)
+                else:
+                    file_search_stats["skipped_directory_fn_ignore_dirs"].add(item)
                 return
 
             # Check not running in install directory
@@ -612,7 +618,7 @@ def prep_ordered_search_files_list(
 
     # Go through the analysis directories and get file list in searchfiles
     for path in analysis_files:
-        _maybe_add_path_to_searchfiles(Path(path))
+        _maybe_add_path_to_searchfiles(Path(path), is_search_path=True)
 
     return spatterns, searchfiles
 

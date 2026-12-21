@@ -586,3 +586,17 @@ def test_rerun_parquet_follows_module_order(tmp_path):
     multiqc.reset()
     multiqc.parse_logs(run_b_dir / "multiqc_data" / "multiqc.parquet", config_files=[config_file], strict=True)
     assert [m.anchor for m in report.modules] == ["samtools_a", "featurecounts", "samtools_b"]
+
+
+def test_rerun_on_data_dir(data_dir, tmp_path):
+    """A previous run's multiqc_data/ is loaded when passed directly, but ignored when found below a search path."""
+    run_a_dir = tmp_path / "run_a"
+    multiqc.run(data_dir / "modules/fastp/SAMPLE.json", cfg=ClConfig(output_dir=run_a_dir, strict=True))
+
+    result = multiqc.run(run_a_dir, cfg=ClConfig(output_dir=tmp_path / "run_b", strict=True))
+    assert result.message == "No analysis results found"
+
+    run_c_dir = tmp_path / "run_c"
+    multiqc.run(run_a_dir / "multiqc_data", cfg=ClConfig(output_dir=run_c_dir, strict=True))
+    with open(run_c_dir / "multiqc_data" / "multiqc_data.json") as f:
+        assert list(json.load(f)["report_data_sources"]) == ["fastp"]
