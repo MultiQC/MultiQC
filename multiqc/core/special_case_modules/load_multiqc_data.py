@@ -169,7 +169,6 @@ def read_records(
         "data_sources": {},
         "data_source_labels": {},
         "general_stats_modules": {},
-        "creation_date": created_at,
     }
     module_names: dict[str, str] = {}
     tables: dict[str, _Table] = {}
@@ -457,7 +456,7 @@ class LoadMultiqcData(BaseMultiqcModule):
 
     def _load_metadata(self, metadata: dict[str, Any], path: Path) -> None:
         """
-        Load modules, software versions, data sources and the creation date from metadata in the shape
+        Load modules, software versions and data sources from metadata in the shape
         that plot_data_store.get_report_metadata() gives
         """
         # Data sources first: the modules loop below pops name and anchor
@@ -662,20 +661,6 @@ class LoadMultiqcData(BaseMultiqcModule):
 
         for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
             report.general_stats_modules.setdefault(section_key, module_anchor)
-
-        # Set creation date
-        if "creation_date" in metadata:
-            try:
-                # Convert the datetime to a Python datetime object
-                if isinstance(metadata["creation_date"], datetime):
-                    creation_date = metadata["creation_date"]
-                else:
-                    creation_date_str = str(metadata["creation_date"])
-                    # Use standard Python datetime parsing
-                    creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
-                report.creation_date = _as_utc(creation_date)
-            except ValueError as e:
-                log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
 
     def _add_plot_input(self, anchor: Anchor, plot_input: NormalizedPlotInputData) -> None:
         """

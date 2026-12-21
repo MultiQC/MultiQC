@@ -10,7 +10,7 @@ import pytest
 
 import multiqc
 from multiqc import config, report
-from multiqc.core import tmp_dir
+from multiqc.core import data_export, tmp_dir
 from multiqc.core.data_export import RawRecord
 from multiqc.core.plot_data_store import flush_to_parquet, save_report_metadata
 from multiqc.core.special_case_modules.load_multiqc_data import LoadMultiqcData, create_plot_input_data_only
@@ -51,7 +51,6 @@ def test_rerun_parquet(data_dir, tmp_path):
     run_b_dir = tmp_path / "run_b"
     run_b_dir.mkdir()
     multiqc.run(run_a_dir / "multiqc_data" / "multiqc.parquet", cfg=ClConfig(output_dir=run_b_dir, strict=True))
-    assert report.creation_date.utcoffset() == timedelta(0)
     assert set(report.current_plot_inputs) == set(report.plot_by_id)
     assert report.software_versions_metadata == software_metadata
 
@@ -830,7 +829,8 @@ def test_parquet_creation_date_is_utc_on_every_row(parquet_format, tz, monkeypat
     assert df.get_column("creation_date").unique().to_list() == [datetime(2026, 12, 20, 14, 39)]
 
 
-def test_rerun_keeps_current_creation_date(data_dir, tmp_path):
+@pytest.mark.parametrize("fn", ["multiqc.parquet", "multiqc.jsonl.gz"])
+def test_rerun_keeps_current_creation_date(data_dir, tmp_path, fn):
     """The report date is the time of the new run, not of the loaded parquet's run (#3858)."""
     from multiqc import report
 
@@ -841,8 +841,10 @@ def test_rerun_keeps_current_creation_date(data_dir, tmp_path):
 
     multiqc.reset()
     started = report.creation_date
-    multiqc.parse_logs(run_a_dir / "multiqc_data" / "multiqc.parquet", strict=True)
+    multiqc.parse_logs(run_a_dir / "multiqc_data" / fn, strict=True)
 
     assert report.creation_date == started
     assert report.plot_input_data
     assert all(p.creation_date < started for p in report.plot_input_data.values())
+    created_at = datetime.fromisoformat(data_export._run().created_at.replace("Z", "+00:00"))
+    assert created_at == started.replace(microsecond=0)
