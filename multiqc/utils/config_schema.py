@@ -437,17 +437,20 @@ class MultiQCConfig(BaseModel):
             )
             parquet_format: Literal["long", "wide"] | None = cfg(
                 (
-                    "Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val_raw_type, val_str), "
+                    "Parquet table layout. 'long' has one row per table cell (sample, metric, val_raw, val_mod, val_fmt), "
                     "easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), "
                     "easier for analytics but can hit column limits or mixed-type issues."
                 ),
             )
         with group("Data dump"):
             data_dump_file: bool | None = cfg(
-                "Write a single JSON file containing all parsed data, for re-running MultiQC later.",
+                "Write the JSON data files chosen by data_json_versions. MultiQC can re-run from multiqc.jsonl.gz.",
             )
             data_dump_file_write_raw: bool | None = cfg(
-                "Include raw values (before any normalisation or filtering) in the dumped JSON.",
+                (
+                    "Include the data that modules saved with write_data_file() in the JSON data files: "
+                    "report_saved_raw_data in multiqc_data.json, and the 'raw' block in multiqc.jsonl.gz."
+                ),
             )
             data_json_versions: list[Literal[1, 2]] | None = cfg(
                 (
@@ -463,7 +466,8 @@ class MultiQCConfig(BaseModel):
                     "'tables' is every table, including general stats, with its column definitions. "
                     "'plots' is the input data of every other plot. "
                     "'raw' is the data each module saved with write_data_file(), left out when "
-                    "data_dump_file_write_raw is false."
+                    "data_dump_file_write_raw is false. Without 'report', 'tables' or 'plots', MultiQC "
+                    "can't re-run from the file."
                 ),
             )
             data_json_compress: bool | None = cfg(

@@ -633,7 +633,7 @@ data_format_extensions:
 
 **Type**: <code>Literal["long", "wide"]</code> (default: `"long"`)
 
-Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val_raw_type, val_str), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.
+Parquet table layout. 'long' has one row per table cell (sample, metric, val_raw, val_mod, val_fmt), easy to filter by metric. 'wide' uses one column per metric (prefixed with table name and namespace), easier for analytics but can hit column limits or mixed-type issues.
 
 ### Data dump
 
@@ -641,13 +641,13 @@ Parquet table layout. 'long' has rows of (sample_name, metric_name, val_raw, val
 
 **Type**: <code>bool</code> (default: `true`)
 
-Write a single JSON file containing all parsed data, for re-running MultiQC later.
+Write the JSON data files chosen by data_json_versions. MultiQC can re-run from multiqc.jsonl.gz.
 
 #### `data_dump_file_write_raw`
 
 **Type**: <code>bool</code> (default: `true`)
 
-Include raw values (before any normalisation or filtering) in the dumped JSON.
+Include the data that modules saved with write_data_file() in the JSON data files: report_saved_raw_data in multiqc_data.json, and the 'raw' block in multiqc.jsonl.gz.
 
 #### `data_json_versions`
 
@@ -666,7 +666,7 @@ data_json_versions:
 
 **Type**: <code>List[Literal["report", "tables", "plots", "raw"]]</code> (default: `["report","tables","plots","raw"]`)
 
-Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot. 'raw' is the data each module saved with write_data_file(), left out when data_dump_file_write_raw is false.
+Blocks to write to multiqc.jsonl.gz. 'report' is the module and section content, 'tables' is every table, including general stats, with its column definitions. 'plots' is the input data of every other plot. 'raw' is the data each module saved with write_data_file(), left out when data_dump_file_write_raw is false. Without 'report', 'tables' or 'plots', MultiQC can't re-run from the file.
 
 #### `data_json_compress`
 
