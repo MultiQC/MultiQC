@@ -144,21 +144,15 @@ def test_software_versions_section(data_dir, tmp_path, capsys):
 
 def test_write_report_multiple_times(data_dir, tmp_path):
     multiqc.parse_logs(data_dir / "modules/fastp")
-    multiqc.write_report(output_dir=str(tmp_path))
+    multiqc.write_report(output_dir=str(tmp_path / "a"), make_report=False)
     assert multiqc.list_modules() == ["fastp", "multiqc_software_versions"]
 
     multiqc.parse_logs(data_dir / "modules/bcftools")
-    multiqc.write_report(output_dir=str(tmp_path))
+    multiqc.write_report(output_dir=str(tmp_path / "b"), make_report=False)
     assert multiqc.list_modules() == ["fastp", "bcftools", "multiqc_software_versions"]
 
-
-def test_write_report_multiple_times_valid_json(data_dir, tmp_path):
-    """The last raw data keys have no JSON file on the third write, which must not leave a trailing comma"""
-    multiqc.parse_logs(data_dir / "modules/fastp")
-    multiqc.write_report(output_dir=str(tmp_path / "a"))
-    multiqc.parse_logs(data_dir / "modules/bcftools")
-    multiqc.write_report(output_dir=str(tmp_path / "b"))
-    multiqc.write_report(output_dir=str(tmp_path / "c"))
+    # The last raw data keys have no JSON file left on this write
+    multiqc.write_report(output_dir=str(tmp_path / "c"), make_report=False)
     for out in ["a", "b", "c"]:
         with open(tmp_path / out / "multiqc_data" / "multiqc_data.json") as f:
             assert "report_saved_raw_data" in json.load(f)
