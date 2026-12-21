@@ -59,6 +59,19 @@
           "title": "Id",
           "type": "string"
         },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Key the module filed these sources under, if not its name",
+          "title": "Key"
+        },
         "sources": {
           "additionalProperties": {
             "additionalProperties": {
@@ -505,6 +518,22 @@
         "command": {
           "title": "Command",
           "type": "string"
+        },
+        "merged_from": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "IDs of the runs loaded into this one, and of the runs those were merged from",
+          "title": "Merged From"
         }
       },
       "required": ["id", "created_at", "multiqc_version", "command"],
@@ -666,7 +695,7 @@
             }
           ],
           "default": null,
-          "description": "Column, then row: the value and text the report shows, where the column definition can't reproduce them from the raw value (a modify or format function was applied)",
+          "description": "Column, then row: the value and text the report shows, where the column definition can't reproduce them from the raw value (a modify or format function was applied, or the raw value is NaN or infinite)",
           "title": "Display"
         }
       },

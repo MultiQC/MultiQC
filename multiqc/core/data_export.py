@@ -42,7 +42,7 @@ PlotInputs = (
     | HeatmapNormalizedInputData
     | ScatterNormalizedInputData
 )
-_PLOT_DATA_FIELDS = {
+PLOT_DATA_FIELDS = {
     PlotType.BAR: "data",
     PlotType.LINE: "data",
     PlotType.BOX: "list_of_data_by_sample",
@@ -62,6 +62,9 @@ class Run(BaseModel):
     comment: str | None = None
     header_info: list[dict[str, str]] = []
     command: str
+    merged_from: list[str] | None = Field(
+        None, description="IDs of the runs loaded into this one, and of the runs those were merged from"
+    )
 
 
 class HeaderRecord(BaseModel):
@@ -95,6 +98,7 @@ class SoftwareVersionsRecord(BaseModel):
 class DataSourcesRecord(BaseModel):
     type: Literal["data_sources"] = "data_sources"
     id: str = Field(description="Module anchor")
+    key: str | None = Field(None, description="Key the module filed these sources under, if not its name")
     sources: dict[str, dict[str, str]] = Field(description="Section, then sample, then the file it was read from")
 
 
@@ -143,7 +147,8 @@ class TableRowsRecord(BaseModel):
         None,
         description=(
             "Column, then row: the value and text the report shows, where the column definition "
-            "can't reproduce them from the raw value (a modify or format function was applied)"
+            "can't reproduce them from the raw value (a modify or format function was applied, or the "
+            "raw value is NaN or infinite)"
         ),
     )
 
@@ -255,6 +260,29 @@ def iter_records(chunk_size: int = CHUNK_SIZE) -> Iterator[Record]:
             yield from _plot_data_records(plot, chunk_size)
 
 
+def read_jsonl(path: Path) -> Iterator[Record]:
+    """
+    Records of a file written by write_jsonl, one at a time, without the end record.
+    Raises ValueError after the last record if the file is incomplete.
+    """
+    n = 0
+    end: EndRecord | None = None
+    with gzip.open(path, "rt", encoding="utf-8") if path.suffix == ".gz" else path.open(encoding="utf-8") as f:
+        for line in f:
+            if end is not None:
+                raise ValueError("found records after the end record")
+            record = record_adapter.validate_json(line)
+            if isinstance(record, EndRecord):
+                end = record
+            else:
+                n += 1
+                yield record
+    if end is None:
+        raise ValueError("the file has no end record, so it is incomplete")
+    if end.records != n:
+        raise ValueError(f"the end record counts {end.records} records, but the file has {n}")
+
+
 def write_jsonl(data_dir: Path, chunk_size: int = CHUNK_SIZE) -> Path:
     path = data_dir / ("multiqc.jsonl.gz" if config.data_json_compress else "multiqc.jsonl")
     with (
@@ -279,6 +307,7 @@ def _run() -> Run:
         # YAML can give dates or numbers; the report shows them as text
         header_info=[{str(k): str(v) for k, v in d.items()} for d in config.report_header_info or []],
         command=report.multiqc_command,
+        merged_from=report.merged_from or None,
     )
 
 
@@ -296,19 +325,22 @@ def _module_record(mod: BaseMultiqcModule, with_report: bool) -> ModuleRecord:
         record.intro = mod.intro
         record.comment = mod.comment
         # Rendered plot HTML is left out: plots are rebuilt from their inputs
-        record.sections = [s.model_dump(mode="json", exclude_none=True, exclude={"plot"}) for s in mod.sections]
+        record.sections = [
+            s.model_dump(mode="json", exclude_none=True, exclude={"plot"} if s.plot_anchor else None)
+            for s in mod.sections
+        ]
     return record
 
 
 def _data_sources_records(modules: list[BaseMultiqcModule]) -> Iterator[DataSourcesRecord]:
-    by_module: dict[Anchor, dict[str, dict[str, str]]] = {}
-    for key, by_section in report.data_sources.items():
+    keys_by_module: dict[Anchor, list[str]] = {}
+    for key in report.data_sources:
         if anchor := report.data_sources_modules.get(key):
-            for section, by_sample in by_section.items():
-                by_module.setdefault(anchor, {}).setdefault(section, {}).update(by_sample)
+            keys_by_module.setdefault(anchor, []).append(key)
     for mod in modules:
-        if sources := by_module.get(mod.anchor):
-            yield DataSourcesRecord(id=mod.anchor, sources=sources)
+        for key in keys_by_module.get(mod.anchor, []):
+            if sources := {section: dict(by_sample) for section, by_sample in report.data_sources[key].items()}:
+                yield DataSourcesRecord(id=mod.anchor, key=key if key != mod.name else None, sources=sources)
 
 
 def _plot_record(inputs: PlotInputs, module: Anchor) -> PlotRecord:
@@ -325,7 +357,7 @@ def _plot_record(inputs: PlotInputs, module: Anchor) -> PlotRecord:
 
 
 def _plot_data_records(inputs: PlotInputs, chunk_size: int) -> Iterator[PlotDataRecord]:
-    field = _PLOT_DATA_FIELDS[inputs.plot_type]
+    field = PLOT_DATA_FIELDS[inputs.plot_type]
     heatmap = isinstance(inputs, HeatmapNormalizedInputData)
     data: list[Any] = getattr(inputs, field)
     datasets: list[Any] = [data] if heatmap else data
@@ -379,7 +411,8 @@ def _table_record(
         id=inputs.anchor,
         module=module,
         show_table_by_default=inputs.show_table_by_default,
-        pconfig=inputs.pconfig.model_dump(mode="json", exclude_none=True),
+        # The table's own copy, which the report renders from
+        pconfig=inputs.dt.pconfig.model_dump(mode="json", exclude_none=True),
         sections=sections,
     )
 
@@ -395,8 +428,8 @@ def _table_rows_records(
             groups = {row.sample: group for group, row in chunk if group != row.sample}
             display: dict[str, dict[str, Display]] = {}
             for _, row in chunk:
-                for k, cell in row.data.items():
-                    if (d := _display(cell, section.column_by_key[k])) is not None:
+                for k in column_order:
+                    if k in row.data and (d := _display(row.data[k], section.column_by_key[k])) is not None:
                         display.setdefault(k, {})[row.sample] = d
             yield TableRowsRecord(
                 id=anchor,
@@ -415,12 +448,17 @@ def _display(cell: Cell, column: ColumnMeta) -> Display | None:
     What the report shows, when the column definition can't reproduce it from the raw value
     """
     expected = _process_and_format_value(cell.raw, column, parse_numeric=False)
-    if _same(expected.mod, cell.mod) and expected.fmt == cell.fmt:
+    # NaN and infinity are written as null, like a missing cell
+    finite = not isinstance(cell.raw, float) or math.isfinite(cell.raw)
+    if _same(expected.mod, cell.mod) and expected.fmt == cell.fmt and finite:
         return None
     return Display(mod=_value(cell.mod), fmt=cell.fmt)
 
 
 def _same(a: ValueT, b: ValueT) -> bool:
+    # 0 == 0.0, but the report shows them differently
+    if type(a) is not type(b):
+        return False
     return a == b or (isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b))
 
 

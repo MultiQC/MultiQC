@@ -3,7 +3,9 @@
 # Loaded by the config module so that these patterns can be overwritten in user config files.
 
 multiqc_data:
-  fn: "*multiqc.parquet"
+  - fn: "*multiqc.parquet"
+  - fn: "*multiqc.jsonl"
+  - fn: "*multiqc.jsonl.gz"
 adapterremoval:
   fn: "*.settings"
   contents: "AdapterRemoval"

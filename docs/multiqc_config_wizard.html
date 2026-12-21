@@ -3615,9 +3615,17 @@
               description:
                 "Override or add to the built-in module search patterns. Top-level keys are module IDs (eg. `fastqc`); values are a single `SearchPattern` dict or a list of them. See the SearchPattern definition below for the accepted fields.",
               default: {
-                multiqc_data: {
-                  fn: "*multiqc.parquet",
-                },
+                multiqc_data: [
+                  {
+                    fn: "*multiqc.parquet",
+                  },
+                  {
+                    fn: "*multiqc.jsonl",
+                  },
+                  {
+                    fn: "*multiqc.jsonl.gz",
+                  },
+                ],
                 adapterremoval: {
                   fn: "*.settings",
                   contents: "AdapterRemoval",

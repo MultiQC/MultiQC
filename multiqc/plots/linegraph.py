@@ -652,8 +652,8 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
     @staticmethod
     def from_inputs(inputs: LinePlotNormalizedInputData[KeyT, ValT]) -> Union["LinePlot", str, None]:
         pconf = inputs.pconfig
-        # Copies, so that extra series stay out of the registered inputs
-        datasets = [list(ds) for ds in inputs.data]
+        # Copies, so that extra series, colours and markers stay out of the inputs
+        datasets = [[series.model_copy() for series in ds] for ds in inputs.data]
         sample_names = inputs.sample_names
 
         # Add extra annotation data series
@@ -672,7 +672,7 @@ class LinePlot(Plot[Dataset[KeyT, ValT], LinePlotConfig], Generic[KeyT, ValT]):
                 assert isinstance(list_of_raw_series, list)
                 for series in list_of_raw_series:
                     if i < len(datasets):
-                        datasets[i].append(series)
+                        datasets[i].append(series.model_copy())
 
         # Process categories
         for ds_idx, series_by_sample in enumerate(datasets):

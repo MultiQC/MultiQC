@@ -1,5 +1,5 @@
 """
-Special case MultiQC module to load multiqc.parquet
+Special case MultiQC module to load multiqc.jsonl.gz or multiqc.parquet
 It allows rerunning MultiQC when original data is gone, as well as extend
 existing reports with new data.
 """
@@ -9,6 +9,7 @@ __lazy_modules__ = ["polars"]
 
 import json
 import logging
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -18,7 +19,7 @@ import polars as pl
 
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule, Section
-from multiqc.core import plot_data_store
+from multiqc.core import data_export, plot_data_store
 from multiqc.core.software_versions import parse_version, sort_versions
 from multiqc.modules.fastqc.sequence_content import restore_sequence_content
 from multiqc.plots.bargraph import BarPlotInputData
@@ -27,8 +28,16 @@ from multiqc.plots.heatmap import HeatmapNormalizedInputData
 from multiqc.plots.linegraph import LinePlotNormalizedInputData
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.scatter import ScatterNormalizedInputData
+from multiqc.plots.table_object import (
+    Cell,
+    ColumnMeta,
+    DataTable,
+    InputRow,
+    TableConfig,
+    _process_and_format_value,
+)
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, PlotType
+from multiqc.types import Anchor, ColumnKey, ModuleId, PlotType, SampleGroup, SampleName, SectionKey
 
 log = logging.getLogger(__name__)
 
@@ -56,25 +65,20 @@ def create_plot_input_data_only(plot_input_data_dict: dict) -> NormalizedPlotInp
 
     processed_dict = {k: replace_nan_markers(v) for k, v in plot_input_data_dict.items()}
     plot_type = PlotType.from_str(processed_dict["plot_type"])
-
-    plot_input: NormalizedPlotInputData
-
-    if plot_type == PlotType.LINE:
-        plot_input = LinePlotNormalizedInputData(**processed_dict)
-    elif plot_type == PlotType.BAR:
-        plot_input = BarPlotInputData(**processed_dict)
-    elif plot_type == PlotType.BOX:
-        plot_input = BoxPlotInputData(**processed_dict)
-    elif plot_type == PlotType.HEATMAP:
-        plot_input = HeatmapNormalizedInputData(**processed_dict)
-    elif plot_type == PlotType.VIOLIN or plot_type == PlotType.TABLE:
-        plot_input = ViolinPlotInputData(**processed_dict)
-    elif plot_type == PlotType.SCATTER:
-        plot_input = ScatterNormalizedInputData(**processed_dict)
-    else:
+    if plot_type not in _INPUT_CLASSES:
         raise ValueError(f"Unknown plot type: {plot_type}")
+    return _INPUT_CLASSES[plot_type](**processed_dict)
 
-    return plot_input
+
+_INPUT_CLASSES: dict[PlotType, type[NormalizedPlotInputData]] = {
+    PlotType.LINE: LinePlotNormalizedInputData,
+    PlotType.BAR: BarPlotInputData,
+    PlotType.BOX: BoxPlotInputData,
+    PlotType.HEATMAP: HeatmapNormalizedInputData,
+    PlotType.VIOLIN: ViolinPlotInputData,
+    PlotType.TABLE: ViolinPlotInputData,
+    PlotType.SCATTER: ScatterNormalizedInputData,
+}
 
 
 def create_plot_from_input_data(plot_input: NormalizedPlotInputData) -> Plot | str | None:
@@ -120,6 +124,184 @@ def load_plot_input(plot_input_data_dict: dict) -> tuple[NormalizedPlotInputData
     return plot_input, plot
 
 
+def read_jsonl_v2(path: Path) -> tuple[data_export.Run, dict[str, Any], list[NormalizedPlotInputData]]:
+    """
+    Read a multiqc.jsonl(.gz) file into the run info, report metadata in the shape that
+    plot_data_store.get_report_metadata() gives for parquet, and plot inputs
+    """
+    records = data_export.read_jsonl(path)
+    header = next(records, None)
+    if not isinstance(header, data_export.HeaderRecord):
+        raise ValueError("the file doesn't start with a header record")  # noqa: TRY004
+    if missing := [b for b in ("report", "tables", "plots") if b not in header.includes]:
+        raise ValueError(
+            f"it can't be used to re-run MultiQC, as it was written without {', '.join(missing)} "
+            "(see the data_json_include config option)"
+        )
+    created_at = header.run.created_at
+    metadata: dict[str, Any] = {
+        "modules": [],
+        "data_sources": {},
+        "data_sources_modules": {},
+        "general_stats_modules": {},
+        "creation_date": created_at,
+    }
+    module_names: dict[str, str] = {}
+    tables: dict[str, _Table] = {}
+    plots: dict[str, dict[str, Any]] = {}
+    for record in records:
+        if isinstance(record, data_export.ModuleRecord):
+            module_names[record.id] = record.name
+            # The writer adds a module without sections for custom content general stats columns
+            # that no module in the report holds
+            if record.sections is not None:
+                metadata["modules"].append(
+                    {"anchor": record.id, **record.model_dump(exclude_none=True, exclude={"type", "id"})}
+                )
+        elif isinstance(record, data_export.SoftwareVersionsRecord):
+            metadata["software_versions"] = record.versions
+        elif isinstance(record, data_export.DataSourcesRecord):
+            key = record.key or module_names.get(record.id, record.id)
+            metadata["data_sources"][key] = record.sources
+            metadata["data_sources_modules"][key] = record.id
+        elif isinstance(record, data_export.TableRecord):
+            tables[record.id] = _Table(record)
+            if record.id == data_export.GENERAL_STATS_ANCHOR:
+                for key, section in record.sections.items():
+                    if section.module:
+                        metadata["general_stats_modules"][key] = section.module
+        elif isinstance(record, data_export.TableRowsRecord):
+            tables[record.id].add_rows(record)
+        elif isinstance(record, data_export.PlotRecord):
+            plots[record.id] = {
+                "anchor": record.id,
+                "plot_type": record.plot_type,
+                "pconfig": record.pconfig,
+                "creation_date": created_at,
+                data_export.PLOT_DATA_FIELDS[PlotType(record.plot_type)]: [],
+                **record.model_dump(exclude_none=True, include={"cats", "xcats"}),
+            }
+        elif isinstance(record, data_export.PlotDataRecord):
+            _add_plot_data(plots[record.id], record)
+
+    plot_inputs: list[NormalizedPlotInputData] = [table.inputs(created_at) for table in tables.values()]
+    # Popped so that each dump is freed once its inputs are built
+    while plots:
+        dump = plots.pop(next(iter(plots)))
+        plot_type = PlotType(dump["plot_type"])
+        if plot_type == PlotType.LINE:
+            dump["sample_names"] = list(dict.fromkeys(s["name"] for ds in dump["data"] for s in ds))
+        plot_inputs.append(_INPUT_CLASSES[plot_type](**dump))
+    return header.run, metadata, plot_inputs
+
+
+class _Table:
+    """
+    A table record and its rows. Cells keep the shown value and text from the file, so modify and
+    format are not applied twice
+    """
+
+    def __init__(self, record: data_export.TableRecord):
+        self.record = record
+        # Unset fields are left out, so null here was NaN or infinity
+        self.headers: dict[SectionKey, dict[ColumnKey, dict[str, Any]]] = {
+            SectionKey(key): {
+                ColumnKey(k): {f: _nan(v) for f, v in s.columns[k].model_dump(exclude={"dtype", "modified"}).items()}
+                for k in s.column_order
+            }
+            for key, s in record.sections.items()
+        }
+        self.data: dict[SectionKey, dict[SampleGroup, list[InputRow]]] = {key: {} for key in self.headers}
+
+    def add_rows(self, record: data_export.TableRowsRecord) -> None:
+        key = SectionKey(record.section)
+        columns = {k: ColumnMeta.model_validate(dict(h)) for k, h in self.headers[key].items()}
+        groups = record.groups or {}
+        display = record.display or {}
+        for sample, values in record.rows.items():
+            row = InputRow(sample=SampleName(sample), data={})
+            for (k, column), raw in zip(columns.items(), values, strict=True):
+                if shown := display.get(k, {}).get(sample):
+                    row.data[k] = Cell(raw=_nan(raw), mod=_nan(shown.mod), fmt=shown.fmt)
+                elif raw is not None:
+                    row.data[k] = _process_and_format_value(raw, column, parse_numeric=False)
+            self.data[key].setdefault(SampleGroup(groups.get(sample, sample)), []).append(row)
+
+    def inputs(self, created_at: str) -> ViolinPlotInputData:
+        """Built like the parquet loader does, so the config of this run applies to the columns"""
+        pconfig = TableConfig.model_validate(self.record.pconfig)
+        return ViolinPlotInputData(
+            anchor=Anchor(self.record.id),
+            plot_type=PlotType.VIOLIN,
+            pconfig=pconfig,
+            creation_date=created_at,
+            dt=DataTable.create(
+                self.data,  # type: ignore[arg-type]
+                pconfig.id,
+                Anchor(f"{self.record.id}_table"),
+                pconfig.model_copy(),
+                self.headers,  # type: ignore[arg-type]
+            ),
+            show_table_by_default=self.record.show_table_by_default,
+        )
+
+
+def _add_plot_data(dump: dict[str, Any], record: data_export.PlotDataRecord) -> None:
+    plot_type = PlotType(dump["plot_type"])
+    data = _null_to_nan(plot_type, record.data)
+    if plot_type == PlotType.HEATMAP:
+        dump["rows"].extend(data)
+        dump.setdefault("ycats", []).extend(record.ycats or [])
+        return
+    _extend(dump[data_export.PLOT_DATA_FIELDS[plot_type]], record.dataset, data)
+    if record.group_labels is not None:
+        _extend(dump.setdefault("group_labels", []), record.dataset, record.group_labels)
+    if record.offset_groups is not None:
+        _extend(dump.setdefault("offset_groups", []), record.dataset, record.offset_groups)
+
+
+def _extend(datasets: list[Any], idx: int, chunk: dict[str, Any] | list[Any]) -> None:
+    if idx == len(datasets):
+        datasets.append(chunk)
+    elif isinstance(chunk, dict):
+        datasets[idx].update(chunk)
+    else:
+        datasets[idx].extend(chunk)
+
+
+def _null_to_nan(plot_type: PlotType, chunk: Any) -> Any:
+    """
+    NaN is written as null. Restore it where the plot inputs hold numbers. Heatmaps keep null:
+    there it marks a missing cell
+    """
+    if plot_type in (PlotType.BAR, PlotType.BOX):
+        return _nans(chunk)
+    if plot_type == PlotType.LINE:
+        return [{**series, "pairs": _nans(series["pairs"])} for series in chunk]
+    if plot_type == PlotType.SCATTER:
+        return {
+            s: [_xy_nan(p) for p in points] if isinstance(points, list) else _xy_nan(points)
+            for s, points in chunk.items()
+        }
+    return chunk
+
+
+def _nans(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {k: _nans(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_nans(v) for v in x]
+    return _nan(x)
+
+
+def _xy_nan(point: dict[str, Any]) -> dict[str, Any]:
+    return {k: _nan(v) if k in ("x", "y") else v for k, v in point.items()}
+
+
+def _nan(v: Any) -> Any:
+    return math.nan if v is None else v
+
+
 class LoadMultiqcData(BaseMultiqcModule):
     def __init__(self):
         super().__init__(
@@ -128,14 +310,31 @@ class LoadMultiqcData(BaseMultiqcModule):
             info="loads multiqc data",
         )
 
-        # Dictionary to collect all software versions from all parquet files
-        self.collected_software_versions: dict[str, list[str]] = {}
+        self.collected_software_versions: dict[tuple[str, str], list[str]] = {}
 
-        # First, try to find parquet file
-        parquet_files = self.find_log_files("multiqc_data")
-        if parquet_files:
-            for f in parquet_files:
-                self.load_parquet_file(Path(f["root"]) / f["fn"])
+        files_by_run: dict[Path, list[Path]] = {}
+        for f in self.find_log_files("multiqc_data", filecontents=False):
+            path = Path(f["root"]) / f["fn"]
+            stem = path.name.removesuffix(".gz").removesuffix(".jsonl").removesuffix(".parquet")
+            files_by_run.setdefault(path.parent / stem, []).append(path)
+        if files_by_run:
+            for paths in files_by_run.values():
+                # One file per run: multiqc.jsonl.gz, then multiqc.jsonl, then multiqc.parquet if those fail
+                paths = sorted(paths, key=lambda p: (p.suffix == ".parquet", p.suffix != ".gz"))
+                for i, path in enumerate(paths):
+                    try:
+                        (self.load_parquet_file if path.suffix == ".parquet" else self.load_jsonl_v2)(path)
+                    except Exception as e:
+                        if i + 1 < len(paths):
+                            log.warning(f"Not loading {path}: {e}. Trying {paths[i + 1].name} instead")
+                            continue
+                        log.error(f"Error loading data from {path}: {e}")
+                        if config.strict:
+                            raise
+                    else:
+                        for skipped in paths[i + 1 :]:
+                            log.info(f"Skipping {skipped}: loaded {path.name} of the same run instead")
+                    break
 
             # After loading all files, process and deduplicate software versions
             self._process_collected_software_versions()
@@ -143,7 +342,7 @@ class LoadMultiqcData(BaseMultiqcModule):
             # After all files are loaded and merged, create plot objects once
             self._create_plot_objects()
 
-    def load_parquet_file(self, path: str | Path):
+    def load_parquet_file(self, path: str | Path) -> None:
         """
         Load a multiqc.parquet file containing all report data.
         """
@@ -151,274 +350,268 @@ class LoadMultiqcData(BaseMultiqcModule):
         assert path.suffix == ".parquet"
         log.debug(f"Loading report data from parquet file: {path}")
 
-        try:
-            # Read the entire parquet file
-            df = pl.read_parquet(path)
+        df = pl.read_parquet(path)
+        metadata = plot_data_store.get_report_metadata(df)
+        if metadata is None:
+            log.error(f"Failed to extract metadata from parquet file: {path}")
+            return
 
-            # Extract metadata from parquet
-            metadata = plot_data_store.get_report_metadata(df)
-            if metadata is None:
-                log.error(f"Failed to extract metadata from parquet file: {path}")
-                return
+        self._load_metadata(metadata, path)
 
-            # Load modules
-            if "modules" in metadata:
-                for mod_dict in metadata["modules"]:
-                    # Extract module data first so we can use it for section defaults
-                    anchor = mod_dict.get("anchor", "")
-                    name = mod_dict.get("name", "")
-                    info = mod_dict.get("info", "")
-                    intro = mod_dict.get("intro", "")
-                    comment = mod_dict.get("comment", "")
-
-                    # Create sections, providing default values for missing required fields
-                    sections = []
-                    for section_data in mod_dict.pop("sections"):
-                        # Ensure required fields have default values if missing
-                        section_data.setdefault("id", section_data.get("anchor", ""))
-                        section_data.setdefault("module", name)  # Use the module name
-                        section_data.setdefault("module_anchor", anchor)  # Use the module anchor
-                        section_data.setdefault("description", "")
-                        sections.append(Section(**section_data))
-
-                    # Convert versions to expected format
-                    versions: dict[str, list[tuple[packaging.version.Version | None, str]]] = {}
-                    if "versions" in mod_dict:
-                        versions_data = mod_dict.pop("versions")
-                        versions = {
-                            name: [(None, version) for version in versions] for name, versions in versions_data.items()
-                        }
-
-                    # Remove already extracted data from mod_dict
-                    mod_dict.pop("anchor", None)
-                    mod_dict.pop("name", None)
-                    mod_dict.pop("info", None)
-                    mod_dict.pop("intro", None)
-                    mod_dict.pop("comment", None)
-
-                    # Special handling for Software Versions modules - skip them to avoid duplicates
-                    if anchor == "multiqc_software_versions" and name == "Software Versions":
-                        # Extract software versions from the HTML content
-                        if sections:
-                            log.debug("Extracting software versions from HTML content in parquet file")
-                            import re
-
-                            for section in sections:
-                                if section.content:
-                                    # Parse the HTML table to extract software versions
-                                    # Look for table rows with pattern: <td>Software</td><td><samp>Version</samp></td>
-                                    row_pattern = r"<tr><td>([^<]+)</td><td><samp>([^<]+)</samp></td></tr>"
-                                    matches = re.findall(row_pattern, section.content)
-
-                                    for software_name, version in matches:
-                                        # Collect software versions for later processing
-                                        if software_name not in self.collected_software_versions:
-                                            self.collected_software_versions[software_name] = []
-                                        self.collected_software_versions[software_name].append(version)
-                                        log.debug(f"Collected software version: {software_name} = {version}")
-
-                        log.debug(
-                            "Skipping Software Versions module from parquet file - extracted data to global software_versions"
-                        )
-                        continue  # Skip adding this module to report.modules
-
-                    # Create module
-                    # Reconstructed from a previous run; license metadata is restored separately
-                    mod = BaseMultiqcModule(name=name, anchor=Anchor(anchor), info=info, license=None, license_url=None)
-                    mod.sections = sections
-                    mod.versions = versions
-                    mod.intro = intro
-                    mod.comment = comment
-                    mod.origin = mod_dict.get("origin")
-                    mod.custom_content = mod_dict.get("custom_content", False)
-
-                    # Check for duplicate modules and merge if found (same logic as exec_modules.py)
-                    existing_mod = None
-                    for prev_mod in report.modules:
-                        if prev_mod.anchor == mod.anchor:
-                            existing_mod = prev_mod
-                            break
-
-                    if existing_mod:
-                        # Merge the existing module into the new one
-                        mod.merge(existing_mod)  # This only merges versions
-
-                        # Merge sections based on anchor - keep all unique sections from both modules
-                        existing_sections = {s.anchor: s for s in existing_mod.sections}
-                        new_sections = {s.anchor: s for s in mod.sections}
-
-                        merged_sections = []
-                        all_section_anchors = list(existing_sections) + [
-                            anchor for anchor in new_sections if anchor not in existing_sections
-                        ]
-
-                        for section_anchor in all_section_anchors:
-                            if section_anchor in existing_sections and section_anchor in new_sections:
-                                # Both modules have this section - merge content if different
-                                existing_section = existing_sections[section_anchor]
-                                new_section = new_sections[section_anchor]
-
-                                # Determine which section has actual data
-                                existing_has_data = existing_section.plot_anchor is not None or (
-                                    existing_section.content and existing_section.content.strip()
-                                )
-                                new_has_data = new_section.plot_anchor is not None or (
-                                    new_section.content and new_section.content.strip()
-                                )
-
-                                if existing_has_data and not new_has_data:
-                                    # Existing section has data, new section is empty - use existing
-                                    merged_sections.append(existing_section)
-                                elif new_has_data and not existing_has_data:
-                                    # New section has data, existing section is empty - use new
-                                    merged_sections.append(new_section)
-                                elif existing_has_data and new_has_data:
-                                    # Both sections have data - perform proper merging
-                                    # Combine content if it's different
-                                    merged_content = new_section.content
-                                    if existing_section.content and existing_section.content != new_section.content:
-                                        # If content is different, append existing content to new content
-                                        if merged_content:
-                                            merged_content = merged_content + "\n\n" + existing_section.content
-                                        else:
-                                            merged_content = existing_section.content
-
-                                    # Preserve plot-related attributes from whichever section has them
-                                    merged_plot_anchor = new_section.plot_anchor or existing_section.plot_anchor
-
-                                    # Create merged section with combined content
-                                    merged_section = Section(
-                                        name=new_section.name,
-                                        anchor=new_section.anchor,
-                                        id=new_section.id,
-                                        description=new_section.description,
-                                        module=new_section.module,
-                                        module_anchor=new_section.module_anchor,
-                                        module_info=new_section.module_info,
-                                        comment=new_section.comment,
-                                        helptext=new_section.helptext,
-                                        content_before_plot=new_section.content_before_plot,
-                                        content=merged_content,
-                                        print_section=new_section.print_section,
-                                        plot_anchor=merged_plot_anchor,
-                                        ai_summary=new_section.ai_summary,
-                                        status_bar_html=new_section.status_bar_html,
-                                        alerts=new_section.alerts,
-                                    )
-                                    merged_sections.append(merged_section)
-                                else:
-                                    # Both sections are empty - use new section as default
-                                    merged_sections.append(new_section)
-                            elif section_anchor in existing_sections:
-                                # Only in existing module
-                                merged_sections.append(existing_sections[section_anchor])
-                            else:
-                                # Only in new module
-                                merged_sections.append(new_sections[section_anchor])
-
-                        mod.sections = merged_sections
-                        log.debug(f'Updating module "{existing_mod.name}" with data from parquet')
-                        report.modules.remove(existing_mod)
-                    else:
-                        log.debug(f"Loading module {mod.name} from parquet")
-
-                    try:
-                        restore_sequence_content(mod)
-                    except Exception as e:
-                        log.error(f"Error restoring FastQC sequence content from {path}: {e}")
-                        if config.strict:
-                            raise
-                    report.modules.append(mod)
-
-            # Load global software versions data
-            if "software_versions" in metadata:
-                software_versions_data = metadata["software_versions"]
-                log.debug("Loading global software versions data from parquet file")
-                for group_versions in software_versions_data.values():
-                    for software_name, versions_list in group_versions.items():
-                        # Collect software versions for later processing
-                        if software_name not in self.collected_software_versions:
-                            self.collected_software_versions[software_name] = []
-                        self.collected_software_versions[software_name].extend(versions_list)
-
-            for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
-                report.general_stats_modules.setdefault(section_key, module_anchor)
-            for key, module_anchor in metadata.get("data_sources_modules", {}).items():
-                report.data_sources_modules.setdefault(key, module_anchor)
-
-            # Load data sources
-            if "data_sources" in metadata:
-                for mod_id, source_dict in metadata["data_sources"].items():
-                    for section_name, sources in source_dict.items():
-                        for sname, source in sources.items():
-                            report.data_sources[mod_id][section_name][sname] = source
-
-            # Set creation date
-            if "creation_date" in metadata:
+        # Load plot input data from plot_input rows in the dataframe
+        if "type" in df.columns and "plot_input_data" in df.columns:
+            plot_input_rows = df.filter(pl.col("type") == "plot_input")
+            for row in plot_input_rows.iter_rows(named=True):
+                anchor = Anchor(str(row["anchor"]))
+                plot_input_data_dict = json.loads(row["plot_input_data"])
                 try:
-                    # Convert the datetime to a Python datetime object
-                    if isinstance(metadata["creation_date"], datetime):
-                        creation_date = metadata["creation_date"]
-                    else:
-                        creation_date_str = str(metadata["creation_date"])
-                        # Use standard Python datetime parsing
-                        creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
-                    # The parquet metadata row stores naive UTC
-                    report.creation_date = (
-                        creation_date if creation_date.tzinfo else creation_date.replace(tzinfo=timezone.utc)
+                    self._add_plot_input(anchor, create_plot_input_data_only(plot_input_data_dict))
+                except Exception as e:
+                    log.error(f"Error loading plot input data {anchor}: {e}")
+                    if config.strict:
+                        raise
+
+    def load_jsonl_v2(self, path: Path) -> None:
+        """
+        Load a multiqc.jsonl(.gz) file written by data_export.write_jsonl()
+        """
+        log.debug(f"Loading report data from {path}")
+        run, metadata, plot_inputs = read_jsonl_v2(path)
+        self._load_metadata(metadata, path)
+        for plot_input in plot_inputs:
+            self._add_plot_input(plot_input.anchor, plot_input)
+        report.merged_from = list(dict.fromkeys([*report.merged_from, run.id, *(run.merged_from or [])]))
+
+    def _load_metadata(self, metadata: dict[str, Any], path: Path) -> None:
+        """
+        Load modules, software versions, data sources and the creation date from metadata in the shape
+        that plot_data_store.get_report_metadata() gives
+        """
+        # Load modules
+        if "modules" in metadata:
+            for mod_dict in metadata["modules"]:
+                # Extract module data first so we can use it for section defaults
+                anchor = mod_dict.get("anchor", "")
+                name = mod_dict.get("name", "")
+                info = mod_dict.get("info", "")
+                intro = mod_dict.get("intro", "")
+                comment = mod_dict.get("comment", "")
+
+                # Create sections, providing default values for missing required fields
+                sections = []
+                for section_data in mod_dict.pop("sections"):
+                    # Ensure required fields have default values if missing
+                    section_data.setdefault("id", section_data.get("anchor", ""))
+                    section_data.setdefault("module", name)  # Use the module name
+                    section_data.setdefault("module_anchor", anchor)  # Use the module anchor
+                    section_data.setdefault("description", "")
+                    sections.append(Section(**section_data))
+
+                # Convert versions to expected format
+                versions: dict[str, list[tuple[packaging.version.Version | None, str]]] = {}
+                if "versions" in mod_dict:
+                    versions_data = mod_dict.pop("versions")
+                    versions = {
+                        name: [(None, version) for version in versions] for name, versions in versions_data.items()
+                    }
+
+                # Remove already extracted data from mod_dict
+                mod_dict.pop("anchor", None)
+                mod_dict.pop("name", None)
+                mod_dict.pop("info", None)
+                mod_dict.pop("intro", None)
+                mod_dict.pop("comment", None)
+
+                # Special handling for Software Versions modules - skip them to avoid duplicates
+                if anchor == "multiqc_software_versions" and name == "Software Versions":
+                    # Extract software versions from the HTML content
+                    if sections:
+                        log.debug("Extracting software versions from HTML content in parquet file")
+                        import re
+
+                        for section in sections:
+                            if section.content:
+                                # Parse the HTML table to extract software versions
+                                # Look for table rows with pattern: <td>Software</td><td><samp>Version</samp></td>
+                                row_pattern = r"<tr><td>([^<]+)</td><td><samp>([^<]+)</samp></td></tr>"
+                                matches = re.findall(row_pattern, section.content)
+
+                                for software_name, version in matches:
+                                    # Collect software versions for later processing
+                                    self.collected_software_versions.setdefault(
+                                        (software_name, software_name), []
+                                    ).append(version)
+                                    log.debug(f"Collected software version: {software_name} = {version}")
+
+                    log.debug(
+                        "Skipping Software Versions module from parquet file - extracted data to global software_versions"
                     )
-                except ValueError as e:
-                    log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
+                    continue  # Skip adding this module to report.modules
 
-            if "config" in metadata:
-                pass  # We do not load config, but keep the current one
+                # Create module
+                # Reconstructed from a previous run; license metadata is restored separately
+                mod = BaseMultiqcModule(name=name, anchor=Anchor(anchor), info=info, license=None, license_url=None)
+                mod.sections = sections
+                mod.versions = versions
+                # Already formatted when saved
+                mod.info = info
+                mod.intro = intro
+                mod.comment = comment
+                mod.origin = mod_dict.get("origin")
+                mod.custom_content = mod_dict.get("custom_content", False)
+                if module_id := mod_dict.get("module_id"):
+                    mod.id = ModuleId(module_id)
 
-            # Load plot input data from plot_input rows in the dataframe
-            if "type" in df.columns and "plot_input_data" in df.columns:
-                plot_input_rows = df.filter(pl.col("type") == "plot_input")
-                for row in plot_input_rows.iter_rows(named=True):
-                    anchor = Anchor(str(row["anchor"]))
-                    plot_input_data = row["plot_input_data"]
-                    plot_input_data_dict = json.loads(plot_input_data)
-                    try:
-                        # First, create only the plot input data (without the plot object)
-                        plot_input = create_plot_input_data_only(plot_input_data_dict)
-                        log.debug(f"Loading plot input data for {anchor}, type: {plot_input.__class__.__name__}")
+                # Check for duplicate modules and merge if found (same logic as exec_modules.py)
+                existing_mod = None
+                for prev_mod in report.modules:
+                    if prev_mod.anchor == mod.anchor:
+                        existing_mod = prev_mod
+                        break
 
-                        # Check if we already have plot input data for this anchor (from previous parquet files)
-                        if anchor in report.plot_input_data:
-                            # Merge the existing data with the new data using the appropriate merge method
-                            existing_plot_input = report.plot_input_data[anchor]
-                            log.debug(
-                                f"Found existing plot input data for {anchor}, merging {existing_plot_input.__class__.__name__} with {plot_input.__class__.__name__}"
+                if existing_mod:
+                    # Merge the existing module into the new one
+                    mod.merge(existing_mod)  # This only merges versions
+
+                    # Merge sections based on anchor - keep all unique sections from both modules
+                    existing_sections = {s.anchor: s for s in existing_mod.sections}
+                    new_sections = {s.anchor: s for s in mod.sections}
+
+                    merged_sections = []
+                    all_section_anchors = list(existing_sections) + [
+                        anchor for anchor in new_sections if anchor not in existing_sections
+                    ]
+
+                    for section_anchor in all_section_anchors:
+                        if section_anchor in existing_sections and section_anchor in new_sections:
+                            # Both modules have this section - merge content if different
+                            existing_section = existing_sections[section_anchor]
+                            new_section = new_sections[section_anchor]
+
+                            # Determine which section has actual data
+                            existing_has_data = existing_section.plot_anchor is not None or (
+                                existing_section.content and existing_section.content.strip()
+                            )
+                            new_has_data = new_section.plot_anchor is not None or (
+                                new_section.content and new_section.content.strip()
                             )
 
-                            # Use the merge class method from the plot input data class
-                            merged_plot_input = existing_plot_input.__class__.merge(existing_plot_input, plot_input)
-                            report.plot_input_data[anchor] = merged_plot_input
-                            log.debug(f"Successfully merged plot input data for {anchor}")
-                            # Note: Plot object creation is deferred until all files are loaded
+                            if existing_has_data and not new_has_data:
+                                # Existing section has data, new section is empty - use existing
+                                merged_sections.append(existing_section)
+                            elif new_has_data and not existing_has_data:
+                                # New section has data, existing section is empty - use new
+                                merged_sections.append(new_section)
+                            elif existing_has_data and new_has_data:
+                                # Both sections have data - perform proper merging
+                                # Combine content if it's different
+                                merged_content = new_section.content
+                                if existing_section.content and existing_section.content != new_section.content:
+                                    # If content is different, append existing content to new content
+                                    if merged_content:
+                                        merged_content = merged_content + "\n\n" + existing_section.content
+                                    else:
+                                        merged_content = existing_section.content
 
+                                # Preserve plot-related attributes from whichever section has them
+                                merged_plot_anchor = new_section.plot_anchor or existing_section.plot_anchor
+
+                                # Create merged section with combined content
+                                merged_section = Section(
+                                    name=new_section.name,
+                                    anchor=new_section.anchor,
+                                    id=new_section.id,
+                                    description=new_section.description,
+                                    module=new_section.module,
+                                    module_anchor=new_section.module_anchor,
+                                    module_info=new_section.module_info,
+                                    comment=new_section.comment,
+                                    helptext=new_section.helptext,
+                                    content_before_plot=new_section.content_before_plot,
+                                    content=merged_content,
+                                    print_section=new_section.print_section,
+                                    plot_anchor=merged_plot_anchor,
+                                    ai_summary=new_section.ai_summary,
+                                    status_bar_html=new_section.status_bar_html,
+                                    alerts=new_section.alerts,
+                                )
+                                merged_sections.append(merged_section)
+                            else:
+                                # Both sections are empty - use new section as default
+                                merged_sections.append(new_section)
+                        elif section_anchor in existing_sections:
+                            # Only in existing module
+                            merged_sections.append(existing_sections[section_anchor])
                         else:
-                            # No existing data, just store the input data
-                            log.debug(f"No existing plot input data for {anchor}, adding new data")
-                            report.plot_input_data[anchor] = plot_input
-                            # Note: Plot object creation is deferred until all files are loaded
-                    except Exception as e:
-                        log.error(f"Error loading plot input data {anchor}: {e}")
-                        if config.strict:
-                            raise
+                            # Only in new module
+                            merged_sections.append(new_sections[section_anchor])
 
-        except Exception as e:
-            log.error(f"Error loading data from parquet file: {e}")
-            if config.strict:
-                raise
+                    mod.sections = merged_sections
+                    log.debug(f'Updating module "{existing_mod.name}" with data from parquet')
+                    report.modules.remove(existing_mod)
+                else:
+                    log.debug(f"Loading module {mod.name} from parquet")
+
+                try:
+                    restore_sequence_content(mod)
+                except Exception as e:
+                    log.error(f"Error restoring FastQC sequence content from {path}: {e}")
+                    if config.strict:
+                        raise
+                report.modules.append(mod)
+
+        # Load global software versions data
+        if "software_versions" in metadata:
+            software_versions_data = metadata["software_versions"]
+            for group, group_versions in software_versions_data.items():
+                for software_name, versions_list in group_versions.items():
+                    self.collected_software_versions.setdefault((group, software_name), []).extend(versions_list)
+
+        for section_key, module_anchor in metadata.get("general_stats_modules", {}).items():
+            report.general_stats_modules.setdefault(section_key, module_anchor)
+        for key, module_anchor in metadata.get("data_sources_modules", {}).items():
+            report.data_sources_modules.setdefault(key, module_anchor)
+
+        # Load data sources
+        if "data_sources" in metadata:
+            for mod_id, source_dict in metadata["data_sources"].items():
+                for section_name, sources in source_dict.items():
+                    for sname, source in sources.items():
+                        report.data_sources[mod_id][section_name][sname] = source
+
+        # Set creation date
+        if "creation_date" in metadata:
+            try:
+                # Convert the datetime to a Python datetime object
+                if isinstance(metadata["creation_date"], datetime):
+                    creation_date = metadata["creation_date"]
+                else:
+                    creation_date_str = str(metadata["creation_date"])
+                    # Use standard Python datetime parsing
+                    creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
+                # The parquet metadata row stores naive UTC
+                report.creation_date = (
+                    creation_date if creation_date.tzinfo else creation_date.replace(tzinfo=timezone.utc)
+                )
+            except ValueError as e:
+                log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
+
+    def _add_plot_input(self, anchor: Anchor, plot_input: NormalizedPlotInputData) -> None:
+        """
+        Add plot inputs, merging with those of the same anchor from earlier files. Plot objects are
+        created once all files are loaded.
+        """
+        log.debug(f"Loading plot input data for {anchor}, type: {plot_input.__class__.__name__}")
+        if existing := report.plot_input_data.get(anchor):
+            log.debug(f"Merging plot input data for {anchor} with data from an earlier file")
+            plot_input = existing.__class__.merge(existing, plot_input)
+        report.plot_input_data[anchor] = plot_input
 
     def _process_collected_software_versions(self):
         """
         Process collected software versions: parse, deduplicate, sort, and add to report.software_versions
         """
-        for software_name, version_strings in self.collected_software_versions.items():
+        for (group, software_name), version_strings in self.collected_software_versions.items():
             if version_strings:
                 # Parse versions and create tuples of (Version object, version string)
                 ver_and_verstr = []
@@ -434,9 +627,8 @@ class LoadMultiqcData(BaseMultiqcModule):
                 # Sort versions using MultiQC's sorting logic
                 sorted_versions = sort_versions(ver_and_verstr)
 
-                # Add to global software_versions (using software name as group name)
                 final_versions = [version_str for _, version_str in sorted_versions]
-                report.software_versions[software_name][software_name].extend(final_versions)
+                report.software_versions[group][software_name].extend(final_versions)
 
                 log.debug(f"Processed {len(final_versions)} versions for {software_name}: {', '.join(final_versions)}")
 

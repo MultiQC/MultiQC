@@ -91,6 +91,7 @@ runtimes: Runtimes
 peak_memory_bytes_per_module: dict[str, int]
 diff_memory_bytes_per_module: dict[str, int]
 report_uuid: str
+merged_from: list[str]  # IDs of runs loaded from data exports
 
 # File search state - also reset between interactive runs
 analysis_files: list[str]  # input files to search
@@ -160,6 +161,7 @@ def reset():
     global peak_memory_bytes_per_module
     global diff_memory_bytes_per_module
     global report_uuid
+    global merged_from
 
     global data_sources
     global html_ids_by_scope
@@ -210,6 +212,7 @@ def reset():
     peak_memory_bytes_per_module = {}
     diff_memory_bytes_per_module = {}
     report_uuid = str(uuid.uuid4())
+    merged_from = []
 
     reset_file_search()
 

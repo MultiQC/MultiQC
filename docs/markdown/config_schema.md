@@ -1278,7 +1278,9 @@ Override or add to the built-in module search patterns. Top-level keys are modul
 
 ```yaml
 multiqc_data:
-  fn: "*multiqc.parquet"
+  - fn: "*multiqc.parquet"
+  - fn: "*multiqc.jsonl"
+  - fn: "*multiqc.jsonl.gz"
 adapterremoval:
   fn: "*.settings"
   contents: AdapterRemoval

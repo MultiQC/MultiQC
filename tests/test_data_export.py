@@ -1,13 +1,16 @@
 import gzip
 import json
 from pathlib import Path
+from typing import Any
 
 import jsonschema
+import pytest
 
 import multiqc
 from multiqc import config, report
 from multiqc.base_module import BaseMultiqcModule
 from multiqc.core import data_export
+from multiqc.core.special_case_modules.load_multiqc_data import read_jsonl_v2
 from multiqc.core.update_config import ClConfig
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter
 from multiqc.plots.table_object import InputRow
@@ -210,7 +213,8 @@ def test_jsonl_table_rows(tmp_path, monkeypatch):
         "pct": {"g1": {"mod": 50.0, "fmt": "50.0"}},
         "s": {"g1": {"mod": "a", "fmt": "<b>a</b>"}},
     }
-    assert "display" not in row_records[1]  # NaN is left alone by modify
+    # NaN is written as null, like a missing value
+    assert row_records[1]["display"] == {"pct": {"g1_r2": {"mod": None, "fmt": "nan"}}}
 
     unchunked = [r for r in read_jsonl(data_export.write_jsonl(tmp_path)) if r["type"] == "table_rows"]
     assert len(unchunked) == 1
@@ -303,18 +307,23 @@ def test_jsonl_plots(tmp_path, monkeypatch):
     assert not {"plot", "plot_data"} & {r["type"] for r in read_jsonl(data_export.write_jsonl(tmp_path))}
 
 
-def test_jsonl_data_sources_follow_the_module_that_added_them():
+def test_jsonl_data_sources_follow_the_module_that_added_them(tmp_path):
     trimmed = BaseMultiqcModule(name="FastQC (trimmed)", anchor=Anchor("fastqc_trimmed"))
     raw = BaseMultiqcModule(name="FastQC", anchor=Anchor("fastqc"))
     trimmed.add_data_source(s_name="s1", path="/trimmed/s1.zip")
     raw.add_data_source(s_name="s2", path="/raw/s2.zip")
+    raw.add_data_source(s_name="s3", path="/raw/s3.txt", module="fastqc_extra")
     trimmed.name = "Falco"
     report.modules = [trimmed, raw]
     records = [r for r in data_export.iter_records() if isinstance(r, data_export.DataSourcesRecord)]
-    assert {r.id: r.sources for r in records} == {
-        "fastqc_trimmed": {"all_sections": {"s1": "/trimmed/s1.zip"}},
-        "fastqc": {"all_sections": {"s2": "/raw/s2.zip"}},
-    }
+    assert [(r.id, r.key, r.sources) for r in records] == [
+        ("fastqc_trimmed", "FastQC (trimmed)", {"all_sections": {"s1": "/trimmed/s1.zip"}}),
+        ("fastqc", None, {"all_sections": {"s2": "/raw/s2.zip"}}),
+        ("fastqc", "fastqc_extra", {"all_sections": {"s3": "/raw/s3.txt"}}),
+    ]
+    metadata = read_jsonl_v2(data_export.write_jsonl(tmp_path))[1]
+    assert metadata["data_sources"] == {k: {s: dict(v) for s, v in d.items()} for k, d in report.data_sources.items()}
+    assert metadata["data_sources_modules"] == report.data_sources_modules
 
 
 def test_jsonl_schema_is_up_to_date():
@@ -322,3 +331,118 @@ def test_jsonl_schema_is_up_to_date():
     assert json.loads(schema_file.read_text()) == data_export.json_schema(), (
         "Run scripts/generate_data_export_schema.py"
     )
+
+
+def _custom_content(path: Path, samples: list[str]) -> Path:
+    """One custom content file per plot type, plus general stats"""
+    path.mkdir()
+    values = {s: i for i, s in enumerate(samples, 1)}
+    by_type = {
+        "bargraph": {s: {"x": v, **({"y": v + 1} if v > 1 else {})} for s, v in values.items()},
+        "linegraph": {s: {1: v, 2: v * 2.5} for s, v in values.items()},
+        "box": {s: [v, v + 1, v + 2.5] for s, v in values.items()},
+        "heatmap": {s: {"h1": v, "h2": v + 0.5} for s, v in values.items()},
+        "scatter": {s: {"x": v, "y": v * 1.5} for s, v in values.items()},
+        "violin": {s: {"m": v, "n": v + 0.5} for s, v in values.items()},
+        "table": {s: {"t": v} for s, v in values.items()},
+        "generalstats": {s: {"cc_metric": v} for s, v in values.items()},
+    }
+    for plot_type, data in by_type.items():
+        (path / f"{plot_type}_mqc.yaml").write_text(
+            json.dumps({"id": f"my_{plot_type}", "plot_type": plot_type, "data": data})
+        )
+    return path
+
+
+def _run(*paths: Path, out: Path) -> tuple[Path, dict[str, Any]]:
+    """Run MultiQC; return the v2 file and the inputs of every plot"""
+    result = multiqc.run(*paths, cfg=ClConfig(output_dir=out, strict=True))
+    assert result.sys_exit_code == 0
+    # Custom content sets pconfig.save_data_file after the plot inputs are saved to parquet
+    exclude: dict[str, Any] = {"creation_date": True, "pconfig": True, "dt": {"pconfig"}}
+    inputs = {str(a): json.loads(p.model_dump_json(exclude=exclude)) for a, p in report.current_plot_inputs.items()}
+    return out / "multiqc_data" / "multiqc.jsonl.gz", inputs
+
+
+def _blocks(path: Path) -> dict[str, list[dict]]:
+    by_type: dict[str, list[dict]] = {}
+    for r in read_jsonl(path):
+        if r["type"] in ("header", "software_versions", "end"):
+            r.pop("id")
+        if r["type"] == "header":
+            r["run"] = {k: v for k, v in r["run"].items() if k not in ("id", "created_at", "merged_from", "command")}
+        by_type.setdefault(r["type"], []).append(r)
+    return by_type
+
+
+def test_jsonl_rerun(data_dir, tmp_path):
+    first, inputs = _run(
+        data_dir / "modules/fastp/SAMPLE.json", _custom_content(tmp_path / "in", ["s1", "s2"]), out=tmp_path / "a"
+    )
+    run_id = report.report_uuid
+    # Only the v2 file of a run is loaded when both are given
+    (first.parent / "multiqc.parquet").write_text("not parquet")
+    second, rerun_inputs = _run(first, first.parent / "multiqc.parquet", out=tmp_path / "b")
+    assert rerun_inputs == inputs
+    assert _blocks(second) == _blocks(first)
+    assert read_jsonl(second)[0]["run"]["merged_from"] == [run_id]
+
+    # Chunked files read back the same
+    chunked = data_export.write_jsonl(tmp_path, chunk_size=1)
+    assert _run(chunked, out=tmp_path / "c")[1] == inputs
+
+
+def test_jsonl_merge(tmp_path):
+    run1, _ = _run(_custom_content(tmp_path / "in1", ["s1", "s2"]), out=tmp_path / "run1")
+    run2, _ = _run(_custom_content(tmp_path / "in2", ["s2", "s3"]), out=tmp_path / "run2")
+    ids = [read_jsonl(p)[0]["id"] for p in (run1, run2)]
+
+    merged, inputs = _run(run1, run2, out=tmp_path / "merged")
+    assert _run(run1.parent / "multiqc.parquet", run2.parent / "multiqc.parquet", out=tmp_path / "pq")[1] == inputs
+    assert set(inputs) >= {
+        f"my_{t}-section-plot" for t in ("bargraph", "linegraph", "box", "heatmap", "scatter", "violin", "table")
+    }
+    assert set(inputs["my_bargraph-section-plot"]["data"][0]) == {"s1", "s2", "s3"}
+    header = read_jsonl(merged)[0]
+    assert header["run"]["merged_from"] == ids
+
+    run3, _ = _run(_custom_content(tmp_path / "in3", ["s4"]), out=tmp_path / "run3")
+    again, _ = _run(merged, run3, out=tmp_path / "again")
+    assert read_jsonl(again)[0]["run"]["merged_from"] == [header["id"], *ids, read_jsonl(run3)[0]["id"]]
+
+    # A previous run plus new logs
+    new_data = _custom_content(tmp_path / "in4", ["s3", "s5"])
+    assert (
+        _run(run1, new_data, out=tmp_path / "new")[1]
+        == _run(run1.parent / "multiqc.parquet", new_data, out=tmp_path / "new_pq")[1]
+    )
+
+
+def test_jsonl_refuses_incomplete_files(tmp_path):
+    _run(_custom_content(tmp_path / "in", ["s1"]), out=tmp_path / "run")
+    with gzip.open(tmp_path / "run" / "multiqc_data" / "multiqc.jsonl.gz", "rt") as f:
+        lines = f.read().splitlines()
+
+    def check(name: str, new_lines: list[str], error: str):
+        path = tmp_path / f"{name}.multiqc.jsonl"
+        path.write_text("\n".join(new_lines) + "\n")
+        with pytest.raises(ValueError, match=error):
+            read_jsonl_v2(path)
+
+    check("truncated", lines[:-1], "no end record")
+    check("missing", lines[:3] + lines[4:], "end record counts")
+    header = json.loads(lines[0])
+    header["includes"] = ["report", "tables"]
+    check("no_plots", [json.dumps(header)] + lines[1:], "written without plots")
+
+
+def test_jsonl_loads_one_file_per_run(tmp_path):
+    first, inputs = _run(_custom_content(tmp_path / "in", ["s1", "s2"]), out=tmp_path / "a")
+    files = [first, first.parent / "multiqc.jsonl", first.parent / "multiqc.parquet"]
+    # Loading this would fail the strict run
+    files[1].write_text("not json")
+    assert _run(*files, out=tmp_path / "b")[1] == inputs
+
+    # A v2 file that can't be used falls back to the parquet of the same run
+    first.write_bytes(gzip.compress(b"not json"))
+    assert _run(*files, out=tmp_path / "c")[1] == inputs
