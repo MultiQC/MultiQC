@@ -1163,9 +1163,11 @@ def multiqc_dump_json(data_dir: Path):
                 fh.write(',\n    "report_saved_raw_data": {\n')
 
                 # Write each key's data individually
-                for i, key in enumerate(saved_raw_data_keys.keys()):
+                sep = ""
+                for key in saved_raw_data_keys:
                     if (json_path := data_dir / f"{key}.json").exists():
-                        fh.write(f'        "{key}": ')
+                        fh.write(f'{sep}        "{key}": ')
+                        sep = ",\n"
                         # Stream the contents of the individual JSON file
                         with open(json_path, encoding="utf-8") as single_fh:
                             content = single_fh.read().strip()
@@ -1173,17 +1175,12 @@ def multiqc_dump_json(data_dir: Path):
                             content = content.replace("\n", "\n        ")
                             # Write the content
                             fh.write(content)
-                        # Add comma if not last item
-                        if i < len(saved_raw_data_keys) - 1:
-                            fh.write(",\n")
-                        else:
-                            fh.write("\n")
 
                         # Clean up individual JSON file if no longer needed
                         json_path.unlink()
 
                 # Close the JSON object
-                fh.write("    }\n")
+                fh.write("\n    }\n")
                 fh.write("}")
         except Exception as e:
             logger.warning(f"Couldn't write raw data to JSON file: {e}")
