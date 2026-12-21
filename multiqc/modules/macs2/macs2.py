@@ -11,7 +11,7 @@ class MultiqcModule(BaseMultiqcModule):
     """
     The module reads the `*_peaks.xls` results files and prints the redundancy rates and number of peaks
     found in the General Statistics table. Numerous additional values are parsed and saved to
-    `multiqc_data/multiqc_macs2.txt`.
+    `multiqc_data/multiqc_macs.txt`.
     """
 
     def __init__(self):
