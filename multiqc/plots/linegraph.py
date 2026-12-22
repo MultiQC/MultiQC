@@ -29,7 +29,7 @@ from multiqc.plots.plot import (
 )
 from multiqc.types import Anchor, SampleName
 from multiqc.utils import mqc_colour
-from multiqc.utils.util_functions import update_dict
+from multiqc.utils.util_functions import numpy_scalar_to_python, update_dict
 from multiqc.validation import ValidatedConfig, add_validation_warning
 
 logger = logging.getLogger(__name__)
@@ -74,10 +74,9 @@ class Series(ValidatedConfig, Generic[KeyT, ValT]):
         if "data" in data:
             add_validation_warning(path_in_cfg + ("data",), "'data' field is deprecated. Please use 'pairs' instead")
         for p in data.pop("data") if "data" in data else data.get("pairs", []):
-            if isinstance(p, list):
-                tuples.append(tuple(p))
-            else:
-                tuples.append(p)
+            if isinstance(p, (list, tuple)):
+                p = tuple(map(numpy_scalar_to_python, p))
+            tuples.append(p)
         data["pairs"] = tuples
 
         # Extract extra trace parameters (fields not in the main model)

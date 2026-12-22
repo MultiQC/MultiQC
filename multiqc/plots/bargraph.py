@@ -31,7 +31,12 @@ from multiqc.plots.plot import (
 from multiqc.plots.utils import determine_barplot_height
 from multiqc.types import Anchor, SampleName
 from multiqc.utils import mqc_colour
-from multiqc.utils.util_functions import scipy_hierarchy_leaves_list, scipy_hierarchy_linkage, scipy_pdist
+from multiqc.utils.util_functions import (
+    numpy_scalar_to_python,
+    scipy_hierarchy_leaves_list,
+    scipy_hierarchy_linkage,
+    scipy_pdist,
+)
 from multiqc.validation import ValidatedConfig
 
 logger = logging.getLogger(__name__)
@@ -311,7 +316,7 @@ class BarPlotInputData(NormalizedPlotInputData[BarPlotConfig]):
                 filtered_val_by_cat = {}
                 for cat_id in categories_per_ds[ds_idx]:
                     # Remove categories that are not in the categories_per_ds, and fill missing with NaNs
-                    val = raw_val_by_cat.get(cat_id, None)
+                    val = numpy_scalar_to_python(raw_val_by_cat.get(cat_id, None))
                     if val is not None and not isinstance(val, (float, int)):
                         # Try to parse
                         try:

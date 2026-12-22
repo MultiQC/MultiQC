@@ -27,6 +27,15 @@ def is_union(annotation: Any) -> bool:
     return typing.get_origin(annotation) in (typing.Union, types.UnionType)
 
 
+def numpy_scalar_to_python(v: Any) -> Any:
+    """Convert a numpy bool, int or float scalar to the matching Python type; return anything else as is."""
+    # np.int64, np.bool_ etc. are not int/bool subclasses. Kinds exclude
+    # datetime64/timedelta64, whose .item() can be an int of nanoseconds.
+    if isinstance(v, np.generic) and v.dtype.kind in "biuf":
+        return v.item()
+    return v
+
+
 def rmtree_with_retries(
     path: str | Path | None,
     _logger: logging.Logger | None = None,

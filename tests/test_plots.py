@@ -275,6 +275,28 @@ def test_input_row_drops_numpy_time_values(value):
     assert InputRow(sample=SampleName("s1"), data={"x": value}).data == {}
 
 
+@pytest.mark.parametrize(
+    "value", [np.int64(2), np.float32(1.5), np.float64(1.5), np.bool_(True)], ids=lambda v: type(v).__name__
+)
+@pytest.mark.parametrize(
+    "make_plot",
+    [
+        lambda v: linegraph.plot({"s1": {v: v}}, {"id": "np_line", "title": "t"}),
+        lambda v: scatter.plot({"s1": {"x": v, "y": v}}, {"id": "np_scatter", "title": "t"}),
+        lambda v: bargraph.plot({"s1": {"a": v}}, None, {"id": "np_bar", "title": "t"}),
+        lambda v: box.plot({"s1": [v, v]}, {"id": "np_box", "title": "t"}),
+        lambda v: violin.plot({"s1": {"a": v}}, None, {"id": "np_violin", "title": "t"}),
+        lambda v: heatmap.plot([[v]], ["a"], ["b"], {"id": "np_heatmap", "title": "t"}),
+    ],
+    ids=["line", "scatter", "bar", "box", "violin", "heatmap"],
+)
+def test_plots_numpy_scalar_values(make_plot, value):
+    """Numpy scalars give the same plot as the matching Python values."""
+    expected = make_plot(value.item()).model_dump(mode="json")["datasets"]
+    report.reset()
+    assert _verify_rendered(make_plot(value)).model_dump(mode="json")["datasets"] == expected
+
+
 def test_general_stats_grouping_numpy_scalar_values():
     """Merged rows of grouped samples average and sum numpy scalars instead of counting them as 0."""
     module = BaseMultiqcModule(name="Test", anchor=Anchor("test"))
