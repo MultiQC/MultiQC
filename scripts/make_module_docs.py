@@ -6,10 +6,10 @@ Usage:
     python scripts/make_docs.py <docs_repo_path>
 """
 
+import inspect
 import json
 import subprocess
 from pathlib import Path
-from textwrap import dedent
 
 import yaml
 from markdownify import markdownify
@@ -106,7 +106,7 @@ File path for the source of this content: multiqc/modules/{mod_id}/{mod_id}.py
 {note_meta}
 :::
 
-{extra}{dedent(docstring)}
+{extra}{inspect.cleandoc(docstring)}
 
 ### File search patterns
 
