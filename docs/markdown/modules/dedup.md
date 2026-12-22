@@ -23,6 +23,10 @@ DOI: [10.1186/s13059-016-0918-z](https://doi.org/10.1186/s13059-016-0918-z)
 [GNU General Public License v3.0](https://github.com/apeltzer/DeDup/blob/master/LICENSE)
 :::
 
+The module also reads the reports of [dedup-rs](https://github.com/apeltzer/dedup-rs), a Rust port
+of DeDup that writes the same `.dedup.json` files. Their versions are listed as dedup-rs in the
+software versions.
+
 By default, tables show read counts in thousands.
 To customise this, you can set the following MultiQC config variables:
 
@@ -36,7 +40,10 @@ ancient_read_count_multiplier: 0.001
 
 ```yaml
 dedup:
-  contents: '"tool_name": "DeDup"'
+- contents: '"tool_name": "DeDup"'
+  fn: '*.json'
+  num_lines: 20
+- contents: '"tool_name": "dedup-rs"'
   fn: '*.json'
   num_lines: 20
 ```

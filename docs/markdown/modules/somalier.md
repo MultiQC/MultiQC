@@ -34,7 +34,7 @@ to be used for general QC.
 
 ```yaml
 somalier/pairs:
-  contents: hom_concordance
+  contents_re: ^#sample_a\tsample_b\trelatedness\tibs0\tibs2\t
   fn: '*.pairs.tsv'
   num_lines: 5
 somalier/samples:

@@ -23,11 +23,35 @@ DOI: [10.1186/s13104-016-1900-2](https://doi.org/10.1186/s13104-016-1900-2), [10
 [GNU General Public License v3.0](https://github.com/mikkelschubert/adapterremoval/blob/main/LICENSE)
 :::
 
-AdapterRemoval searches for and removes remnant adapter sequences from High-Throughput Sequencing (HTS) data and (optionally) trims low quality bases from the 3' end of reads following adapter removal. It can analyze both single end and paired end data, and can be used to merge overlapping paired-ended reads into (longer) consensus sequences. Additionally, the AdapterRemoval may be used to recover a consensus adapter sequence for paired-ended data, for which this information is not available.
+AdapterRemoval searches for and removes remnant adapter sequences from High-Throughput Sequencing (HTS) data,
+and optionally trims low quality bases from the 3' end of reads after adapter removal. It can analyse both
+single end and paired end data, and can merge overlapping paired end reads into (longer) consensus sequences.
+It can also recover a consensus adapter sequence for paired end data when this information is not available.
 
-The module parses `*.settings` logs from Adapter Removal.
+The module parses the reports written by AdapterRemoval v2 and v3.
 
-Supported setting file results:
+#### AdapterRemoval v3
+
+The JSON reports (`*.json`) of AdapterRemoval v3.0.0 and later are supported. They are written by
+default, next to the trimmed reads:
+
+```bash
+adapterremoval3 --in-file1 sample_1.fastq.gz --in-file2 sample_2.fastq.gz --out-prefix sample --merge
+```
+
+Merged reads are what AdapterRemoval v2 calls collapsed reads, and are shown as such in the report.
+
+The percentage of trimmed reads is not comparable between versions. For v3 it is the percentage of reads
+that adapters were removed from. For v2 it is the percentage of well aligned reads, which includes read
+pairs that overlap but do not contain any adapter sequence.
+
+If reads were demultiplexed, the module shows the demultiplexed samples under the names given in the
+barcode table. Adapter trimming, filtering and insert size statistics are only available for the run as
+a whole, and are shown under the name of the report.
+
+#### AdapterRemoval v2
+
+The `*.settings` logs of AdapterRemoval v2 are supported for the following types of results:
 
 - `single end`
 - `paired end noncollapsed`
@@ -40,4 +64,8 @@ adapterremoval:
   contents: AdapterRemoval
   fn: '*.settings'
   num_lines: 1
+adapterremoval/v3:
+  contents: MikkelSchubert.github.io/adapterremoval/schemas/
+  fn: '*.json'
+  num_lines: 5
 ```

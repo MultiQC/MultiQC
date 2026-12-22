@@ -150,7 +150,7 @@ samtools/markdup_json:
   num_lines: 10
 samtools/markdup_txt:
   contents:
-  - '^COMMAND:'
+  - 'COMMAND:'
   - samtools markdup
   num_lines: 2
 samtools/rmdup:
