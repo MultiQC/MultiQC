@@ -20,6 +20,7 @@ from multiqc.core.plot_data_store import parse_value
 from multiqc.plots.plot import BaseDataset, NormalizedPlotInputData, PConfig, Plot, PlotType, plot_anchor
 from multiqc.types import Anchor, SampleName
 from multiqc.utils import mqc_colour
+from multiqc.utils.util_functions import numpy_scalar_to_python
 
 logger = logging.getLogger(__name__)
 
@@ -110,10 +111,18 @@ class ScatterNormalizedInputData(NormalizedPlotInputData):
         if not isinstance(data, list):
             data = [data]  # type: ignore
 
+        def _point(p: dict[str, Any]) -> dict[str, Any]:
+            return {k: numpy_scalar_to_python(v) for k, v in p.items()}
+
+        datasets = [
+            {s: [_point(p) for p in pts] if isinstance(pts, list) else _point(pts) for s, pts in ds.items()}
+            for ds in data
+        ]
+
         return ScatterNormalizedInputData(
             anchor=plot_anchor(pconf),
             plot_type=PlotType.SCATTER,
-            datasets=data,
+            datasets=datasets,
             pconfig=pconf,
             creation_date=report.creation_date,
         )

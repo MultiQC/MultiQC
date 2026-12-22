@@ -3,7 +3,7 @@ MultiQC datatable class, used by tables and violin plots
 """
 
 # Deferred until first use on Python 3.15+ (PEP 810 lazy imports); ignored on older versions
-__lazy_modules__ = ["natsort", "numpy"]
+__lazy_modules__ = ["natsort"]
 
 import logging
 import math
@@ -15,7 +15,6 @@ from html import escape
 from pathlib import Path
 from typing import Any, NewType, TypedDict
 
-import numpy as np
 from natsort import natsorted
 from pydantic import BaseModel, Field
 
@@ -24,6 +23,7 @@ from multiqc.plots.plot import PConfig
 from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
 from multiqc.utils import mqc_colour
 from multiqc.utils.material_icons import get_material_icon
+from multiqc.utils.util_functions import numpy_scalar_to_python
 from multiqc.validation import ValidatedConfig
 
 logger = logging.getLogger(__name__)
@@ -308,10 +308,7 @@ class InputRow(BaseModel):
     def __init__(self, sample: SampleName, data: Mapping[str | ColumnKey, Any]):
         valid_data: dict[ColumnKey, Any] = {}
         for k, v in data.items():
-            # np.int64, np.bool_ etc. are not int/bool subclasses. Kinds exclude
-            # datetime64/timedelta64, whose .item() can be an int of nanoseconds.
-            if isinstance(v, np.generic) and v.dtype.kind in "biuf":
-                v = v.item()
+            v = numpy_scalar_to_python(v)
             if is_valid_value(v):
                 valid_data[ColumnKey(k)] = v
         super().__init__(sample=sample, data=valid_data)
