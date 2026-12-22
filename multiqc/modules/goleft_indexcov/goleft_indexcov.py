@@ -51,6 +51,7 @@ class MultiqcModule(BaseMultiqcModule):
         for f in self.find_log_files("goleft_indexcov/roc", filehandles=True):
             header = f["f"].readline()
             sample_names = [self.clean_s_name(x, f) for x in header.strip().split()[2:]]
+            ignored_samples = {sample for sample in sample_names if self.is_ignore_sample(sample)}
             one_file_data = defaultdict(lambda: defaultdict(dict))
             lines = f["f"].readlines()
             for line in lines:
@@ -60,7 +61,7 @@ class MultiqcModule(BaseMultiqcModule):
                     sample_vals = parts[2:]
                     if self._short_chrom(chrom) is not None:
                         for val, sample in zip(sample_vals, sample_names):
-                            if not self.is_ignore_sample(sample):
+                            if sample not in ignored_samples:
                                 one_file_data[chrom][sample][float(cov)] = float(val)
             if not one_file_data:  # No chromosomes passed filter, attempt to parse all
                 for line in lines:
@@ -69,7 +70,7 @@ class MultiqcModule(BaseMultiqcModule):
                         chrom, cov = parts[:2]
                         sample_vals = parts[2:]
                         for val, sample in zip(sample_vals, sample_names):
-                            if not self.is_ignore_sample(sample):
+                            if sample not in ignored_samples:
                                 one_file_data[chrom][sample][cov] = val
             if one_file_data:
                 self.add_data_source(f)
