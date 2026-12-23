@@ -59,9 +59,9 @@ def run_fastp_module(tmp_path, histogram: list[int] | None, unknown: int | None)
 @pytest.mark.parametrize(
     ("histogram", "unknown", "expected"),
     [
-        ([10, 20, 0], 70, {1: 10.0, 2: 20.0}),
-        ([10, 20, 0], 0, {1: 100.0 / 3.0, 2: 200.0 / 3.0}),
-        ([10, 30, 0], 0, {1: 25.0, 2: 75.0}),
+        ([10, 20, 0], 70, {0: 10.0, 1: 20.0}),
+        ([10, 20, 0], 0, {0: 100.0 / 3.0, 1: 200.0 / 3.0}),
+        ([10, 30, 0], 0, {0: 25.0, 1: 75.0}),
     ],
 )
 def test_insert_size_percentages_include_unknown_pairs(
@@ -95,6 +95,15 @@ def test_insert_size_omitted_when_required_count_is_missing(tmp_path, caplog, hi
 
     assert module.fastp_insert_size_data == {}
     assert "No insert size plot data: sample" in caplog.text
+
+
+def test_insert_size_plot_peaks_where_fastp_reports_it():
+    path = testing.data_dir() / "modules/fastp/repo_example/fastp.json"
+    report.analysis_files = [path]
+    report.search_files(["fastp"])
+    (insert_sizes,) = MultiqcModule().fastp_insert_size_data.values()
+
+    assert max(insert_sizes, key=insert_sizes.__getitem__) == json.loads(path.read_text())["insert_size"]["peak"] == 95
 
 
 def top_overrepresented_table(paths) -> dict[str, dict[str, Any]]:
