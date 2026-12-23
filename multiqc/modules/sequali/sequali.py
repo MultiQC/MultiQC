@@ -58,7 +58,8 @@ def get_insert_size_estimate(insert_sizes: list[int]) -> int:
     if not insert_sizes or not isinstance(insert_sizes, list):
         return 0
 
-    total_insert_size_count = sum(insert_sizes)
+    # Index 0 holds the read pairs without overlap, their insert size is unknown
+    total_insert_size_count = sum(insert_sizes[1:])
     if total_insert_size_count == 0:
         return 0
 
