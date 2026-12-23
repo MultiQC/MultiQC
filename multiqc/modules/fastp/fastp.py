@@ -374,10 +374,10 @@ class MultiqcModule(BaseMultiqcModule):
             if classified_reads == 0:
                 raise KeyError
             total_reads = classified_reads + parsed_json["insert_size"]["unknown"]
-            # Calculate percentages
+            # Calculate percentages. The histogram starts at insert size 0
             for i, v in enumerate(parsed_json["insert_size"]["histogram"]):
                 if i <= max_i:
-                    self.fastp_insert_size_data[s_name][i + 1] = (float(v) / float(total_reads)) * 100.0
+                    self.fastp_insert_size_data[s_name][i] = (float(v) / float(total_reads)) * 100.0
         except KeyError:
             log.debug(f"No insert size plot data: {s_name}")
 
