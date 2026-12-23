@@ -24,7 +24,7 @@ from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
 from multiqc.utils import mqc_colour
 from multiqc.utils.material_icons import get_material_icon
 from multiqc.utils.util_functions import numpy_scalar_to_python
-from multiqc.validation import ValidatedConfig
+from multiqc.validation import ValidatedConfig, add_validation_error
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +136,24 @@ class ColumnMeta(ValidatedConfig):
     bars_zero_centrepoint: bool = False
     modify: Callable[[ValueT], ValueT] | None = None
     format: str | Callable[[ValueT], str] | None = None
+
+    @classmethod
+    def parse_format(cls, val, path_in_cfg: tuple[str, ...]):
+        if not isinstance(val, str):
+            return val
+
+        # String formats are applied to a single numeric table value. Some
+        # formats accept only integers (e.g. "{:,d}"), so check both types.
+        try:
+            val.format(1)
+        except (ValueError, IndexError, KeyError, TypeError, AttributeError):
+            try:
+                val.format(1.0)
+            except (ValueError, IndexError, KeyError, TypeError, AttributeError) as e:
+                add_validation_error(path_in_cfg, f"invalid format string '{val}': {e}")
+                return None
+
+        return val
 
     @staticmethod
     def create(

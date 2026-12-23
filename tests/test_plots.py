@@ -141,6 +141,36 @@ def test_table():
     )
 
 
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("invalid_format", ["{:,s}", "{missing}"])
+def test_invalid_table_header_format(strict, invalid_format, caplog):
+    """Invalid numeric formats are reported, and fail module linting in strict mode."""
+    config.strict = strict
+    data = {"sample": {"invalid": 1234.56, "decimal": 12.34, "integer": 1234, "callable": 10}}
+    headers: dict[str, ColumnDict] = {
+        "invalid": {"format": invalid_format},
+        "decimal": {"format": "{:.2f}"},
+        "integer": {"format": "{:,d}"},
+        "callable": {"format": lambda value: f"{value} units"},
+    }
+    pconfig = table.TableConfig(id="header_formats", title="Header formats")
+    if strict:
+        with pytest.raises(ModuleConfigValidationError):
+            table.plot(data, headers, pconfig)
+    else:
+        plot = table.plot(data, headers, pconfig)
+        assert isinstance(plot, Plot)
+        section = next(iter(plot.datasets[0].dt.section_by_id.values()))
+        cells = section.rows_by_sgroup[SampleGroup("sample")][0].data
+        assert cells[ColumnKey("invalid")].raw == 1234.56
+        assert cells[ColumnKey("invalid")].fmt == "1,234.6"
+        assert cells[ColumnKey("decimal")].fmt == "12.34"
+        assert cells[ColumnKey("integer")].fmt == "1,234"
+        assert cells[ColumnKey("callable")].fmt == "10 units"
+    assert "invalid format string" in caplog.text
+    assert invalid_format in caplog.text
+
+
 @pytest.mark.parametrize(
     "cfg",
     [ClConfig(template="simple"), ClConfig(make_pdf=True), ClConfig(cl_config=["make_pdf: true"])],
