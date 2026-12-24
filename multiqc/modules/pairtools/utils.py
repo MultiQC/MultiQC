@@ -207,15 +207,18 @@ def read_stats_from_file(
             return None  # complete failure - entire sample is broken
 
     # calculation several ratios/fractions based on required fields for general stats table:
-    stat_from_file["frac_unmapped"] = stat_from_file["total_unmapped"] / stat_from_file["total"] * 100.0
-    stat_from_file["frac_single_sided_mapped"] = (
-        stat_from_file["total_single_sided_mapped"] / stat_from_file["total"] * 100.0
-    )
-    # total_mapped = total_dups + total_nodups
-    stat_from_file["frac_mapped"] = stat_from_file["total_mapped"] / stat_from_file["total"] * 100.0
-    stat_from_file["frac_dups"] = stat_from_file["total_dups"] / stat_from_file["total"] * 100.0
+    # a percentage is left out when its denominator is zero, e.g. for an empty library
+    if stat_from_file["total"] > 0:
+        stat_from_file["frac_unmapped"] = stat_from_file["total_unmapped"] / stat_from_file["total"] * 100.0
+        stat_from_file["frac_single_sided_mapped"] = (
+            stat_from_file["total_single_sided_mapped"] / stat_from_file["total"] * 100.0
+        )
+        # total_mapped = total_dups + total_nodups
+        stat_from_file["frac_mapped"] = stat_from_file["total_mapped"] / stat_from_file["total"] * 100.0
+        stat_from_file["frac_dups"] = stat_from_file["total_dups"] / stat_from_file["total"] * 100.0
     # the rest of stats are based on nodups:
-    stat_from_file["frac_cis"] = stat_from_file["cis"] / stat_from_file["total_nodups"] * 100.0
+    if stat_from_file["total_nodups"] > 0:
+        stat_from_file["frac_cis"] = stat_from_file["cis"] / stat_from_file["total_nodups"] * 100.0
 
     # 'pair_types':
     if not stat_from_file["pair_types"]:
