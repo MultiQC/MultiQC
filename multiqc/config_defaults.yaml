@@ -516,6 +516,7 @@ module_order:
   - verifybamid
   - mirtrace
   - happy
+  - rtgtools
   - mirtop
   - glimpse
   # Post-alignment processing

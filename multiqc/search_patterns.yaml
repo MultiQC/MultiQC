@@ -1161,6 +1161,12 @@ rseqc/tin:
   fn: "*.summary.txt"
   contents: "TIN(median)"
   num_lines: 1
+rtgtools/vcfeval:
+  fn: "*summary.txt"
+  contents: "True-pos-baseline"
+  num_lines: 1
+rtgtools/version:
+  fn_re: '.*(weighted_roc\.tsv\.gz|non_snp_roc\.tsv\.gz|snp_roc\.tsv\.gz|vcfeval\.log)$'
 salmon/meta:
   fn: "meta_info.json"
   contents: "salmon_version"
