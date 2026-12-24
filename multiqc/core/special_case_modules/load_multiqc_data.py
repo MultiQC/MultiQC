@@ -10,8 +10,9 @@ __lazy_modules__ = ["polars"]
 import json
 import logging
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 import packaging.version
 import polars as pl
@@ -28,9 +29,10 @@ from multiqc.plots.linegraph import LinePlotNormalizedInputData
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.scatter import ScatterNormalizedInputData
 from multiqc.plots.violin import ViolinPlotInputData
-from multiqc.types import Anchor, PlotType
+from multiqc.types import Anchor, PlotType, SampleGroup, SampleName
 
 log = logging.getLogger(__name__)
+ValueT = TypeVar("ValueT")
 
 
 def create_plot_input_data_only(plot_input_data_dict: dict) -> NormalizedPlotInputData:
@@ -143,6 +145,80 @@ class LoadMultiqcData(BaseMultiqcModule):
             # After all files are loaded and merged, create plot objects once
             self._create_plot_objects()
 
+    def _sample_name(self, name: str) -> SampleName | None:
+        # Stored names have already undergone filename cleanup in the original run.
+        sample = self._replace_sample_name(SampleName(name))
+        return None if self.is_ignore_sample(sample) else sample
+
+    def _rename_samples(self, data: Mapping[str, ValueT]) -> dict[str, ValueT]:
+        return {sample: value for name, value in data.items() if (sample := self._sample_name(name)) is not None}
+
+    def _rename_plot_samples(self, plot: NormalizedPlotInputData) -> None:
+        """Rename before merging so each plot uses its normal sample collision rules."""
+        if isinstance(plot, BarPlotInputData):
+            plot.data = [
+                {sample: values for name, values in ds.items() if (sample := self._sample_name(name)) is not None}
+                for ds in plot.data
+            ]
+        elif isinstance(plot, BoxPlotInputData):
+            plot.list_of_data_by_sample = [self._rename_samples(ds) for ds in plot.list_of_data_by_sample]
+        elif isinstance(plot, ScatterNormalizedInputData):
+            for idx, dataset in enumerate(plot.datasets):
+                renamed: dict[str, Any] = {}
+                for name, points in dataset.items():
+                    sample = self._sample_name(name)
+                    if sample is None:
+                        continue
+                    for point in points if isinstance(points, list) else [points]:
+                        if point.get("name") == name:
+                            point["name"] = sample
+                    renamed[sample] = points
+                plot.datasets[idx] = renamed
+        elif isinstance(plot, LinePlotNormalizedInputData):
+            names = {str(name): self._sample_name(name) for name in plot.sample_names}
+            plot.sample_names = list(dict.fromkeys(name for name in names.values() if name is not None))
+            for lines in plot.data:
+                by_name = {}
+                for line in lines:
+                    if line.name in names:
+                        sample = names[line.name]
+                        if sample is None:
+                            continue
+                        line.name = sample
+                    by_name[line.name] = line
+                lines[:] = by_name.values()
+        elif isinstance(plot, ViolinPlotInputData) and plot.pconfig.rows_are_samples:
+            for section in plot.dt.section_by_id.values():
+                groups = {}
+                for group, rows in section.rows_by_sgroup.items():
+                    group_name = self._sample_name(group)
+                    if group_name is None:
+                        continue
+                    kept = []
+                    for row in rows:
+                        sample = self._sample_name(row.sample)
+                        if sample is not None:
+                            row.sample = sample
+                            kept.append(row)
+                    if kept:
+                        groups[SampleGroup(group_name)] = kept
+                section.rows_by_sgroup = groups
+        elif isinstance(plot, HeatmapNormalizedInputData):
+
+            def axis(labels: list[str | int]) -> dict[str | int, int]:
+                return {
+                    name: i for i, label in enumerate(labels) if (name := self._sample_name(str(label))) is not None
+                }
+
+            if plot.pconfig.xcats_samples:
+                cols = axis(plot.xcats)
+                plot.xcats = list(cols)
+                plot.rows = [[row[i] for i in cols.values()] for row in plot.rows]
+            if plot.pconfig.ycats_samples:
+                rows_by_name = axis(plot.ycats)
+                plot.ycats = list(rows_by_name)
+                plot.rows = [plot.rows[i] for i in rows_by_name.values()]
+
     def load_parquet_file(self, path: str | Path):
         """
         Load a multiqc.parquet file containing all report data.
@@ -161,6 +237,13 @@ class LoadMultiqcData(BaseMultiqcModule):
                 log.error(f"Failed to extract metadata from parquet file: {path}")
                 return
 
+            rename_samples = bool(
+                config.sample_names_replace
+                or config.sample_names_ignore
+                or config.sample_names_ignore_re
+                or config.sample_names_only_include
+                or config.sample_names_only_include_re
+            )
             # Data sources first: the modules loop below pops name and anchor
             if "data_sources" in metadata:
                 anchor_by_key: dict[str, str] = {}
@@ -175,7 +258,9 @@ class LoadMultiqcData(BaseMultiqcModule):
                 for key, source_dict in metadata["data_sources"].items():
                     anchor = anchor_by_key.get(key, key)
                     for section_name, sources in source_dict.items():
-                        report.data_sources[anchor][section_name].update(sources)
+                        report.data_sources[anchor][section_name].update(
+                            self._rename_samples(sources) if rename_samples else sources
+                        )
 
             # Load modules
             if "modules" in metadata:
@@ -368,6 +453,10 @@ class LoadMultiqcData(BaseMultiqcModule):
                     try:
                         # First, create only the plot input data (without the plot object)
                         plot_input = create_plot_input_data_only(plot_input_data_dict)
+                        if rename_samples:
+                            self._rename_plot_samples(plot_input)
+                            if plot_input.is_empty():
+                                continue
                         log.debug(f"Loading plot input data for {anchor}, type: {plot_input.__class__.__name__}")
 
                         # Check if we already have plot input data for this anchor (from previous parquet files)

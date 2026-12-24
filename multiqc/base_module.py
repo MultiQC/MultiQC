@@ -1083,7 +1083,12 @@ class BaseMultiqcModule:
         if trimmed_name == "":
             trimmed_name = sn.original_name
 
-        # Do any hard replacements that are set with --replace-names
+        sn.trimmed_name = self._replace_sample_name(trimmed_name)
+        return sn.trimmed_name
+
+    @staticmethod
+    def _replace_sample_name(trimmed_name: SampleName) -> SampleName:
+        """Apply --replace-names to an already cleaned sample name."""
         if config.sample_names_replace:
             for s_name_search, s_name_replace in config.sample_names_replace.items():
                 try:
@@ -1110,7 +1115,6 @@ class BaseMultiqcModule:
                 except re.error as e:
                     logger.error(f"Error with sample name replacement regex: {e}")
 
-        sn.trimmed_name = trimmed_name
         return trimmed_name
 
     def ignore_samples(
