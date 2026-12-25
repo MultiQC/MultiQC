@@ -41,7 +41,7 @@ class MultiqcModule(BaseMultiqcModule):
         self.junctions = {}
 
         # parse ngsderive summary file
-        expected_header_count_strandedness = 5
+        expected_header_count_strandedness: int | tuple[int, ...] = (5, 6)
         expected_header_count_instrument = 4
         expected_header_count_readlen = 4
         expected_header_count_encoding = 3
@@ -130,8 +130,9 @@ class MultiqcModule(BaseMultiqcModule):
         header = f.readline()
         f.seek(0)
 
+        expected_counts = (expected_header_count,) if isinstance(expected_header_count, int) else expected_header_count
         for delim in ["\t", ",", " ", "|"]:
-            if delim in header and len(header.split(delim)) == expected_header_count:
+            if delim in header and len(header.split(delim)) in expected_counts:
                 return {"delimiter": delim}
 
         log.warning("Could not easily detect delimiter for file. Trying csv.Sniffer()")
@@ -143,6 +144,8 @@ class MultiqcModule(BaseMultiqcModule):
         kwargs = self.probe_file_for_dictreader_kwargs(io.StringIO(found_file["f"]), expected_header_count)
         for row in csv.DictReader(io.StringIO(found_file["f"]), **kwargs):
             if not row.get("File"):
+                continue
+            if "ReadGroup" in row and row["ReadGroup"] != "overall":
                 continue
             sample_name = self.clean_s_name(row.get("File"), found_file)
             if sample_name in sample_dict:
