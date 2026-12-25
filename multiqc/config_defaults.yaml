@@ -333,6 +333,11 @@ fn_clean_exts:
   - ".hisat2"
   - "_duprate"
   - ".markdup"
+  - ".dupblaster"
+  - ".duplicate-metrics"
+  - ".sequencing-units"
+  - ".duplication-sampled"
+  - ".duplication-spectrum"
   - ".read_distribution"
   - ".junction_annotation"
   - "_mgnifam_stats.json"
@@ -552,6 +557,7 @@ module_order:
   - nanoq
   - nanostat
   - samblaster
+  - dupblaster
   - samtools
   - bamtools
   - sambamba
