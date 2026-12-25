@@ -1,9 +1,13 @@
 """MultiQC submodule to parse output from Picard QualityYieldMetrics"""
 
 import logging
+from typing import TextIO, cast
 
-from multiqc import config
+from multiqc.base_module import BaseMultiqcModule
 from multiqc.modules.picard import util
+from multiqc.plots import table
+from multiqc.plots.table_object import ColumnDict, TableConfig, ValueT
+from multiqc.types import ColumnKey, SampleName
 
 # Initialise the logger
 log = logging.getLogger(__name__)
@@ -23,19 +27,31 @@ DESC = {
 }
 
 
-def parse_reports(module):
+# Each percentage uses the corresponding population of reads or bases.
+PERCENTAGES = {
+    "PF_READS": ("TOTAL_READS", "Percentage of reads passing filter"),
+    "PF_BASES": ("TOTAL_BASES", "Percentage of bases in reads passing filter"),
+    "Q20_BASES": ("TOTAL_BASES", "Percentage of all bases with quality at least Q20"),
+    "PF_Q20_BASES": ("PF_BASES", "Percentage of bases in passing reads with quality at least Q20"),
+    "Q30_BASES": ("TOTAL_BASES", "Percentage of all bases with quality at least Q30"),
+    "PF_Q30_BASES": ("PF_BASES", "Percentage of bases in passing reads with quality at least Q30"),
+}
+
+
+def parse_reports(module: BaseMultiqcModule) -> set[str]:
     """Find Picard QualityYieldMetrics reports and parse their data"""
 
     # Set up vars
-    data_by_sample = {}
+    data_by_sample: dict[str, dict[str, int]] = {}
     expected_header = list(DESC.keys())
 
     # Go through logs and find Metrics
     for f in module.find_log_files("picard/quality_yield_metrics", filehandles=True):
         # Sample name from input file name by default.
-        s_name = f["s_name"]
+        s_name: str | None = f["s_name"]
 
-        for line in f["f"]:
+        handle = cast(TextIO, f["f"])
+        for line in handle:
             maybe_s_name = util.extract_sample_name(
                 module,
                 line,
@@ -49,7 +65,7 @@ def parse_reports(module):
                 continue
 
             if util.is_line_right_before_table(line, picard_class="QualityYieldMetrics"):
-                keys = f["f"].readline().strip("\n").split("\t")
+                keys = handle.readline().strip("\n").split("\t")
                 if keys != expected_header:
                     continue
 
@@ -57,37 +73,69 @@ def parse_reports(module):
                     log.debug(f"Duplicate sample name found in {f['fn']}! Overwriting: {s_name}")
                 module.add_data_source(f, s_name, section="QualityYieldMetrics")
 
-                vals = []
-                for v in f["f"].readline().strip("\n").split("\t"):
-                    try:
-                        v = int(v)
-                    except ValueError:
-                        pass
-                    vals.append(v)
-                data_by_sample[s_name] = dict(zip(keys, vals))
+                values = map(int, handle.readline().strip("\n").split("\t"))
+                data_by_sample[s_name] = dict(zip(keys, values, strict=True))
                 s_name = None
 
     data_by_sample = module.ignore_samples(data_by_sample)
     if not data_by_sample:
         return set()
 
-    # Superfluous function call to confirm that it is used in this module
-    # Replace None with actual version if it is available
     module.add_software_version(None)
 
-    # Write parsed data to a file
-    module.write_data_file(data_by_sample, f"multiqc_{module.anchor}_QualityYieldMetrics")
+    # Keep the exported Picard fields unchanged. Undefined percentages are left blank.
+    report_data: dict[SampleName | str, dict[ColumnKey | str, ValueT]] = {}
+    for sample, counts in data_by_sample.items():
+        report_data[sample] = {**counts}
+        for key, (denominator, _) in PERCENTAGES.items():
+            if counts[denominator]:
+                report_data[sample][f"PCT_{key}"] = 100 * counts[key] / counts[denominator]
 
-    # Add to the general stats table
-    headers = {
-        "TOTAL_READS": {
-            "title": f"{config.read_count_prefix} Reads",
-            "description": f"The total number of reads in the input file ({config.read_count_desc})",
-            "modify": lambda x: x * config.read_count_multiplier,
-            "scale": "Blues",
-            "shared_key": "read_count",
-        }
+    headers = _get_table_headers()
+    visible = {"TOTAL_READS", "PCT_Q30_BASES", "PCT_PF_Q30_BASES"}
+    stats_headers: dict[str, ColumnDict] = {
+        key: {**header, "hidden": key not in visible} for key, header in headers.items()
     }
-    module.general_stats_addcols(data_by_sample, headers, namespace="QualityYieldMetrics")
+    module.general_stats_addcols(report_data, stats_headers, namespace="QualityYieldMetrics")
 
-    return data_by_sample.keys()
+    module.add_section(
+        name="Quality Yield Metrics",
+        anchor=f"{module.anchor}-quality-yield-metrics",
+        description="Read counts, base quality and Q20 equivalent yield for all reads and reads passing filter (PF).",
+        plot=table.plot(
+            report_data,
+            headers,
+            pconfig=TableConfig(
+                id=f"{module.anchor}_quality_yield_metrics_table",
+                namespace="QualityYieldMetrics",
+                title=f"{module.name}: Quality Yield Metrics",
+                min=0,
+            ),
+        ),
+    )
+    module.write_data_file(data_by_sample, f"multiqc_{module.anchor}_QualityYieldMetrics")
+    return set(data_by_sample)
+
+
+def _get_table_headers() -> dict[str, ColumnDict]:
+    headers: dict[str, ColumnDict] = {}
+    for key, description in DESC.items():
+        title = key.replace("_", " ").title().replace("Pf ", "PF ")
+        header: ColumnDict = {"title": title, "description": description, "scale": "Blues"}
+        if key == "READ_LENGTH":
+            header.update({"suffix": " bp", "format": "{:,.0f}"})
+        else:
+            # Shared keys apply the configured count multipliers and unit suffixes.
+            header["shared_key"] = "read_count" if key.endswith("_READS") else "base_count"
+        headers[key] = header
+        if key in PERCENTAGES:
+            headers[f"PCT_{key}"] = {
+                "title": f"% {title}",
+                "description": PERCENTAGES[key][1],
+                "min": 0,
+                "max": 100,
+                "suffix": "%",
+                "format": "{:,.2f}",
+                "scale": "RdYlGn",
+            }
+    return headers
