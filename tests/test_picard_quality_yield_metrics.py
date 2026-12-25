@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 
 from multiqc import config, report
-from multiqc.modules.picard import MultiqcModule
 from multiqc.plots.violin import ViolinPlot
 from multiqc.types import ColumnKey, SampleGroup, SectionKey
 
@@ -25,7 +24,8 @@ def test_quality_yield_metrics(data_dir: Path, tmp_path: Path) -> None:
     config.preserve_module_raw_data = True
     report.analysis_files = [str(path) for path in files]
     report.search_files(["picard"])
-    module = MultiqcModule(tools=["QualityYieldMetrics"])
+    module_cls = config.avail_modules["picard"].load()
+    module = module_cls(tools=["QualityYieldMetrics"])
 
     assert module.saved_raw_data is not None
     raw = module.saved_raw_data["multiqc_picard_QualityYieldMetrics"]
