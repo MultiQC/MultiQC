@@ -232,6 +232,8 @@ def compress_number_lists_for_json(obj):
         try:
             # Try integer list first, because it does not accept floats.
             return array.array("q", obj)
+        except OverflowError:
+            return [compress_number_lists_for_json(v) for v in obj]
         except TypeError:
             pass
         try:
