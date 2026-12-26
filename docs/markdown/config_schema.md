@@ -3482,9 +3482,9 @@ Upload timeout in seconds when posting to MegaQC.
 
 ### `megaqc_upload`
 
-**Type**: <code>bool</code>
+**Type**: <code>bool</code> (default: `true`)
 
-Upload report data to MegaQC after generation. Requires megaqc_url and megaqc_access_token.
+Upload report data to MegaQC after generation, if megaqc_url is set.
 
 ## Performance & Debugging
 

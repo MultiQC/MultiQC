@@ -9,7 +9,7 @@ __lazy_modules__ = ["polars"]
 
 import json
 import logging
-from datetime import datetime
+from collections import Counter
 from pathlib import Path
 from typing import Any, cast
 
@@ -160,6 +160,22 @@ class LoadMultiqcData(BaseMultiqcModule):
             if metadata is None:
                 log.error(f"Failed to extract metadata from parquet file: {path}")
                 return
+
+            # Data sources first: the modules loop below pops name and anchor
+            if "data_sources" in metadata:
+                anchor_by_key: dict[str, str] = {}
+                labels = metadata.get("data_source_labels")
+                if labels is None:
+                    # Older files key data sources by module name
+                    modules = metadata.get("modules", [])
+                    name_counts = Counter(m["name"] for m in modules)
+                    anchor_by_key = {m["name"]: m["anchor"] for m in modules if name_counts[m["name"]] == 1}
+                    labels = {anchor_by_key.get(key, key): key for key in metadata["data_sources"]}
+                report.data_source_labels.update(labels)
+                for key, source_dict in metadata["data_sources"].items():
+                    anchor = anchor_by_key.get(key, key)
+                    for section_name, sources in source_dict.items():
+                        report.data_sources[anchor][section_name].update(sources)
 
             # Load modules
             if "modules" in metadata:
@@ -338,26 +354,6 @@ class LoadMultiqcData(BaseMultiqcModule):
                         if software_name not in self.collected_software_versions:
                             self.collected_software_versions[software_name] = []
                         self.collected_software_versions[software_name].extend(versions_list)
-
-            # Load data sources
-            if "data_sources" in metadata:
-                for mod_id, source_dict in metadata["data_sources"].items():
-                    for section_name, sources in source_dict.items():
-                        for sname, source in sources.items():
-                            report.data_sources[mod_id][section_name][sname] = source
-
-            # Set creation date
-            if "creation_date" in metadata:
-                try:
-                    # Convert the datetime to a Python datetime object
-                    if isinstance(metadata["creation_date"], datetime):
-                        report.creation_date = metadata["creation_date"]
-                    else:
-                        creation_date_str = str(metadata["creation_date"])
-                        # Use standard Python datetime parsing
-                        report.creation_date = datetime.fromisoformat(creation_date_str.replace("Z", "+00:00"))
-                except ValueError as e:
-                    log.error(f"Could not parse creation date: {metadata['creation_date']}, error: {e}")
 
             if "config" in metadata:
                 pass  # We do not load config, but keep the current one

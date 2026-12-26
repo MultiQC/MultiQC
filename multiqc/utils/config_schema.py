@@ -1073,7 +1073,7 @@ class MultiQCConfig(BaseModel):
             gt=0,
         )
         megaqc_upload: bool | None = cfg(
-            "Upload report data to MegaQC after generation. Requires megaqc_url and megaqc_access_token.",
+            "Upload report data to MegaQC after generation, if megaqc_url is set.",
         )
 
     with section("Performance & Debugging"):

@@ -49,7 +49,7 @@ class MultiqcModule(BaseMultiqcModule):
         self.add_software_version(None)
 
         # Write parsed report data to a file
-        self.write_data_file(self.tophat_data, "multiqc_tophat.txt")
+        self.write_data_file(self.tophat_data, "multiqc_tophat")
 
         # Basic Stats Table
         self.tophat_general_stats_table()

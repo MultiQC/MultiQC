@@ -1,11 +1,15 @@
+import math
 import multiprocessing
 import platform
+from typing import Any
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 from bs4 import BeautifulSoup
 
 from multiqc import config, report
+from multiqc.base_module import BaseMultiqcModule, SampleGroupingConfig
 from multiqc.core.exceptions import RunError
 from multiqc.core.update_config import ClConfig, update_config
 from multiqc.plots import bargraph, box, heatmap, linegraph, scatter, table, violin
@@ -18,7 +22,7 @@ from multiqc.plots.plot import (
     is_running_under_rosetta,
 )
 from multiqc.plots.table_object import ColumnDict, InputRow, render_html
-from multiqc.types import Anchor, ColumnKey, SampleName, SectionKey
+from multiqc.types import Anchor, ColumnKey, SampleGroup, SampleName, SectionKey
 from multiqc.validation import ModuleConfigValidationError
 
 
@@ -231,6 +235,82 @@ def test_table_escapes_sample_names_and_values():
     )
     assert payload not in html
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+def test_table_color_scale_skips_non_finite_values():
+    plot = table.plot(
+        data={
+            "s1": {"x": 1.5, "y": -2.0},
+            "s2": {"x": float("inf"), "y": float("-inf")},
+            "s3": {"x": float("nan"), "y": 3},
+        },
+        pconfig=table.TableConfig(id="table_inf", title="Table"),
+    )
+    assert isinstance(plot, Plot)
+    (section,) = plot.datasets[0].dt.section_by_id.values()
+    columns = section.column_by_key
+    assert (columns[ColumnKey("x")].dmin, columns[ColumnKey("x")].dmax) == (0, 1.5)
+    assert (columns[ColumnKey("y")].dmin, columns[ColumnKey("y")].dmax) == (-2.0, 3)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(np.int64(3), 3), (np.int32(3), 3), (np.uint64(3), 3), (np.float32(0.5), 0.5), (np.bool_(True), 1.0)],
+)
+def test_table_numpy_scalar_values(value, expected):
+    """Numpy scalars behave like the matching Python types instead of dropping the column."""
+    plot = table.plot(
+        data={"sample1": {"x": value, "y": 1}}, pconfig=table.TableConfig(id="table_numpy", title="Table")
+    )
+    assert isinstance(plot, Plot)
+    dt = plot.datasets[0].dt
+    assert [col_key for _, col_key, _ in dt.get_headers_in_order()] == ["x", "y"]
+    cell = next(iter(dt.section_by_id.values())).rows_by_sgroup[SampleGroup("sample1")][0].data[ColumnKey("x")]
+    assert cell.raw == expected
+    assert type(cell.raw) is type(expected)
+
+
+@pytest.mark.parametrize("value", [np.datetime64("2020-01-01T00:00:00.000000000"), np.timedelta64(5, "ns")])
+def test_input_row_drops_numpy_time_values(value):
+    assert InputRow(sample=SampleName("s1"), data={"x": value}).data == {}
+
+
+@pytest.mark.parametrize(
+    "value", [np.int64(2), np.float32(1.5), np.float64(1.5), np.bool_(True)], ids=lambda v: type(v).__name__
+)
+@pytest.mark.parametrize(
+    "make_plot",
+    [
+        lambda v: linegraph.plot({"s1": {v: v}}, {"id": "np_line", "title": "t"}),
+        lambda v: scatter.plot({"s1": {"x": v, "y": v}}, {"id": "np_scatter", "title": "t"}),
+        lambda v: bargraph.plot({"s1": {"a": v}}, None, {"id": "np_bar", "title": "t"}),
+        lambda v: box.plot({"s1": [v, v]}, {"id": "np_box", "title": "t"}),
+        lambda v: violin.plot({"s1": {"a": v}}, None, {"id": "np_violin", "title": "t"}),
+        lambda v: heatmap.plot([[v]], ["a"], ["b"], {"id": "np_heatmap", "title": "t"}),
+    ],
+    ids=["line", "scatter", "bar", "box", "violin", "heatmap"],
+)
+def test_plots_numpy_scalar_values(make_plot, value):
+    """Numpy scalars give the same plot as the matching Python values."""
+    expected = make_plot(value.item()).model_dump(mode="json")["datasets"]
+    report.reset()
+    assert _verify_rendered(make_plot(value)).model_dump(mode="json")["datasets"] == expected
+
+
+def test_general_stats_grouping_numpy_scalar_values():
+    """Merged rows of grouped samples average and sum numpy scalars instead of counting them as 0."""
+    module = BaseMultiqcModule(name="Test", anchor=Anchor("test"))
+    data: dict[str | SampleName, dict[str | ColumnKey, Any]] = {
+        "s1": {"x": np.int64(2), "n": np.int64(1)},
+        "s2": {"x": np.float32(4), "n": np.int64(3)},
+    }
+    rows = module.group_samples_and_average_metrics(
+        data,
+        SampleGroupingConfig(
+            explicit_groups={"g": ["s1", "s2"]}, cols_to_average=[ColumnKey("x")], cols_to_sum=[ColumnKey("n")]
+        ),
+    )
+    assert rows[SampleGroup("g")][0].data == {"x": 3.0, "n": 4.0}
 
 
 def test_table_cond_formatting_precedence():
@@ -690,6 +770,34 @@ def test_bar_plot_all_zero_cats():
         {"id": "test_bar_plot_all_zero_cats", "title": "Test: Bar Graph"},
     )
     assert plot is None
+
+
+def test_bar_plot_nan_and_inf_values():
+    """
+    Explicit NaN and infinity values should pass through instead of crashing
+    on the whole-number float check. NaN stays NaN, a sample with only NaN
+    values is dropped, and normal values are unchanged. Regression test
+    for #3852.
+    """
+    inputs = bargraph.BarPlotInputData.create(
+        {
+            "Sample1": {"Cat1": float("nan"), "Cat2": 2.0, "Cat3": 2.5},
+            "Sample2": {"Cat1": float("inf"), "Cat2": float("-inf"), "Cat3": 1},
+            "Sample3": {"Cat1": float("nan"), "Cat2": float("nan"), "Cat3": float("nan")},
+        },
+        pconfig={"id": "test_bar_plot_nan_and_inf_values", "title": "Test: Bar Graph"},
+    )
+    dataset = inputs.data[0]
+    assert SampleName("Sample3") not in dataset
+    sample1 = dataset[SampleName("Sample1")]
+    sample2 = dataset[SampleName("Sample2")]
+    assert math.isnan(sample1[bargraph.CatName("Cat1")])
+    assert sample1[bargraph.CatName("Cat2")] == 2
+    assert isinstance(sample1[bargraph.CatName("Cat2")], int)
+    assert sample1[bargraph.CatName("Cat3")] == 2.5
+    assert sample2[bargraph.CatName("Cat1")] == float("inf")
+    assert sample2[bargraph.CatName("Cat2")] == float("-inf")
+    assert sample2[bargraph.CatName("Cat3")] == 1
 
 
 def test_bar_plot_cats_dicts():

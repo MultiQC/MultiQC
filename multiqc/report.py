@@ -17,7 +17,7 @@ import os
 import re
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path, PosixPath
@@ -35,7 +35,7 @@ from multiqc.base_module import BaseMultiqcModule
 from multiqc.core import ai, log_and_rich, plot_data_store, tmp_dir
 from multiqc.core.exceptions import NoAnalysisFound
 from multiqc.core.log_and_rich import iterate_using_progress_bar
-from multiqc.core.tmp_dir import data_tmp_dir
+from multiqc.core.tmp_dir import data_tmp_dir, raw_data_tmp_dir
 from multiqc.plots.plot import NormalizedPlotInputData, Plot
 from multiqc.plots.table_object import Cell, ColumnDict, InputRow, SampleName, ValueT
 from multiqc.plots.violin import ViolinPlot
@@ -113,7 +113,8 @@ ai_pseudonym_map: dict[str, str] = {}
 ai_pseudonym_map_base64: str = ""
 
 # Following fields are preserved between interactive runs
-data_sources: dict[str, dict[str, dict[str, Any]]]
+data_sources: dict[str, dict[str, dict[str, Any]]]  # module anchor -> section -> sample name -> path
+data_source_labels: dict[str, str] = {}  # module anchor -> name to list its sources under in multiqc_sources.*
 html_ids_by_scope: dict[str | None, set[Anchor]] = defaultdict(set)
 
 # relative paths to parquet files to combine data from previous runs
@@ -156,6 +157,7 @@ def reset():
     global report_uuid
 
     global data_sources
+    global data_source_labels
     global html_ids_by_scope
     global plot_data
     global plot_by_id
@@ -219,6 +221,7 @@ def reset():
     ai_pseudonym_map = {}
     ai_pseudonym_map_base64 = ""
     data_sources = defaultdict(lambda: defaultdict(lambda: defaultdict()))
+    data_source_labels = {}
     html_ids_by_scope = defaultdict(set)
     plot_data = {}
     plot_by_id = {}
@@ -714,6 +717,23 @@ def search_files(sp_keys: list[str]):
 
     run_search_files(spatterns, searchfiles)
 
+    # A search path skipped by fn_ignore_dirs is usually an earlier run's multiqc_data/ that the user wants to load.
+    data_mod_id = ModuleId("multiqc_data")
+    data_sps = [sp for bucket in spatterns for sp in bucket.get(data_mod_id, [])]
+    for path in map(Path, analysis_files):
+        if path not in file_search_stats["skipped_directory_fn_ignore_dirs"]:
+            continue
+        data_files: list[Path] = []
+        for f in sorted(p for p in path.iterdir() if p.is_file()):
+            with SearchFile(f) as sf:
+                if any(search_file(sp, sf, data_mod_id) for sp in data_sps):
+                    data_files.append(f)
+        if data_files:
+            logger.warning(
+                f"Skipping '{path}': to load data from an earlier MultiQC run, pass the file instead: "
+                + ", ".join(str(f) for f in data_files),
+            )
+
 
 def search_file(
     pattern: SearchPattern,
@@ -822,22 +842,33 @@ def exclude_file(sp, f: SearchFile):
     return False
 
 
+def data_sources_by_label() -> dict[str, dict[str, dict[str, Any]]]:
+    """`data_sources` keyed by module name, as written to the data directory.
+
+    Modules that share a name (a module run twice with different anchors) are keyed by their anchors instead.
+    """
+    labels = {anchor: data_source_labels.get(anchor, anchor) for anchor in data_sources}
+    counts = Counter(labels.values())
+    return {label if counts[label] == 1 else anchor: data_sources[anchor] for anchor, label in labels.items()}
+
+
 def data_sources_tofile(data_dir: Path):
     fn = f"multiqc_sources.{config.data_format_extensions[config.data_format]}"
+    sources = data_sources_by_label()
     with open(data_dir / fn, "w", encoding="utf-8") as f:
         if config.data_format == "json":
-            json.dump(data_sources, f, indent=4, ensure_ascii=False)
+            json.dump(sources, f, indent=4, ensure_ascii=False)
         elif config.data_format == "yaml":
             # Unlike JSON, YAML represents defaultdicts as objects, so need to convert
             # them to normal dicts.
             # Use CSafeDumper for 3-4x faster serialization when libyaml is available
             Dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
-            yaml.dump(replace_defaultdicts(data_sources), f, default_flow_style=False, Dumper=Dumper)
+            yaml.dump(replace_defaultdicts(sources), f, default_flow_style=False, Dumper=Dumper)
         else:
             lines = [["Module", "Section", "Sample Name", "Source"]]
-            for mod in data_sources:
-                for sec in data_sources[mod]:
-                    for s_name, source in data_sources[mod][sec].items():
+            for mod in sources:
+                for sec in sources[mod]:
+                    for s_name, source in sources[mod][sec].items():
                         lines.append([mod, sec, s_name, source])
             body = "\n".join(["\t".join(line) for line in lines])
             print(body.encode("utf-8", "ignore").decode("utf-8"), file=f)
@@ -950,6 +981,7 @@ def write_data_file(
     fn: str,
     sort_cols: bool = False,
     data_format: str | None = None,
+    out_dir: Path | None = None,
 ):
     """
     Write a data file to the report directory. Will do nothing
@@ -958,6 +990,7 @@ def write_data_file(
     :param: fn - Desired filename. Directory will be prepended automatically.
     :param: sort_cols - Sort columns alphabetically
     :param: data_format - Output format. Defaults to config.data_format (usually tsv)
+    :param: out_dir - Directory to write to. Defaults to data_tmp_dir(), which is copied to multiqc_data
     :return: None
     """
 
@@ -1022,8 +1055,7 @@ def write_data_file(
 
     # Add relevant file extension to filename, save file.
     fn = f"{fn}.{config.data_format_extensions[data_format]}"
-    fpath = data_tmp_dir() / fn
-    assert data_tmp_dir() and data_tmp_dir().exists()
+    fpath = (out_dir or data_tmp_dir()) / fn
     with open(fpath, "w", encoding="utf-8", errors="ignore") as f:
         if data_format == "json":
             dump_json(data, f, indent=4, ensure_ascii=False)
@@ -1095,6 +1127,8 @@ def multiqc_dump_json(data_dir: Path):
                                     fl_sec = rows  # old format without grouping, in case if user plugins override it
                             flattened_sections[section_key] = fl_sec
                         val = flattened_sections
+                    elif name == "data_sources":
+                        val = data_sources_by_label()
                     elif name == "modules":
                         val = [
                             {
@@ -1134,14 +1168,14 @@ def multiqc_dump_json(data_dir: Path):
             config_analysis_dir_abs.append(str(os.path.abspath(config_analysis_dir)))
     exported_data["config_analysis_dir_abs"] = config_analysis_dir_abs
 
-    # Write to file
-    out_path = data_dir / "multiqc_data.json"
-    if config.data_dump_file:
-        with out_path.open("w") as f:
-            dump_json(exported_data, f, indent=4, ensure_ascii=False)
+    # MegaQC reads the upload from this file, so write it even without data_dump_file
+    upload = config.megaqc_url and config.megaqc_upload
+    out_path = (data_dir if config.data_dump_file else tmp_dir.get_tmp_dir()) / "multiqc_data.json"
+    with out_path.open("w") as f:
+        dump_json(exported_data, f, indent=4, ensure_ascii=False)
 
     # Add raw data - but instead of all in one, write key by key to avoid loading all in memory
-    if config.data_dump_file_write_raw or config.megaqc_url:
+    if config.data_dump_file_write_raw or upload:
         try:
             # Instead of storing in exported_data, write directly to file
             with open(out_path, "rb+") as fh:
@@ -1163,9 +1197,12 @@ def multiqc_dump_json(data_dir: Path):
                 fh.write(',\n    "report_saved_raw_data": {\n')
 
                 # Write each key's data individually
-                for i, key in enumerate(saved_raw_data_keys.keys()):
-                    if (json_path := data_dir / f"{key}.json").exists():
-                        fh.write(f'        "{key}": ')
+                raw_dir = raw_data_tmp_dir()
+                sep = ""
+                for key in saved_raw_data_keys:
+                    if (json_path := raw_dir / f"{key}.json").exists():
+                        fh.write(f'{sep}        "{key}": ')
+                        sep = ",\n"
                         # Stream the contents of the individual JSON file
                         with open(json_path, encoding="utf-8") as single_fh:
                             content = single_fh.read().strip()
@@ -1173,23 +1210,15 @@ def multiqc_dump_json(data_dir: Path):
                             content = content.replace("\n", "\n        ")
                             # Write the content
                             fh.write(content)
-                        # Add comma if not last item
-                        if i < len(saved_raw_data_keys) - 1:
-                            fh.write(",\n")
-                        else:
-                            fh.write("\n")
-
-                        # Clean up individual JSON file if no longer needed
-                        json_path.unlink()
 
                 # Close the JSON object
-                fh.write("    }\n")
+                fh.write("\n    }\n")
                 fh.write("}")
         except Exception as e:
             logger.warning(f"Couldn't write raw data to JSON file: {e}")
 
-        if config.megaqc_url:
-            megaqc.multiqc_api_post(out_path)
+    if upload:
+        megaqc.multiqc_api_post(out_path)
 
 
 def get_all_sections() -> list[Section]:
