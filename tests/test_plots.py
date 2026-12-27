@@ -1381,6 +1381,36 @@ def test_table_default_sort():
     assert sort_string == "[[2, 1], [1, 0]]"
 
 
+def test_disabled_table_column():
+    config.custom_table_header_config = {"general_stats_table": {"first-score": {"enabled": False}}}
+    first_score: ColumnDict = {"namespace": "First"}
+    plot = table.plot_with_sections(
+        data={
+            SectionKey("first"): {"sample": {"score": 97, "count": 8}, "only_disabled": {"score": 2}},
+            SectionKey("second"): {"sample": {"score": 5}},
+        },
+        headers={
+            SectionKey("first"): {
+                ColumnKey("score"): first_score,
+                ColumnKey("count"): {"hidden": True},
+            },
+            SectionKey("second"): {ColumnKey("score"): {"namespace": "Second"}},
+        },
+        pconfig=table.TableConfig(id="general_stats_table", title="Stats", save_file=True, raw_data_fn="stats"),
+    )
+    assert isinstance(plot, Plot)
+    dataset = plot.datasets[0]
+    assert "enabled" not in first_score  # Other tables can reuse the header
+    assert set(dataset.header_by_metric) == {"count", "second-score"}
+    with patch.object(report, "write_data_file") as write:
+        html, modal = render_html(dataset.dt, plot.anchor, Anchor("test"), Anchor("test"))
+    assert [td.text for td in BeautifulSoup(html, "html.parser").select("tbody td")] == ["8", "5"]
+    controls = BeautifulSoup(modal, "html.parser").select("input.mqc_table_col_visible")
+    assert [c["value"] for c in controls] == ["count", "second-score"]
+    assert not controls[0].has_attr("checked")
+    write.assert_any_call({"sample": {"count": 8, "second-score": 5}}, "stats")
+
+
 def test_table_custom_plot_config_hidden(reset):
     """
     Test that custom_plot_config can set column properties at the table level.
