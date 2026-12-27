@@ -218,6 +218,23 @@ def test_table_all_columns_hidden(simple):
         assert not any(control.has_attr("checked") for control in controls)
 
 
+@pytest.mark.parametrize("simple", [True, False])
+def test_table_empty_columns_between_values(simple):
+    config.simple_output = simple
+    plot = table.plot(
+        {"sample": {"first": 0, "blank": " ", "last": 2, "missing": None}},
+        pconfig=table.TableConfig(id="stats", title="Stats", defaultsort=[{"column": "last"}]),
+    )
+    assert isinstance(plot, Plot)
+    html, modal = render_html(plot.datasets[0].dt, plot.anchor, Anchor("test"), Anchor("test"))
+    soup = BeautifulSoup(html, "html.parser")
+    assert [th.text for th in soup.select("thead th")] == ["Sample Name", "first", "last"]
+    assert [td.text for td in soup.select("tbody td")] == ["0", "2"]
+    if not simple:
+        assert soup.select_one('table[data-sortlist="[[2, 1]]"]')
+        assert len(BeautifulSoup(modal, "html.parser").select("input.mqc_table_col_visible")) == 2
+
+
 def test_table_escapes_sample_names_and_values():
     """Sample names and cell values come from tool output, so must not inject HTML."""
     payload = "<img src=x onerror=alert(1)>"
