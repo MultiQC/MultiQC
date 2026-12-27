@@ -644,6 +644,7 @@ single_header = {
     "cond_formatting_colours": None,  # Styles for conditional formatting of table cell values
     "shared_key": None,  # See below for description
     "modify": None,  # Lambda function to modify values
+    "enabled": True,  # Set to False to omit the column from the table and its data file
     "hidden": False,  # Set to True to hide the column on page load
 }
 ```

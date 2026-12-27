@@ -80,6 +80,7 @@ class ColumnDict(TypedDict, total=False):
     title: str
     description: str
     scale: str | bool
+    enabled: bool
     hidden: bool
     placement: float
     namespace: str
@@ -114,6 +115,7 @@ class ColumnMeta(ValidatedConfig):
     title: str
     description: str
     scale: str | bool
+    enabled: bool = Field(True, exclude=True)
     hidden: bool = False
     placement: float = 1000
     namespace: str = ""
@@ -145,12 +147,15 @@ class ColumnMeta(ValidatedConfig):
         pconfig: TableConfig,  # plot config dictionary
         table_anchor: Anchor,
     ) -> "ColumnMeta":
-        # Overwrite any header config if set in config
+        # Keep the generated ID stable across renders, but only disable a shared header in this table.
+        original = col_dict
         header_config = None
         for _id in [table_anchor, pconfig.id]:  # Back-compatibility using pconfig.id instead of table_anchor
             if _header_config := config.custom_table_header_config.get(_id, {}):
                 header_config = _header_config
                 if col_config := header_config.get(col_key, {}):
+                    if "enabled" in col_config:
+                        col_dict = col_dict.copy()
                     for custom_k, custom_v in col_config.items():
                         col_dict[custom_k] = custom_v  # type: ignore
                 break
@@ -166,12 +171,14 @@ class ColumnMeta(ValidatedConfig):
             if namespace:
                 ns_slugified = re.sub(r"\W+", "_", str(namespace)).strip().strip("_").lower()
                 _rid = f"{ns_slugified}-{_rid}"
-            col_dict["clean_rid"] = ColumnAnchor(report.save_htmlid(_rid, scope=table_anchor))
+            col_dict["clean_rid"] = original["clean_rid"] = ColumnAnchor(report.save_htmlid(_rid, scope=table_anchor))
         if "rid" not in col_dict:
             col_dict["rid"] = col_dict["clean_rid"]
 
         # Additionally override the header config assuming rid is used (for legacy docs)
         if header_config and (col_config := header_config.get(col_dict["clean_rid"], {})):
+            if "enabled" in col_config:
+                col_dict = col_dict.copy()
             for custom_k, custom_v in col_config.items():
                 col_dict[custom_k] = custom_v  # type: ignore
 
@@ -425,9 +432,11 @@ class DataTable(BaseModel):
                 rows_by_sname__with_nulls, header_by_key, pconfig
             )
             for col_key, col_dict in col_dict_by_key_copy.items():
-                column_by_key[col_key] = ColumnMeta.create(
+                column = ColumnMeta.create(
                     col_dict=col_dict, col_key=col_key, sec_idx=sec_idx, pconfig=pconfig, table_anchor=table_anchor
                 )
+                if column.enabled:
+                    column_by_key[col_key] = column
 
             # Filter out null values and columns that are not present in column_by_key,
             # and apply "modify" and "format" to values. Will generate non-null data and str data.

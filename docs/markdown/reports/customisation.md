@@ -805,6 +805,21 @@ The table ID is shown at the top of the modal window. The _ID_ column shows the 
 ![Table: configure columns button](../../../docs/images/table_header_ids.png)
 :::
 
+### Removing a column
+
+Set `enabled: false` to leave a column out of the table, _Configure Columns_, the violin plot and the table's data file.
+This example removes the column with ID `toolname-score` from General Statistics.
+
+```yaml
+custom_table_header_config:
+  general_stats_table:
+    toolname-score:
+      enabled: false
+```
+
+This setting applies to the table. The module can still report the same values in other plots and data files.
+To let readers turn the column back on, use [column visibility](#hiding-columns) instead.
+
 ### Hiding columns
 
 Report tables such as the General Statistics table can get quite wide. To help with this,
