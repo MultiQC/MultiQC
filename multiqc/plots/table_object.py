@@ -9,7 +9,7 @@ import logging
 import math
 import re
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -898,12 +898,14 @@ def render_html(
             cond_formatting_colours.update(cfc)
 
         # Add the data table cells
+        has_values = False
         section = list(dt.section_by_id.values())[idx]
         for group_name, group_rows in section.rows_by_sgroup.items():
             for row_idx, row in enumerate(group_rows):
                 if col_key not in row.data:
                     continue
 
+                has_values = True
                 val: ValueT = row.data[col_key].mod
                 valstr: str = row.data[col_key].fmt
 
@@ -1044,10 +1046,7 @@ def render_html(
                 )
 
         # Remove header if we don't have any filled cells for it
-        sum_vals = 0
-        for rows_by_sample in group_to_sample_to_anchor_to_td.values():
-            sum_vals += sum([len(rows) for rows in rows_by_sample.values()])
-        if sum_vals == 0:
+        if not has_values:
             if header.hidden:
                 hidden_cols -= 1
             col_to_th.pop(col_anchor, None)
@@ -1228,7 +1227,7 @@ def render_html(
         """
 
     # Build the table itself
-    sortlist = "" if static_output else _get_sortlist_js(dt)
+    sortlist = "" if static_output else _get_sortlist_js(dt, col_to_th.keys())
     collapse_class = (
         "mqc-table-collapse" if len(group_to_sample_to_anchor_to_td) > 10 and config.collapse_tables else ""
     )
@@ -1350,7 +1349,7 @@ def _configuration_modal(table_anchor: str, title: str, trows: str, violin_ancho
     </div> </div> </div>"""
 
 
-def _get_sortlist_js(dt: DataTable) -> str:
+def _get_sortlist_js(dt: DataTable, rendered_columns: Collection[ColumnAnchor] | None = None) -> str:
     """
     Custom column sorting order string for JavaScript table plot property.
 
@@ -1375,6 +1374,8 @@ def _get_sortlist_js(dt: DataTable) -> str:
         return ""
 
     headers = dt.get_headers_in_order()
+    if rendered_columns is not None:
+        headers = [h for h in headers if h[2].clean_rid in rendered_columns]
     sortlist: list[tuple[int, int]] = []
 
     # defaultsort is a list of {column, direction} objects
