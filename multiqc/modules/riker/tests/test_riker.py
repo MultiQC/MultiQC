@@ -164,7 +164,8 @@ def run_riker_module(tmp_path):
         report.search_files(["riker"])
         return MultiqcModule()
 
-    return _run
+    yield _run
+    report.reset()
 
 
 def _assert_one_sample_for_tool(module, tool: str, expected: str):
