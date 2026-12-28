@@ -2,15 +2,16 @@
 
 Each file has one row per (stratifier, covariate) combination, e.g. error rate by base
 quality ('bq') or by read cycle. The row where both are 'all' holds the overall metrics for
-the sample, and is the one reported here.
+the sample. Those are reported for every file, and mismatches are also plotted by read cycle.
 
 """
 
 import logging
+from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
-from multiqc.plots import bargraph
+from multiqc.plots import bargraph, linegraph
 from multiqc.plots.bargraph import BarPlotConfig
 
 from .util import read_tsv, to_float, to_int
@@ -110,7 +111,80 @@ def _parse_mismatch(module) -> set:
     }
     module.general_stats_addcols(data_by_sample, headers, namespace="error")
     module.write_data_file(data_by_sample, f"multiqc_{module.anchor}_error_mismatch")
+    _plot_mismatch_by_cycle(module, samples=set(data_by_sample))
     return set(data_by_sample.keys())
+
+
+def _read_mismatch_by_cycle(module, samples: set[str]) -> dict[str, dict[int, float]]:
+    """
+    Collect the mismatch percentage at each cycle, with read 1 and read 2 as separate samples.
+
+    The `cycle` rows combine both reads, so they are only used if a sample has no `read_num,cycle`
+    rows. That is the case for unpaired reads, because riker gives them no read number.
+    """
+    data_by_sample: dict[str, dict[int, float]] = {}
+
+    for f in module.find_log_files("riker/error_mismatch", filehandles=True):
+        rows_by_sample: dict[str, dict[str, dict[int, float]]] = defaultdict(lambda: defaultdict(dict))
+        for row in read_tsv(f["f"], source=f["fn"]):
+            if row["stratifier"] not in ("cycle", "read_num,cycle"):
+                continue
+            sample = row["sample"]
+            read, _, cycle = row["covariate"].rpartition(",")
+            try:
+                rate = 100.0 * to_int(row["error_bases"]) / to_int(row["total_bases"])
+                rows_by_sample[sample][read][to_int(cycle)] = rate
+            except ValueError as e:
+                log.warning(f"riker: skipping row in {f['fn']} for sample {sample}: {e}")
+
+        for sample, by_read in rows_by_sample.items():
+            s_name = module.clean_s_name(sample, f)
+            if s_name not in samples:
+                continue
+            both_reads = by_read.pop("", {})
+            for read, by_cycle in by_read.items() or [("", both_reads)]:
+                # riker sorts the cycles as text: 1, 10, 100, 101.
+                data_by_sample[f"{s_name}_{read}" if read else s_name] = dict(sorted(by_cycle.items()))
+
+    return data_by_sample
+
+
+def _plot_mismatch_by_cycle(module, samples: set[str]) -> None:
+    data_by_sample = _read_mismatch_by_cycle(module, samples)
+    if not data_by_sample:
+        return
+
+    pconfig = {
+        "id": f"{module.anchor}_error_mismatch_by_cycle",
+        "title": f"{module.name}: Mismatch rate by cycle",
+        "ylab": "Mismatch rate (%)",
+        "xlab": "Cycle",
+        "x_decimals": False,
+        "ymin": 0,
+        "tt_label": "<b>cycle {point.x}</b>: {point.y:.4f} %",
+    }
+    module.add_section(
+        name="Mismatch rate by cycle",
+        anchor=f"{module.anchor}-error-mismatch-by-cycle",
+        description=(
+            "Percentage of aligned bases that mismatch the reference at each cycle, from riker's `error` tool. "
+            "Read 1 and read 2 are shown as separate samples."
+        ),
+        helptext="""
+            Riker compares each aligned base to the reference, and counts the mismatches at each
+            cycle of the read. Cycle 1 is the first base that was sequenced, also for reads that
+            align to the reverse strand.
+
+            The rate usually goes up toward the end of the read, as the base quality goes down. A
+            high rate in the first few cycles can come from DNA damage or from end repair during
+            library preparation. A spike at a single cycle can be a problem with the sequencing run.
+
+            Real variants are counted as mismatches too, unless they are excluded with `--vcf`. They
+            raise the rate at all cycles by about the same amount.
+        """,
+        plot=linegraph.plot(data_by_sample, pconfig),
+    )
+    module.write_data_file(data_by_sample, f"multiqc_{module.anchor}_error_mismatch_by_cycle")
 
 
 def _parse_indel(module) -> set:

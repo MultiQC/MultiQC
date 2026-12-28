@@ -164,7 +164,8 @@ def run_riker_module(tmp_path):
         report.search_files(["riker"])
         return MultiqcModule()
 
-    return _run
+    yield _run
+    report.reset()
 
 
 def _assert_one_sample_for_tool(module, tool: str, expected: str):
@@ -326,6 +327,60 @@ def test_error_mismatch(run_riker_module):
     assert row["error_bases"] == 3571590
     assert row["frac_error"] == 0.00079
     assert row["q_score"] == 31.02
+
+
+def _mismatch_rows(*rows: tuple[str, str, int, int]) -> str:
+    """Rows for the mismatch file from (stratifier, covariate, total_bases, error_bases)."""
+    return "".join(
+        f"HG00240\t{stratifier}\t{covariate}\t{total}\t{errors}\t0.000000\t0.00\n"
+        for stratifier, covariate, total, errors in rows
+    )
+
+
+def _plotted_mismatch_by_cycle() -> dict[str, list]:
+    plot = report.plot_by_id["riker_error_mismatch_by_cycle"]
+    return {line.name: [(x, pytest.approx(y)) for x, y in line.pairs] for line in plot.datasets[0].lines}
+
+
+def test_error_mismatch_by_cycle(run_riker_module):
+    """Read 1 and read 2 are separate lines."""
+    rows = _mismatch_rows(
+        ("cycle", "1", 2000, 30),
+        ("read_num,cycle", "R1,1", 1000, 10),
+        ("read_num,cycle", "R1,10", 800, 0),
+        ("read_num,cycle", "R1,2", 1000, 5),
+        ("read_num,cycle", "R2,1", 1000, 20),
+        ("read_num,gc", "R1,3", 1000, 900),
+    )
+    run_riker_module("HG00240.error-mismatch.txt", ERROR_MISMATCH_TSV + rows)
+    assert _plotted_mismatch_by_cycle() == {
+        "HG00240_R1": [(1, 1.0), (2, 0.5), (10, 0.0)],
+        "HG00240_R2": [(1, 2.0)],
+    }
+
+
+def test_error_mismatch_by_cycle_unpaired(run_riker_module):
+    """Unpaired reads have no read number, so only the `cycle` rows are there."""
+    rows = _mismatch_rows(("cycle", "1", 2000, 30), ("cycle", "2", 2000, 10))
+    run_riker_module("HG00240.error-mismatch.txt", ERROR_MISMATCH_TSV + rows)
+    assert _plotted_mismatch_by_cycle() == {"HG00240": [(1, 1.5), (2, 0.5)]}
+
+
+def test_error_mismatch_by_cycle_ignored_sample(run_riker_module, monkeypatch):
+    """The `_R1` and `_R2` lines of an ignored sample are left out too."""
+    from multiqc import config
+
+    monkeypatch.setattr(config, "sample_names_ignore", ["HG00240"])
+    other = ERROR_MISMATCH_TSV.splitlines(keepends=True)[1].replace("HG00240", "HG03953")
+    rows = _mismatch_rows(("read_num,cycle", "R1,1", 1000, 10))
+    run_riker_module(
+        "HG00240.error-mismatch.txt", ERROR_MISMATCH_TSV + other + rows + rows.replace("HG00240", "HG03953")
+    )
+    assert _plotted_mismatch_by_cycle() == {"HG03953_R1": [(1, 1.0)]}
+
+
+def test_error_mismatch_without_cycles_has_no_section(run_riker_module):
+    assert run_riker_module("HG00240.error-mismatch.txt", ERROR_MISMATCH_TSV).sections == []
 
 
 def test_error_indel(run_riker_module):
