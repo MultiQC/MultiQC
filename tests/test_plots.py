@@ -1,3 +1,4 @@
+import json
 import math
 import multiprocessing
 import platform
@@ -93,6 +94,31 @@ def test_linegraph():
 
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][0]["pairs"]) == 2
     assert len(report.plot_data[plot.anchor]["datasets"][0]["lines"][1]["pairs"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("data_format", "data", "extra_series", "expected"),
+    [
+        ("csv", {"A": {10: 0, 20: 2}, "B": {10: 3, 20: 4}}, None, "Sample,10,20\nA,0,2\nB,3,4\n"),
+        ("tsv", {"A": {10: 0, 20: 2}, "B": {15: 3}}, None, "A\tX\t10\t20\nA\tY\t0\t2\nB\tX\t15\nB\tY\t3\n"),
+        (
+            "json",
+            {"A": {"start": 0, "end": 2}},
+            Series(name="reference", pairs=[("start", 0), ("start", 3)]),
+            {"A": {"start": 0, "end": 2}, "reference": [["start", 0], ["start", 3]]},
+        ),
+    ],
+    ids=["shared-axis", "different-axes", "categorical-with-reference"],
+)
+def test_linegraph_data_file(monkeypatch, tmp_path, data_format, data, extra_series, expected):
+    monkeypatch.setattr(report, "data_tmp_dir", lambda: tmp_path)
+    config.data_format = data_format
+    plot = linegraph.plot(data, LinePlotConfig(id="linegraph", title="Line Graph", extra_series=extra_series))
+    assert isinstance(plot, linegraph.LinePlot)
+    plot.save_data_files()
+
+    content = (tmp_path / f"linegraph.{config.data_format_extensions[data_format]}").read_text()
+    assert (json.loads(content) if data_format == "json" else content) == expected
 
 
 @pytest.mark.parametrize(

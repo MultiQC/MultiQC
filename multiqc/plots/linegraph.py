@@ -6,7 +6,6 @@ __lazy_modules__ = ["polars", "natsort"]
 import json
 import logging
 import math
-import os
 import random
 from collections.abc import Mapping, Sequence
 from typing import Any, Generic, Literal, TypeVar, Union, cast
@@ -264,42 +263,23 @@ class Dataset(BaseDataset, Generic[KeyT, ValT]):
         return fig
 
     def save_data_file(self) -> None:
-        y_by_x_by_sample: dict[str, dict[float | str, Any]] = {}
-        last_cats = None
-        shared_cats = True
+        if self.lines and config.data_format in ("tsv", "csv"):
+            # A single header only works when every series has the same ordered x values.
+            xs = [x for x, _ in self.lines[0].pairs]
+            if len(set(xs)) != len(xs) or any([x for x, _ in series.pairs] != xs for series in self.lines[1:]):
+                rows: list[list[str]] = []
+                for line in self.lines:
+                    rows.append([line.name, "X"] + [str(x) for x, _ in line.pairs])
+                    rows.append([line.name, "Y"] + [str(y) for _, y in line.pairs])
+                report.write_data_file(rows, self.uid)
+                return
+
+        data: dict[str, dict[KeyT, ValT] | list[tuple[KeyT, ValT]]] = {}
         for series in self.lines:
-            y_by_x_by_sample[series.name] = {}
-
-            # Check to see if all categories are the same
-            if len(series.pairs) > 0 and isinstance(series.pairs[0], list):
-                if last_cats is None:
-                    last_cats = [x[0] for x in series.pairs]
-                elif last_cats != [x[0] for x in series.pairs]:
-                    shared_cats = False
-
-            for i, x in enumerate(series.pairs):
-                if isinstance(x, list):
-                    y_by_x_by_sample[series.name][x[0]] = x[1]
-                else:
-                    try:
-                        y_by_x_by_sample[series.name][self.dconfig["categories"][i]] = x
-                    except (ValueError, KeyError, IndexError):
-                        y_by_x_by_sample[series.name][str(i)] = x
-
-        # Custom tsv output if the x-axis varies
-        if not shared_cats and config.data_format in ["tsv", "csv"]:
-            sep = "\t" if config.data_format == "tsv" else ","
-            fout = ""
-            for series in self.lines:
-                fout += series.name + sep + "X" + sep + sep.join([str(x[0]) for x in series.pairs]) + "\n"
-                fout += series.name + sep + "Y" + sep + sep.join([str(x[1]) for x in series.pairs]) + "\n"
-
-            fn = f"{self.uid}.{config.data_format_extensions[config.data_format]}"
-            fpath = os.path.join(report.data_tmp_dir(), fn)
-            with open(fpath, "w", encoding="utf-8") as f:
-                f.write(fout.encode("utf-8", "ignore").decode("utf-8"))
-        else:
-            report.write_data_file(y_by_x_by_sample, self.uid)
+            by_x = dict(series.pairs)
+            # An extra series can have repeated x values, for example a vertical reference line.
+            data[series.name] = by_x if len(by_x) == len(series.pairs) else list(series.pairs)
+        report.write_data_file(data, self.uid)
 
     def format_dataset_for_ai_prompt(self, pconfig: PConfig, keep_hidden: bool = True) -> str:
         xsuffix = self.layout.get("xaxis", {}).get("ticksuffix", "")
