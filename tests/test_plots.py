@@ -353,6 +353,22 @@ def test_violin():
     )
 
 
+def test_violin_data_file_keeps_all_rows_when_downsampled(monkeypatch, tmp_path):
+    monkeypatch.setattr(report, "data_tmp_dir", lambda: tmp_path)
+    config.violin_downsample_after = 2
+    plot = violin.plot(
+        data={"A": {"score": 0}, "B": {"score": 1, "rank": 2}, "C": {"score": 2, "rank": 1}, "D": {"score": 3}},
+        headers={"score": {"title": "Score", "modify": lambda value: value * 10}, "rank": {"title": "Rank"}},
+        pconfig=table.TableConfig(id="violin", title="Violin"),
+    )
+    assert isinstance(plot, violin.ViolinPlot)
+    plot.save_data_files()
+
+    assert (tmp_path / "violin.txt").read_text() == "Sample\tScore\tRank\nA\t0\t\nB\t10\t2\nC\t20\t1\nD\t30\t\n"
+    dataset = plot.datasets[0]
+    assert len(dataset.violin_value_by_sample_by_metric[dataset.metrics[0]]) == 2
+
+
 def test_heatmap():
     _verify_rendered(
         heatmap.plot(

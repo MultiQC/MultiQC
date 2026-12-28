@@ -801,12 +801,23 @@ class Dataset(BaseDataset):
         return fig
 
     def save_data_file(self) -> None:
-        data: dict[str, dict[str, int | float | str | None]] = {}
-        for metric in self.metrics:
-            values_by_sample = self.violin_value_by_sample_by_metric[metric]
-            title = self.header_by_metric[metric].title
-            for sample, value in values_by_sample.items():
-                data.setdefault(sample, {})[title] = value
+        # Downsampling is for display only. Export the same modified values from the full table.
+        data: dict[str, dict[str, ValueT]] = {}
+        sections = list(self.dt.section_by_id.values())
+        for idx, key, header in self.dt.get_headers_in_order():
+            if header.clean_rid not in self.violin_value_by_sample_by_metric:
+                continue
+            values = {
+                row.sample: row.data[key].mod
+                for rows in sections[idx].rows_by_sgroup.values()
+                for row in rows
+                if key in row.data
+            }
+            numeric = all(isinstance(value, (int, float)) for value in values.values())
+            for sample, value in values.items():
+                if numeric and isinstance(value, float) and not math.isfinite(value):
+                    continue
+                data.setdefault(sample, {})[header.title] = value
 
         report.write_data_file(data, self.uid)
 
