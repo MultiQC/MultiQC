@@ -568,7 +568,9 @@ class Dataset(BaseDataset):
             values_are_integer = all(isinstance(v, int) for v in value_by_sample.values())
             if values_are_numeric:
                 # Remove NaN and Inf values
-                value_by_sample = {s: v for s, v in value_by_sample.items() if np.isfinite(v)}
+                value_by_sample = {
+                    s: v for s, v in value_by_sample.items() if not isinstance(v, float) or math.isfinite(v)
+                }
                 if not value_by_sample:
                     logger.warning(f"All values are NaN or Inf for metric: {column.title}")
                     continue

@@ -237,6 +237,17 @@ def test_table_escapes_sample_names_and_values():
     assert "&lt;img src=x onerror=alert(1)&gt;" in html
 
 
+def test_violin_keeps_large_integers():
+    count = 2**64 + 1
+    plot = table.plot(
+        {"A": {"count": count}, "B": {"count": float("inf")}},
+        pconfig=table.TableConfig(id="counts", title="Counts"),
+    )
+    assert isinstance(plot, violin.ViolinPlot)
+    dataset = plot.datasets[0]
+    assert dataset.violin_value_by_sample_by_metric[dataset.metrics[0]] == {"A": count}
+
+
 def test_table_color_scale_skips_non_finite_values():
     plot = table.plot(
         data={
