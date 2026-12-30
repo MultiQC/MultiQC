@@ -7,6 +7,18 @@ from multiqc.plots import bargraph, linegraph, table
 
 log = logging.getLogger(__name__)
 
+# ngsderive v4 renamed the junction-annotation summary columns to CamelCase.
+JUNCTION_V4_KEY_MAP = {
+    "TotalJunctions": "total_junctions",
+    "TotalSpliceEvents": "total_splice_events",
+    "KnownJunctions": "known_junctions",
+    "PartialNovelJunctions": "partial_novel_junctions",
+    "CompleteNovelJunctions": "complete_novel_junctions",
+    "KnownSplicedReads": "known_spliced_reads",
+    "PartialNovelSplicedReads": "partial_novel_spliced_reads",
+    "CompleteNovelSplicedReads": "complete_novel_spliced_reads",
+}
+
 
 def _parse_pct(value: str) -> float:
     """
@@ -85,6 +97,7 @@ class MultiqcModule(BaseMultiqcModule):
                 f,
                 "junctions",
                 expected_header_count_junctions,
+                key_map=JUNCTION_V4_KEY_MAP,
             )
 
         self.strandedness = self.ignore_samples(self.strandedness)
@@ -139,7 +152,7 @@ class MultiqcModule(BaseMultiqcModule):
         f.seek(0)
         return {"dialect": dialect}
 
-    def parse(self, sample_dict, found_file, subcommand, expected_header_count):
+    def parse(self, sample_dict, found_file, subcommand, expected_header_count, key_map=None):
         kwargs = self.probe_file_for_dictreader_kwargs(io.StringIO(found_file["f"]), expected_header_count)
         for row in csv.DictReader(io.StringIO(found_file["f"]), **kwargs):
             if not row.get("File"):
@@ -148,6 +161,8 @@ class MultiqcModule(BaseMultiqcModule):
             if sample_name in sample_dict:
                 log.debug(f"Duplicate sample name found! Overwriting: {sample_name}")
 
+            if key_map:
+                row = {key_map.get(k, k): v for k, v in row.items()}
             sample_dict[sample_name] = row
             self.add_data_source(f=found_file, s_name=sample_name)
 
