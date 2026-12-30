@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 
 from multiqc.base_module import BaseMultiqcModule, ModuleNoSamplesFound
 from multiqc.plots import linegraph
@@ -8,6 +9,18 @@ log = logging.getLogger(__name__)
 
 
 class MultiqcModule(BaseMultiqcModule):
+    """
+    The module reads the `dmgprof.json` files of DamageProfiler, and the `damageprofiler-rs.json`
+    files that the `profile` command of
+    [damageprofiler-rs](https://github.com/apeltzer/damageprofiler-rs), a Rust rewrite of
+    DamageProfiler, writes. Both are shown in the same plots and columns.
+
+    For damageprofiler-rs, the numbers are those of all reads, without the groups of `--by`. At the
+    3' end, the substitution shown is the one that damage causes in the kind of library given with
+    `--library`: G>A for double-stranded and C>T for single-stranded libraries. Samples are named
+    after the input file, or after the output folder if the input was standard input.
+    """
+
     def __init__(self):
         super().__init__(
             name="DamageProfiler",
@@ -21,6 +34,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         # Init empty dictionaries
         self.threepGtoAfreq_data = {}
+        self.threepCtoTfreq_data = {}  # Single-stranded libraries, damageprofiler-rs only
         self.fivepCtoTfreq_data = {}
         self.lgdist_fw_data = {}
         self.lgdist_rv_data = {}
@@ -32,6 +46,7 @@ class MultiqcModule(BaseMultiqcModule):
 
         # Filter to strip out ignored sample names
         self.threepGtoAfreq_data = self.ignore_samples(self.threepGtoAfreq_data)
+        self.threepCtoTfreq_data = self.ignore_samples(self.threepCtoTfreq_data)
         self.fivepCtoTfreq_data = self.ignore_samples(self.fivepCtoTfreq_data)
         self.lgdist_fw_data = self.ignore_samples(self.lgdist_fw_data)
         self.lgdist_rv_data = self.ignore_samples(self.lgdist_rv_data)
@@ -45,6 +60,8 @@ class MultiqcModule(BaseMultiqcModule):
 
         # Basic Stats Table, use generic function to add data to general table
         self.dmgprof_misinc_stats(self.threepGtoAfreq_data, "3 Prime", "G>A")
+        if len(self.threepCtoTfreq_data) > 0:
+            self.dmgprof_misinc_stats(self.threepCtoTfreq_data, "3 Prime", "C>T")
         self.dmgprof_misinc_stats(self.fivepCtoTfreq_data, "5 Prime", "C>T")
         self.add_summary_metrics(self.summary_metrics_data)
 
@@ -57,6 +74,16 @@ class MultiqcModule(BaseMultiqcModule):
                 This plot shows the frequency of G>A substitutions at the 3' read ends. Typically, one would observe high substitution percentages for ancient DNA, whereas modern DNA does not show these in higher extents.
                 """,
                 plot=self.threeprime_plot(),
+            )
+        if len(self.threepCtoTfreq_data) > 0:
+            self.add_section(
+                name="3P misincorporation plot (single-stranded libraries)",
+                anchor="damageprofiler-threeprime-c-to-t",
+                description="3' misincorporation plot for C>T substitutions in single-stranded libraries",
+                helptext="""
+                This plot shows the frequency of C>T substitutions at the 3' read ends. In single-stranded libraries, ancient DNA damage shows as C>T at both ends, whereas in double-stranded libraries it shows as G>A at the 3' end. Typically, one would observe high substitution percentages for ancient DNA, whereas modern DNA does not show these in higher extents.
+                """,
+                plot=self.threeprime_c_to_t_plot(),
             )
         if len(self.fivepCtoTfreq_data) > 0:
             self.add_section(
@@ -94,6 +121,10 @@ class MultiqcModule(BaseMultiqcModule):
             log.warning(f"Could not parse DamageProfiler JSON: '{f['fn']}': {e}")
             return
 
+        if parsed_json.get("tool_name") == "damageprofiler-rs":
+            self.parse_damageprofiler_rs(f, parsed_json)
+            return
+
         # Get sample name from JSON first
         s_name = self.clean_s_name(parsed_json["metadata"]["sample_name"], f)
         self.add_data_source(f, s_name)
@@ -116,6 +147,42 @@ class MultiqcModule(BaseMultiqcModule):
 
         # Add summary metrics
         self.summary_metrics_data[s_name] = parsed_json["summary_stats"]
+
+    def parse_damageprofiler_rs(self, f, parsed_json):
+        """Save the numbers of all reads from the JSON summary of damageprofiler-rs `profile`"""
+        format_version = parsed_json["format_version"]
+        if format_version.split(".")[0] != "1":
+            log.warning(f"Skipping '{f['fn']}': unsupported damageprofiler-rs format version {format_version}")
+            return
+
+        input_name = parsed_json["input"]
+        if input_name == "-":
+            input_name = Path(f["root"]).resolve().name
+        s_name = self.clean_s_name(Path(input_name).name, f)
+        self.add_data_source(f, s_name)
+        self.add_software_version(
+            parsed_json["tool_version"],
+            s_name,
+            software_name="damageprofiler-rs",
+            license="GNU General Public License v3.0 or later",
+            license_url="https://github.com/apeltzer/damageprofiler-rs/blob/main/LICENSE",
+            doi=[],
+        )
+
+        # The first stratum is always all reads, the others are the groups of --by
+        all_reads = parsed_json["strata"][0]
+        self.fivepCtoTfreq_data[s_name] = all_reads["damage"]["5p"]["C>T"]
+        substitution = all_reads["deamination"]["3p"]["substitution"]
+        threep_data = self.threepCtoTfreq_data if substitution == "C>T" else self.threepGtoAfreq_data
+        threep_data[s_name] = all_reads["damage"]["3p"][substitution]
+        self.lgdist_fw_data[s_name] = dict(all_reads["lengths"]["+"])
+        self.lgdist_rv_data[s_name] = dict(all_reads["lengths"]["-"])
+
+        # Null if no read was counted
+        length = all_reads["length"]
+        self.summary_metrics_data[s_name] = (
+            {"std": length["std_dev"], "median": length["median"], "mean_readlength": length["mean"]} if length else {}
+        )
 
     #### Tables from here on
 
@@ -226,20 +293,17 @@ class MultiqcModule(BaseMultiqcModule):
         }
         return linegraph.plot(data, config)
 
+    @staticmethod
+    def misinc_percentages(frequencies):
+        """Get percentages by position. damageprofiler-rs has null where no read had the reference base."""
+        return {
+            s_name: {pos: freq * 100.0 for pos, freq in zip(range(1, len(values)), values) if freq is not None}
+            for s_name, values in frequencies.items()
+        }
+
     # Linegraph plot for 3pGtoA
     def threeprime_plot(self):
         """Generate a 3' G>A linegraph plot"""
-
-        dict_to_add = {}
-        # Create tuples out of entries
-        for key in self.threepGtoAfreq_data:
-            pos = list(range(1, len(self.threepGtoAfreq_data.get(key))))
-            # Multiply values by 100 to get %
-            tmp = [i * 100.0 for i in self.threepGtoAfreq_data.get(key)]
-            tuples = list(zip(pos, tmp))
-            # Get a dictionary out of it
-            data = dict(tuples)
-            dict_to_add[key] = data
 
         config = {
             "id": "threeprime_misinc_plot",
@@ -252,21 +316,28 @@ class MultiqcModule(BaseMultiqcModule):
             "xmin": 1,
         }
 
-        return linegraph.plot(dict_to_add, config)
+        return linegraph.plot(self.misinc_percentages(self.threepGtoAfreq_data), config)
+
+    # Linegraph plot for 3pCtoT, single-stranded libraries
+    def threeprime_c_to_t_plot(self):
+        """Generate a 3' C>T linegraph plot"""
+
+        config = {
+            "id": "threeprime_c_to_t_misinc_plot",
+            "title": "DamageProfiler: 3' C>T misincorporation plot",
+            "ylab": "% C to T substituted",
+            "xlab": "Nucleotide position from 3'",
+            "tt_label": "{point.y:.2f}% C>T misincorporations at nucleotide position {point.x}",
+            "ysuffix": "%",
+            "ymin": 0,
+            "xmin": 1,
+        }
+
+        return linegraph.plot(self.misinc_percentages(self.threepCtoTfreq_data), config)
 
     # Linegraph plot for 5pCtoT
     def fiveprime_plot(self):
         """Generate a 5' C>T linegraph plot"""
-
-        dict_to_add = {}
-        # Create tuples out of entries
-        for key in self.fivepCtoTfreq_data:
-            pos = list(range(1, len(self.fivepCtoTfreq_data.get(key))))
-            tmp = [i * 100.0 for i in self.fivepCtoTfreq_data.get(key)]
-            tuples = list(zip(pos, tmp))
-            # Get a dictionary out of it
-            data = dict(tuples)
-            dict_to_add[key] = data
 
         config = {
             "id": "fiveprime_misinc_plot",
@@ -279,4 +350,4 @@ class MultiqcModule(BaseMultiqcModule):
             "xmin": 1,
         }
 
-        return linegraph.plot(dict_to_add, config)
+        return linegraph.plot(self.misinc_percentages(self.fivepCtoTfreq_data), config)
