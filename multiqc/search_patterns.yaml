@@ -340,7 +340,10 @@ cutadapt:
   - fn: "*.json"
     contents: "Cutadapt report"
 damageprofiler:
-  fn: "*dmgprof.json"
+  - fn: "*dmgprof.json"
+  - fn: "*.json"
+    contents: '"tool_name": "damageprofiler-rs"'
+    num_lines: 5
 deacon:
   fn: "*.json"
   contents: '"version": "deacon'
