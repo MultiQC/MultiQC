@@ -1,3 +1,10 @@
+function applyBarCategoryPattern(marker, pattern) {
+  if (pattern) {
+    marker.pattern = { shape: pattern };
+  }
+  return marker;
+}
+
 class BarPlot extends Plot {
   constructor(dump) {
     super(dump);
@@ -32,6 +39,7 @@ class BarPlot extends Plot {
       return {
         data: data.filter((_, si) => !samplesSettings[si].hidden),
         color: cat.color, // formatted as "r,g,b", to be wrapped with "rgb()" or "rgba()"
+        pattern: cat.pattern,
         name: cat.name,
       };
     });
@@ -122,6 +130,7 @@ class BarPlot extends Plot {
 
           let alpha = highlighted.length > 0 && sample.highlight === null ? 0.1 : 1;
           params.marker.color = "rgba(" + cat.color + "," + alpha + ")";
+          applyBarCategoryPattern(params.marker, cat.pattern);
 
           return {
             type: "bar",
@@ -142,6 +151,7 @@ class BarPlot extends Plot {
         let params = JSON.parse(JSON.stringify(traceParams)); // deep copy
         let samples = this.filteredSettings.map((s) => s.name);
         params.marker.color = "rgb(" + cat.color + ")";
+        applyBarCategoryPattern(params.marker, cat.pattern);
 
         return {
           type: "bar",

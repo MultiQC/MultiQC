@@ -16,6 +16,7 @@ import plotly.graph_objects as go  # type: ignore
 import polars as pl
 from natsort import natsorted
 from pydantic import BaseModel, Field
+from typing_extensions import NotRequired
 
 from multiqc import config, report
 from multiqc.core.exceptions import RunError
@@ -51,6 +52,7 @@ SampleGroupEntry = list[str]  # [sample_name, offset_group]
 class CatConf(ValidatedConfig):
     name: str
     color: str | None = None
+    pattern: str | None = None
 
     def __init__(self, path_in_cfg: tuple[str, ...] | None = None, **data):
         super().__init__(path_in_cfg=path_in_cfg or ("cats",), **data)
@@ -105,6 +107,7 @@ class CatDataDict(TypedDict):
     color: str
     data: list[float]
     data_pct: list[float]
+    pattern: NotRequired[str]
 
 
 DatasetT = dict[SampleName, dict[CatName, int | float]]
@@ -466,6 +469,7 @@ class BarPlotInputData(NormalizedPlotInputData[BarPlotConfig]):
                                 cats_meta[category_name] = CatConf(
                                     name=cat_meta.get("name", category_name),
                                     color=cat_meta.get("color"),
+                                    pattern=cat_meta.get("pattern"),
                                     path_in_cfg=("cats",),
                                 )
                         except (json.JSONDecodeError, TypeError):
@@ -564,6 +568,7 @@ class Category(BaseModel):
     color: str
     data: list[float]
     data_pct: list[float]
+    pattern: str | None = None
 
 
 class Dataset(BaseDataset):
@@ -611,6 +616,7 @@ class Dataset(BaseDataset):
                 color=color_str,
                 data=list(reversed(input_cat["data"])),
                 data_pct=list(reversed(input_cat["data_pct"])) if "data_pct" in input_cat else [],
+                pattern=input_cat.get("pattern"),
             )
 
             # Check that the number of samples is the same for all categories
@@ -679,6 +685,7 @@ class Dataset(BaseDataset):
                         color=color_str,
                         data=list(reversed(clustered_data)),
                         data_pct=list(reversed(clustered_data_pct)) if "data_pct" in input_cat else [],
+                        pattern=input_cat.get("pattern"),
                     )
                     cats_clustered.append(cat_clustered)
 
@@ -715,6 +722,8 @@ class Dataset(BaseDataset):
             params = copy.deepcopy(self.trace_params)
             assert cat.color is not None
             params["marker"]["color"] = cat.color
+            if cat.pattern:
+                params["marker"]["pattern"] = {"shape": cat.pattern}
             fig.add_trace(
                 go.Bar(
                     y=self.samples,
@@ -813,6 +822,9 @@ class BarPlot(Plot[Dataset, BarPlotConfig]):
                             "data": cat_data,
                             "data_pct": [],
                         }
+                        cat_pattern = inputs.cats[ds_idx][cat_name].pattern
+                        if cat_pattern:
+                            this_dict["pattern"] = cat_pattern
                         cat_data_dicts.append(this_dict)
 
             # Remove empty samples
