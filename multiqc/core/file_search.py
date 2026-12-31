@@ -33,7 +33,7 @@ def _make_analysis_file_list():
         with file_list_path.open(encoding="utf-8-sig") as in_handle:
             for line in in_handle:
                 p = line.strip()
-                if Path(p).exists():
+                if p and Path(p).exists():
                     report.analysis_files.append(str(Path(p).absolute()))
         if len(report.analysis_files) == 0:
             raise RunError(

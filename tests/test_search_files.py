@@ -164,6 +164,21 @@ def test_filelist(data_dir, tmp_path):
     )
 
 
+def test_filelist_ignores_blank_lines(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "listed.txt").write_text("data")
+    (tmp_path / "unlisted.txt").write_text("data")
+    filelist = tmp_path / "files.list"
+    filelist.write_text("listed.txt\n\n \t\n")
+
+    _test_search_files(
+        search_patterns={"module": {"fn": "*.txt"}},
+        analysis_dir=filelist,
+        extra_config={"file_list": True},
+        expected_paths_by_module={"module": {"listed.txt"}},
+    )
+
+
 def test_filelist_all_missing(data_dir, tmp_path):
     """
     Test that if no inputs --file-list found, correct exception is raised
