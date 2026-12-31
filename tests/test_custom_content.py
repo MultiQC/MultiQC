@@ -885,6 +885,36 @@ sample2,20
     assert section2.description == "<p>This is the description for section 2</p>"
 
 
+def test_custom_content_follows_parent_without_reordering_repeated_modules(tmp_path):
+    for name in ("raw", "trimmed"):
+        (tmp_path / f"{name}.stderr").write_text(
+            f"TrimmomaticSE: Started with arguments: {name}.fastq.gz\n"
+            "Input Reads: 100 Surviving: 90 (90.00%) Dropped: 10 (10.00%)\n"
+            "TrimmomaticSE: Completed successfully\n"
+        )
+    (tmp_path / "s1.featureCounts.summary").write_text(
+        "Status\ts1.bam\nAssigned\t800\nUnassigned_Unmapped\t50\nUnassigned_NoFeatures\t150\n"
+    )
+    (tmp_path / "extras_mqc.txt").write_text(
+        "#parent_id: featurecounts\n#parent_anchor: extras\n#parent_name: Extras\n"
+        "#id: extras_table\n#section_name: Extras table\n#plot_type: table\nSample,Value\ns1,1\n"
+    )
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(
+        """module_order:
+  - trimmomatic:
+      anchor: raw
+      path_filters: ["*/raw.stderr"]
+  - featurecounts
+  - trimmomatic:
+      anchor: trimmed
+      path_filters: ["*/trimmed.stderr"]
+"""
+    )
+    multiqc.parse_logs(tmp_path, config_files=[config_file], strict=True, no_version_check=True)
+    assert [m.anchor for m in report.modules] == ["raw", "featurecounts", "extras", "trimmed"]
+
+
 def test_data_type_conflict_does_not_crash(tmp_path):
     """
     Regression test for https://github.com/MultiQC/MultiQC/issues/3484

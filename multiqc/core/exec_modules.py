@@ -51,6 +51,7 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
             order_idx_by_key.setdefault(mod_cfg["anchor"], idx)
         order_idx_by_key.setdefault(mod_id, idx)
     order_idx_by_module: dict[int, int] = {}
+    custom_children: set[int] = set()
     for loaded in loaded_modules:
         key = loaded.anchor if loaded.anchor in order_idx_by_key else loaded.id
         if key in order_idx_by_key:
@@ -132,7 +133,12 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
             report.modules = [m for m in report.modules if m.anchor not in new_anchors]
             report.modules.extend(these_modules)
             for module in these_modules:
-                order_idx_by_module[id(module)] = order_idx_by_mod_dict[id(mod_dict)]
+                position = order_idx_by_mod_dict[id(mod_dict)]
+                if this_module == "custom_content" and module.id in order_idx_by_key:
+                    # Keep custom sections next to their parent, after the core module.
+                    position = order_idx_by_key[module.id]
+                    custom_children.add(id(module))
+                order_idx_by_module[id(module)] = position
 
         except ModuleNoSamplesFound:
             logger.debug(f"No samples found: {this_module}")
@@ -220,10 +226,10 @@ def exec_modules(mod_dicts_in_order: list[dict[str, dict]]) -> None:
 
     report.runtimes.total_mods = time.time() - total_mods_starttime
 
-    if loaded_modules:
+    if loaded_modules or custom_children:
         # Stable sort. Modules with no position in the requested order stay first, as before: custom content
         # from parquet, and parquet modules left out of this run by --module / --exclude.
-        report.modules.sort(key=lambda m: order_idx_by_module.get(id(m), -1))
+        report.modules.sort(key=lambda m: (order_idx_by_module.get(id(m), -1), id(m) in custom_children))
 
     # Again, if config.require_logs is set, check if for all explicitly requested
     # modules samples were found.
