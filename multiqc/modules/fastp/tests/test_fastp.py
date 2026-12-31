@@ -6,6 +6,8 @@ import pytest
 
 from multiqc import config, report, reset
 from multiqc.modules.fastp import MultiqcModule
+from multiqc.plots.linegraph import LinePlot
+from multiqc.types import Anchor, SectionKey
 from multiqc.utils import testing
 
 
@@ -138,3 +140,45 @@ def test_overrepresented_sequences_pool_samples_before_filtering(tmp_path):
     assert table[seq]["Reports"] == 2
     assert table[seq]["Occurrences"] == 4 * 5 + 2 * 10
     assert table[seq]["% of bases"] == pytest.approx(100 * 40 * len(seq) / (1000 + 3000))
+
+
+@pytest.mark.parametrize("before_only", [False, True])
+def test_before_filtering_display(monkeypatch, before_only: bool):
+    def populate_plot_data(module, parsed, sample):
+        module.fastp_data[sample] = {
+            "before_filtering_total_reads": 100,
+            "filtering_result_passed_filter_reads": 90,
+            "pct_adapter": 11.0,
+        }
+        for block in module.fastp_qual_plotdata.values():
+            block[sample] = {1: 30.0, 2: 31.0}
+
+    options = {"only_before_filtering": True} if before_only else {}
+    monkeypatch.setattr(config, "fastp_config", options, raising=False)
+    monkeypatch.setattr(MultiqcModule, "find_log_files", lambda *args, **kwargs: [{}])
+    monkeypatch.setattr(MultiqcModule, "parse_fastp_log", lambda self, f: ("sample", {}))
+    monkeypatch.setattr(MultiqcModule, "process_parsed_data", populate_plot_data)
+    module = MultiqcModule()
+
+    headers = report.general_stats_headers[SectionKey("fastp")]
+    assert "before_filtering_total_reads" in headers
+    assert "pct_duplication" in headers
+    sections = {section.name for section in module.sections}
+    plot = report.plot_by_id[Anchor("fastp-seq-quality-plot")]
+    assert isinstance(plot, LinePlot)
+    labels = [dataset.label for dataset in plot.datasets]
+    if before_only:
+        assert "pct_adapter" not in headers
+        assert "filtering_result_passed_filter_reads" not in headers
+        assert "pct_surviving_reads" not in headers
+        assert "after_filtering_gc_content" not in headers
+        assert "Filtered Reads" not in sections
+        assert labels == ["Read 1: Before filtering", "Read 2: Before filtering"]
+    else:
+        assert "pct_adapter" in headers
+        assert "filtering_result_passed_filter_reads" in headers
+        assert "pct_surviving_reads" in headers
+        assert "after_filtering_gc_content" in headers
+        assert "Filtered Reads" in sections
+        assert "Read 1: After filtering" in labels
+        assert "Merged and filtered" in labels
