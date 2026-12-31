@@ -78,6 +78,24 @@ def test_zip_data_dir_with_rerun(stub_modules, tmp_path):
     assert not (tmp_path / "multiqc_data").exists()
 
 
+def test_zip_data_dir_rerun_without_force(stub_modules, tmp_path):
+    """
+    Verify that rerunning with --zip-data-dir and without --force does not
+    overwrite the previous archive: the second run gets a _1 suffix.
+    See https://github.com/MultiQC/MultiQC/issues/3898
+    """
+    write_report(output_dir=tmp_path, make_report=False, zip_data_dir=True)
+    assert (tmp_path / "multiqc_data.zip").exists()
+    first_archive = (tmp_path / "multiqc_data.zip").read_bytes()
+
+    write_report(output_dir=tmp_path, make_report=False, zip_data_dir=True)
+
+    assert (tmp_path / "multiqc_data.zip").read_bytes() == first_archive
+    assert (tmp_path / "multiqc_data_1.zip").exists()
+    assert not (tmp_path / "multiqc_data").exists()
+    assert not (tmp_path / "multiqc_data_1").exists()
+
+
 @pytest.mark.parametrize(
     "no_ai,ai_summary,expect_ai_data",
     [(False, False, True), (True, False, False), (True, True, True)],
