@@ -1080,3 +1080,44 @@ def test_heatmap_rows_not_merged_across_files(tmp_path):
     plot = report.plot_by_id[Anchor(f"{plot_id}-section-plot")]
     assert isinstance(plot, HeatmapPlot)
     assert plot.datasets[0].rows == rows_by_file["second"]
+
+
+def test_general_stats_search_uses_custom_data_id(tmp_path):
+    (tmp_path / "example_stats_mqc.tsv").write_text("sample\tcount\nexample\t42\n")
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        """custom_data:
+  my_stats:
+    id: stats
+    plot_type: generalstats
+    pconfig:
+      - count:
+sp:
+  stats:
+    fn: "*_stats_mqc.tsv"
+"""
+    )
+    multiqc.parse_logs(tmp_path, config_files=[cfg], strict=True, no_version_check=True)
+    section = report.general_stats_data[SectionKey("custom_content")]
+    assert section[SampleGroup("example")][0].data[ColumnKey("count")] == 42
+
+
+@pytest.mark.parametrize("section_id", ["123", "null"])
+def test_inline_general_stats_skips_search_by_non_string_id(tmp_path, section_id):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        f"""custom_data:
+  outer:
+    id: {section_id}
+    plot_type: generalstats
+    headers:
+      count:
+        title: Count
+    data:
+      example:
+        count: 42
+"""
+    )
+    multiqc.parse_logs(tmp_path, config_files=[cfg], no_version_check=True)
+    section = report.general_stats_data[SectionKey("custom_content")]
+    assert section[SampleGroup("example")][0].data[ColumnKey("count")] == 42

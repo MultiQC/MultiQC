@@ -124,7 +124,11 @@ def _module_list_to_search() -> tuple[list[dict[str, dict]], list[str]]:
     # Add custom content section names
     try:
         if "custom_content" in sp_keys:
-            sp_keys = list(config.custom_data.keys()) + sp_keys
+            custom_keys = []
+            for key, item in config.custom_data.items():
+                custom_id = item.get("id") if isinstance(item, dict) and "data" not in item else None
+                custom_keys.append(custom_id if isinstance(custom_id, str) else key)
+            sp_keys = custom_keys + sp_keys
     except AttributeError:
         pass  # custom_data not in config
 

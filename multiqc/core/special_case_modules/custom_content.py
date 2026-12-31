@@ -363,6 +363,8 @@ def custom_module_classes() -> list[BaseMultiqcModule]:
 
             # Add namespace and description if not specified
             for m_id in gs_headers:
+                if gs_headers[m_id] is None:
+                    gs_headers[m_id] = {}
                 if "namespace" not in gs_headers[m_id]:
                     gs_headers[m_id]["namespace"] = ccdict.config.get("namespace", mod_id)
             log.info(f"{mod_id}: Found {len(ccdict.data)} General Statistics columns")
