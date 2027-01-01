@@ -2991,6 +2991,17 @@
               items_enum: null,
               examples: [],
             },
+            require_pdf: {
+              deprecated: false,
+              multiline: false,
+              type: "boolean",
+              description:
+                "Fail with a nonzero exit code if `--pdf` is requested but Pandoc or LaTeX is missing. The HTML report and data files are still written. Off by default.",
+              default: false,
+              enum: null,
+              items_enum: null,
+              examples: [],
+            },
             pandoc_template: {
               deprecated: false,
               multiline: false,
@@ -8334,6 +8345,22 @@
             group: "PDF",
             section: "Output Options",
             title: "Make Pdf",
+          },
+          require_pdf: {
+            anyOf: [
+              {
+                type: "boolean",
+              },
+              {
+                type: "null",
+              },
+            ],
+            default: null,
+            description:
+              "Fail with a nonzero exit code if `--pdf` is requested but Pandoc or LaTeX is missing. The HTML report and data files are still written. Off by default.",
+            group: "PDF",
+            section: "Output Options",
+            title: "Require Pdf",
           },
           pandoc_template: {
             anyOf: [

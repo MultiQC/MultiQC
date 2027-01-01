@@ -45,6 +45,7 @@ class ClConfig(BaseModel):
     strict: bool | None = None
     development: bool | None = None
     make_pdf: bool | None = None
+    require_pdf: bool | None = None
     no_megaqc_upload: bool | None = None
     quiet: bool | None = None
     verbose: bool | None = None
@@ -177,6 +178,8 @@ def update_config(*analysis_dir, cfg: ClConfig | None = None, log_to_file=False,
         config.lint = cfg.strict  # Deprecated since v1.17
     if cfg.development is not None:
         config.development = cfg.development
+    if cfg.require_pdf is not None:
+        config.require_pdf = cfg.require_pdf
     if cfg.make_pdf:
         config.make_pdf = cfg.make_pdf
         config.template = "simple"

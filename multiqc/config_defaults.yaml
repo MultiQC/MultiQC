@@ -70,6 +70,7 @@ export_plots: false
 export_plots_timeout: 60
 make_report: true
 make_pdf: false
+require_pdf: false
 
 # AI settings:
 ai_summary: false
