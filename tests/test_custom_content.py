@@ -471,6 +471,26 @@ def test_heatmap_with_numerical_cats(tmp_path):
     assert plot.datasets[0].ycats == ["sample 1", "sample 2"]
 
 
+def test_heatmap_data_file_has_labels(tmp_path):
+    file = tmp_path / "labeled_mqc.tsv"
+    file.write_text(
+        """\
+# plot_type: "heatmap"
+# id: "labeled_heatmap"
+\tc1\tc2
+r1\t1\t2
+r2\t3\t4
+"""
+    )
+
+    report.analysis_files = [file]
+    report.search_files(["custom_content"])
+    custom_module_classes()
+
+    data_file = report.data_tmp_dir() / "multiqc_labeled_heatmap.txt"
+    assert data_file.read_text() == ".\tc1\tc2\nr1\t1\t2\nr2\t3\t4\n"
+
+
 def test_on_all_example_files(data_dir):
     """
     Run on all example in data/custom_content, verify it didn't fail.

@@ -444,7 +444,7 @@ class Dataset(BaseDataset):
         traces.append(go.Heatmap(z=self.rows, x=self.xcats, y=self.ycats, **self.trace_params))
         return go.Figure(data=traces, layout=layout or self.layout)
 
-    def save_data_file(self) -> None:
+    def labeled_rows(self) -> list[list[ElemT]]:
         row: list[ElemT] = ["."]
         if self.xcats:
             row += self.xcats
@@ -457,8 +457,10 @@ class Dataset(BaseDataset):
                 new_row.append(ycat)
             new_row += row
             data.append(new_row)
+        return data
 
-        report.write_data_file(data, self.uid)
+    def save_data_file(self) -> None:
+        report.write_data_file(self.labeled_rows(), self.uid)
 
     def format_dataset_for_ai_prompt(self, pconfig: HeatmapConfig, keep_hidden: bool = True) -> str:
         """
