@@ -548,6 +548,9 @@ class MultiqcModule(BaseMultiqcModule):
                 pconfig=heatmap.HeatmapConfig(**pconfig),
             )
             plot_datasets = [ccdict.data]  # to save after rendering
+            if isinstance(ccdict.data, list) and isinstance(plot, heatmap.HeatmapPlot):
+                # The rows alone have no labels
+                plot_datasets = [plot.datasets[0].labeled_rows()]
         else:
             plot_datasets = [ccdict.data] if not isinstance(ccdict.data, list) else ccdict.data
 
