@@ -548,6 +548,8 @@ def run_cli(analysis_dir: tuple[str], clean_up: bool, check_config: bool, **kwar
 
     cl_config_kwargs = {k: v for k, v in kwargs.items() if k in ClConfig.model_fields}
     other_fields = {k: v for k, v in kwargs.items() if k not in ClConfig.model_fields}
+    if (verbose_count := cl_config_kwargs.get("verbose")) is not None:
+        cl_config_kwargs["verbose"] = verbose_count > 0
     cfg = ClConfig(**cl_config_kwargs, unknown_options=other_fields)
 
     validation.collapse_repeated_messages = True  # to avoid cluttering output
