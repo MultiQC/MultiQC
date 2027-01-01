@@ -124,3 +124,16 @@ def test_no_files_found(tmp_path):
     assert result.returncode == 0
     err = result.stderr.decode()
     assert "No analysis results found" in err
+
+
+@pytest.mark.parametrize("flags", [["-vv"], ["-v", "-v"], ["--verbose", "--verbose"]])
+def test_repeated_verbose_flags(tmp_path, flags):
+    result = subprocess.run(
+        ["multiqc", "--no-version-check", "--no-ansi", *flags, tmp_path],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "[DEBUG" in result.stderr
+    assert "No analysis results found" in result.stderr
