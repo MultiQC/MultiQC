@@ -119,6 +119,7 @@ click.rich_click.OPTION_GROUPS = {
                 "--no-report",
                 "--clean-up",
                 "--pdf",
+                "--require-pdf",
             ],
         },
         {
@@ -393,6 +394,14 @@ click.rich_click.OPTION_GROUPS = {
     "installed.",
 )
 @click.option(
+    "--require-pdf",
+    "require_pdf",
+    is_flag=True,
+    default=None,
+    help="Fail with a nonzero exit code if [i]--pdf[/] is requested but Pandoc or LaTeX is missing, "
+    "while keeping the HTML report and data files.",
+)
+@click.option(
     "--no-megaqc-upload",
     "no_megaqc_upload",
     is_flag=True,
@@ -613,8 +622,7 @@ def run(
     check_version()
 
     logger.debug(f"Working dir : {os.getcwd()}")
-    if config.make_pdf:
-        _check_pdf_export_possible()
+    pdf_dep_missing = _check_pdf_export_possible() if config.make_pdf else False
 
     logger.debug(f"Template    : {config.template}")
     if config.strict:
@@ -693,6 +701,8 @@ def run(
         if config.strict and len(report.lint_errors) > 0:
             logger.error(f"{len(report.lint_errors)} linting errors:\n" + "\n".join(report.lint_errors))
             sys_exit_code = 1
+        if config.require_pdf and pdf_dep_missing:
+            sys_exit_code = 1
 
         if sys_exit_code == 0:
             logger.info("MultiQC complete")
@@ -705,7 +715,8 @@ def run(
             report.remove_tmp_dir()
 
 
-def _check_pdf_export_possible():
+def _check_pdf_export_possible() -> bool:
+    """Return True if a required PDF dependency is missing, after logging how to fix it."""
     if subprocess.call(["which", "pandoc"]) != 0:
         logger.error(
             "`pandoc` and `lualatex` tools are required to create a PDF report. Please install those and try "
@@ -713,7 +724,7 @@ def _check_pdf_export_possible():
             "(e.g. `brew install pandoc` on macOS), and install LaTeX for `lualatex` (e.g. `brew install basictex`"
             "on macOS). Alternatively, omit the `--pdf` option or unset `make_pdf: true` in the MultiQC config."
         )
-        return RunResult(message="Pandoc is required to create PDF reports", sys_exit_code=1)
+        return True
 
     if subprocess.call(["which", "lualatex"]) != 0:
         logger.error(
@@ -721,9 +732,10 @@ def _check_pdf_export_possible():
             "e.g. `brew install basictex` on macOS. Alternatively, omit the `--pdf` option"
             "or unset `make_pdf: true` in the MultiQC config."
         )
-        return RunResult(message="LaTeX is required to create PDF reports", sys_exit_code=1)
+        return True
 
     logger.info("--pdf specified. Using non-interactive HTML template.")
+    return False
 
 
 def print_intro():

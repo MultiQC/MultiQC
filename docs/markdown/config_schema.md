@@ -683,6 +683,12 @@ Directory for exported plot images when export_plots is on. Defaults to multiqc_
 
 Also generate a PDF version of the report. Requires Pandoc to be installed.
 
+#### `require_pdf`
+
+**Type**: <code>bool</code> (default: `false`)
+
+Fail with a nonzero exit code if `--pdf` is requested but Pandoc or LaTeX is missing. The HTML report and data files are still written. Off by default.
+
 #### `pandoc_template`
 
 **Type**: <code>str</code>

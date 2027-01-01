@@ -121,6 +121,7 @@ megaqc_timeout: int
 export_plots: bool
 make_report: bool
 make_pdf: bool
+require_pdf: bool
 
 ai_summary: bool
 ai_summary_full: bool

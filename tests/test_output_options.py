@@ -132,3 +132,42 @@ def test_megaqc_upload(data_dir, tmp_path, monkeypatch, data_dump_file, no_megaq
     assert (tmp_path / "multiqc_data" / "multiqc_data.json").exists() == data_dump_file
     if not data_dump_file:
         assert (tmp_path / "multiqc_data" / "multiqc_kallisto.json").exists()
+
+
+@pytest.mark.parametrize("require_pdf", [False, True])
+def test_require_pdf_exit_code(data_dir, tmp_path, monkeypatch, require_pdf):
+    """A missing Pandoc dependency fails the run only with require_pdf, while still writing HTML and data."""
+    monkeypatch.setattr("multiqc.multiqc.subprocess.call", lambda *args, **kwargs: 1)
+
+    result = multiqc.run(
+        data_dir / "modules/kallisto",
+        cfg=ClConfig(output_dir=tmp_path, make_pdf=True, require_pdf=require_pdf),
+        interactive=False,
+    )
+
+    assert result.sys_exit_code == (1 if require_pdf else 0)
+    assert (tmp_path / "multiqc_report.html").is_file()
+    assert (tmp_path / "multiqc_data" / "multiqc_data.json").is_file()
+
+
+def test_require_pdf_cli_flag(data_dir, tmp_path, monkeypatch):
+    """The --require-pdf flag is exposed on the CLI and changes its exit code when Pandoc is missing."""
+    from click.testing import CliRunner
+
+    from multiqc.multiqc import run_cli
+
+    monkeypatch.setattr("multiqc.multiqc.subprocess.call", lambda *args, **kwargs: 1)
+    runner = CliRunner()
+    args = [
+        str(data_dir / "modules/kallisto"),
+        "--no-version-check",
+        "--no-megaqc-upload",
+        "--pdf",
+        "-o",
+        str(tmp_path),
+    ]
+
+    assert runner.invoke(run_cli, args).exit_code == 0
+    assert runner.invoke(run_cli, [*args, "--require-pdf"]).exit_code == 1
+    assert (tmp_path / "multiqc_report.html").is_file()
+    assert (tmp_path / "multiqc_data" / "multiqc_data.json").is_file()

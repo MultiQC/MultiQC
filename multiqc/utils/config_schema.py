@@ -464,6 +464,12 @@ class MultiQCConfig(BaseModel):
             make_pdf: bool | None = cfg(
                 "Also generate a PDF version of the report. Requires Pandoc to be installed.",
             )
+            require_pdf: bool | None = cfg(
+                (
+                    "Fail with a nonzero exit code if `--pdf` is requested but Pandoc or LaTeX is missing. "
+                    "The HTML report and data files are still written. Off by default."
+                ),
+            )
             pandoc_template: str | None = cfg(
                 "Path to a Pandoc template used when exporting the report as PDF.",
             )
