@@ -112,6 +112,10 @@ cats = {
 }
 ```
 
+You can also set a Plotly [bar fill pattern](https://plotly.com/python/pattern-hatching-texture/)
+per category (for example `"/"`, `"x"`, `"+"`) alongside `color` to improve
+stacked bar accessibility when colour alone is not enough.
+
 Finally, a third variable should be supplied with configuration variables for
 the plot. The defaults are as follows:
 

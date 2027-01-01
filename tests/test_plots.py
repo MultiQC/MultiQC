@@ -78,6 +78,24 @@ def test_barplot():
     )
 
 
+def test_bar_category_fill_pattern():
+    plot = _verify_rendered(
+        bargraph.plot(
+            {"Sample1": {"CatA": 10, "CatB": 5}},
+            {
+                "CatA": {"name": "Cat A", "color": "#8bbc21", "pattern": "/"},
+                "CatB": {"name": "Cat B", "color": "#f7a35c", "pattern": "x"},
+            },
+            bargraph.BarPlotConfig(id="bar_category_fill_pattern", title="Test: Bar patterns"),
+        )
+    )
+    fig = plot.get_figure(0)
+    by_name = {trace.name: trace for trace in fig.data}
+
+    assert by_name["Cat A"].marker.pattern.shape == "/"
+    assert by_name["Cat B"].marker.pattern.shape == "x"
+
+
 def test_linegraph():
     dataset = {
         "Sample0": {},

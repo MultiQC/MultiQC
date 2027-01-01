@@ -1,3 +1,10 @@
+function applyBarCategoryPattern(marker, pattern) {
+  if (pattern) {
+    marker.pattern = { shape: pattern };
+  }
+  return marker;
+}
+
 class BarPlot extends Plot {
   constructor(dump) {
     super(dump);
@@ -47,6 +54,7 @@ class BarPlot extends Plot {
         return {
           data: data.filter((_, si) => keepRow[si]),
           color: cat.color,
+          pattern: cat.pattern,
           name: cat.name,
         };
       });
@@ -70,6 +78,7 @@ class BarPlot extends Plot {
       return {
         data: data.filter((_, si) => !samplesSettings[si].hidden),
         color: cat.color, // any CSS color, e.g. "rgb(r,g,b)" or "rgba(r,g,b,a)"
+        pattern: cat.pattern,
         name: cat.name,
       };
     });
@@ -253,7 +262,10 @@ class BarPlot extends Plot {
               legendgroup: cat.name,
               showlegend: sampleIdx === 0,
               ...traceParams,
-              marker: { ...traceParams.marker, color: cat.color, opacity: opacities },
+              marker: applyBarCategoryPattern(
+                { ...traceParams.marker, color: cat.color, opacity: opacities },
+                cat.pattern,
+              ),
               hovertemplate: hoverTemplates[cat.name],
             });
           }
@@ -272,6 +284,7 @@ class BarPlot extends Plot {
 
           params.marker.color = cat.color;
           params.marker.opacity = highlighted.length > 0 && sample.highlight === null ? 0.1 : 1;
+          applyBarCategoryPattern(params.marker, cat.pattern);
 
           return {
             type: "bar",
@@ -292,6 +305,7 @@ class BarPlot extends Plot {
         let params = JSON.parse(JSON.stringify(traceParams)); // deep copy
         let samples = this.filteredSettings.map((s) => s.name);
         params.marker.color = cat.color;
+        applyBarCategoryPattern(params.marker, cat.pattern);
 
         return {
           type: "bar",
