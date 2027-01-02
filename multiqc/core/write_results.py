@@ -246,6 +246,14 @@ def _create_or_override_dirs(output_names: OutputNames) -> OutputPaths:
     ):
         if config.force:
             if config.make_report and isinstance(paths.report_path, Path) and paths.report_path.exists():
+                # A separate file at the data directory would make rmtree fail after deleting the report.
+                if (
+                    config.make_data_dir
+                    and paths.data_dir.is_file()
+                    and paths.report_path.is_file()
+                    and not paths.data_dir.samefile(paths.report_path)
+                ):
+                    raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), paths.data_dir)
                 paths.report_overwritten = True
                 os.remove(paths.report_path)
             if config.make_data_dir and paths.data_dir and paths.data_dir.exists():

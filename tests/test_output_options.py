@@ -56,6 +56,20 @@ def test_write_stdout(stub_modules, tmp_path, capsys):
     assert files_before == files_after
 
 
+def test_force_preserves_report_when_data_dir_is_a_file(stub_modules, tmp_path):
+    old_report = tmp_path / "multiqc_report.html"
+    old_report.write_text("Previous report")
+    # Older versions could leave a log here after zipping the data directory (#3358).
+    data_file = tmp_path / "multiqc_data"
+    data_file.write_text("Previous log")
+
+    with pytest.raises(NotADirectoryError, match="multiqc_data"):
+        write_report(output_dir=tmp_path, zip_data_dir=True, force=True)
+
+    assert old_report.read_text() == "Previous report"
+    assert data_file.read_text() == "Previous log"
+
+
 def test_zip_data_dir_with_rerun(stub_modules, tmp_path):
     """
     Verify that zip_data_dir works correctly when re-running with --force.
